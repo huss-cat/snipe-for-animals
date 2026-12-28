@@ -685,4 +685,16 @@ mod tests {
         }
         assert!(recorder.events.lock().expect("events").is_empty());
     }
+
+    #[test]
+    fn a_report_shows_the_q_that_turns_a_lucky_snipe_on() {
+        let event = Event::from_input(InputEvent::Key {
+            down: true,
+            vk: u32::from(Key::Q.vk()),
+            scan_code: 0,
+            extended: false,
+            injected: true,
+        });
+        assert!(matches!(event, Some(Event::Key { .. })));
+    }
 }
