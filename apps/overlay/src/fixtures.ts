@@ -184,7 +184,7 @@ export const fixtures = {
       },
       {
         ...animalFarm,
-        error: "Couldn't read the screen: no OCR language from the user profile is installed",
+        error: "Install an English language pack in Windows Settings",
       },
       { ...autoTrain, id: "spare", name: "Spare", hotkey: "Key 255", state: "paused" },
     ],
