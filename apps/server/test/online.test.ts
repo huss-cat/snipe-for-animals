@@ -2,11 +2,9 @@ import { afterAll, expect, test } from "bun:test";
 import { eventually } from "./eventually";
 import { FakeDiscord } from "./fake-discord";
 import { LocalServer, REPORT_KEY, sign, uniqueIp } from "./local-server";
+import { closeAll, connect, signedHeaders, told } from "./online-app";
 
 const CONNECTIONS_PER_IP = 20;
-const EVICTED_AFTER_MS = 18_000;
-const PING_EVERY_MS = 500;
-const LONG_TEST_TIMEOUT_MS = 70_000;
 
 const discord = new FakeDiscord();
 const server = await LocalServer.start(discord.webhookUrl);
@@ -17,47 +15,14 @@ afterAll(async () => {
   await discord.stop();
 });
 
-interface App {
-  socket: WebSocket;
-  counts: number[];
-  closedWith?: number;
-}
-
-async function signedHeaders(ip: string) {
+async function connectAs(ip: string) {
   ipsUsed.push(ip);
-  const time = Math.floor(Date.now() / 1000);
-  return {
-    "cf-connecting-ip": ip,
-    "x-huss-time": String(time),
-    "x-huss-signature": await sign(REPORT_KEY, time, ""),
-  };
+  return connect(server, ip);
 }
 
-async function connect(ip = uniqueIp()): Promise<App> {
-  const url = new URL("/online", await server.url());
-  url.protocol = "ws:";
-  const socket = new WebSocket(url, { headers: await signedHeaders(ip) });
-  const app: App = { socket, counts: [] };
-  socket.addEventListener("message", (event) => {
-    if (event.data !== "pong") app.counts.push(Number(event.data));
-  });
-  socket.addEventListener("close", (event) => {
-    app.closedWith = event.code;
-  });
-  await eventually(() => {
-    if (socket.readyState === WebSocket.CLOSED) throw new Error("the upgrade was refused");
-    return socket.readyState === WebSocket.OPEN ? true : undefined;
-  });
-  return app;
-}
-
-async function told(app: App, count: number) {
-  await eventually(() => (app.counts.at(-1) === count ? true : undefined));
-}
-
-async function closeAll(apps: App[]) {
-  for (const app of apps) app.socket.close();
-  await eventually(() => (apps.every((app) => app.closedWith !== undefined) ? true : undefined));
+async function signedAs(ip: string) {
+  ipsUsed.push(ip);
+  return signedHeaders(ip);
 }
 
 async function upgradeStatus(headers: Record<string, string>) {
@@ -73,26 +38,10 @@ async function upgradeStatus(headers: Record<string, string>) {
   return response.status;
 }
 
-test(
-  "the count is right after the object is evicted and wakes up",
-  async () => {
-    const first = await connect();
-    const second = await connect();
-    await told(first, 2);
-    await Bun.sleep(EVICTED_AFTER_MS);
-    const third = await connect();
-    await told(third, 3);
-    await told(first, 3);
-    await told(second, 3);
-    await closeAll([first, second, third]);
-  },
-  LONG_TEST_TIMEOUT_MS,
-);
-
 test("two connections count as two, and closing one tells the other", async () => {
-  const first = await connect();
+  const first = await connectAs(uniqueIp());
   await told(first, 1);
-  const second = await connect();
+  const second = await connectAs(uniqueIp());
   await told(second, 2);
   await told(first, 2);
   second.socket.close();
@@ -101,10 +50,10 @@ test("two connections count as two, and closing one tells the other", async () =
 });
 
 test("someone who joins as another leaves is told the settled count", async () => {
-  const first = await connect();
-  const second = await connect();
+  const first = await connectAs(uniqueIp());
+  const second = await connectAs(uniqueIp());
   await eventually(() => (second.counts.length === 2 ? true : undefined));
-  const third = await connect();
+  const third = await connectAs(uniqueIp());
   first.socket.close();
   await told(second, 2);
   await told(third, 2);
@@ -126,38 +75,23 @@ test("unsigned, wrongly signed and stale upgrades get 401, and plain requests ge
     upgradeStatus({ "x-huss-time": String(now), "x-huss-signature": otherBody }),
   ]);
   expect(statuses).toEqual([401, 401, 401, 401]);
-  const plain = await server.request("/online", { headers: await signedHeaders(uniqueIp()) });
+  const plain = await server.request("/online", { headers: await signedAs(uniqueIp()) });
   expect(plain.status).toBe(426);
 });
 
 test("one IP can add 20 connections, and other IPs still get through", async () => {
   const ip = uniqueIp();
   const home = await Promise.all(
-    Array.from({ length: CONNECTIONS_PER_IP }, async () => connect(ip)),
+    Array.from({ length: CONNECTIONS_PER_IP }, async () => connectAs(ip)),
   );
-  expect(await upgradeStatus(await signedHeaders(ip))).toBe(429);
-  const neighbour = await connect();
+  expect(await upgradeStatus(await signedAs(ip))).toBe(429);
+  const neighbour = await connectAs(uniqueIp());
   await told(neighbour, CONNECTIONS_PER_IP + 1);
   await closeAll([...home, neighbour]);
 });
 
-test(
-  "a connection that stops pinging drops out without a close message",
-  async () => {
-    const alive = await connect();
-    const pinging = setInterval(() => alive.socket.send("ping"), PING_EVERY_MS);
-    const silent = await connect();
-    await told(alive, 2);
-    await told(alive, 1);
-    expect(await eventually(() => silent.closedWith)).toBe(4000);
-    clearInterval(pinging);
-    await closeAll([alive]);
-  },
-  LONG_TEST_TIMEOUT_MS,
-);
-
 test("an app that sends anything but a ping is dropped", async () => {
-  const app = await connect();
+  const app = await connectAs(uniqueIp());
   app.socket.send("hello");
   await eventually(() => app.closedWith);
   expect(app.closedWith).toBe(1003);
@@ -165,12 +99,12 @@ test("an app that sends anything but a ping is dropped", async () => {
 
 test("IPv6 addresses in one /64 share the cap, however they are written", async () => {
   const network = Array.from({ length: CONNECTIONS_PER_IP }, async (_, index) =>
-    connect(`2001:db8:0:${index % 2 === 0 ? "7" : "07"}::${(index + 1).toString(16)}`),
+    connectAs(`2001:db8:0:${index % 2 === 0 ? "7" : "07"}::${(index + 1).toString(16)}`),
   );
   const home = await Promise.all(network);
-  const sameNetwork = await signedHeaders("2001:0db8:0000:0007:ffff:ffff:ffff:ffff");
+  const sameNetwork = await signedAs("2001:0db8:0000:0007:ffff:ffff:ffff:ffff");
   expect(await upgradeStatus(sameNetwork)).toBe(429);
-  const nextNetwork = await connect("2001:db8:0:8::1");
+  const nextNetwork = await connectAs("2001:db8:0:8::1");
   await told(nextNetwork, CONNECTIONS_PER_IP + 1);
   await closeAll([...home, nextNetwork]);
 });

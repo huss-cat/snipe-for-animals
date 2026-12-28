@@ -100,7 +100,7 @@ export class LocalServer {
     return this.output;
   }
 
-  public static async start(webhookUrl: string, githubUrl = "") {
+  public static async start(webhookUrl: string, { githubUrl = "", sweepEveryMs = 30_000 } = {}) {
     const directory = await mkdtemp(join(tmpdir(), "huss-server-"));
     const server = new LocalServer(directory, {
       DISCORD_WEBHOOK_URL: webhookUrl,
@@ -108,6 +108,7 @@ export class LocalServer {
       DISCORD_LOGS_WEBHOOK_URL: `${webhookUrl}/logs`,
       FAKE_GITHUB: githubUrl,
       REPORT_KEY,
+      SWEEP_EVERY_MS: String(sweepEveryMs),
     });
     await server.url();
     return server;

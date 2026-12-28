@@ -22,7 +22,7 @@ const release = {
 const discord = new FakeDiscord();
 const github = new FakeGitHub();
 github.release(release);
-const server = await LocalServer.start(discord.webhookUrl, github.url);
+const server = await LocalServer.start(discord.webhookUrl, { githubUrl: github.url });
 
 afterAll(async () => {
   await server.stop();

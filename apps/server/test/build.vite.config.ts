@@ -8,7 +8,10 @@ export default defineConfig({
     cloudflare({
       config: ({ worker, ...rest }) => ({
         ...rest,
-        worker: { ...worker, env: { ...worker.env, FAKE_GITHUB: bindings.secret() } },
+        worker: {
+          ...worker,
+          env: { ...worker.env, FAKE_GITHUB: bindings.secret(), SWEEP_EVERY_MS: bindings.secret() },
+        },
       }),
     }),
   ],
