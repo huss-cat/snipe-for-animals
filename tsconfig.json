@@ -3,8 +3,8 @@
   "references": [
     { "path": "./scripts" },
     { "path": "./apps/overlay" },
-    { "path": "./apps/web" },
-    { "path": "./apps/web/page" },
-    { "path": "./apps/web/test" }
+    { "path": "./apps/server" },
+    { "path": "./apps/server/test" },
+    { "path": "./apps/web" }
   ]
 }

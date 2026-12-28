@@ -1,10 +1,10 @@
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
-const sounds = ["/huss-1.mp3", "/huss-2.mp3", "/huss-3.mp3"].map((source) => new Audio(source));
+const SOUNDS = ["/huss-1.mp3", "/huss-2.mp3", "/huss-3.mp3"];
 
 const spots = ["right", "upper-left", "upper-right", "left"];
 
-function playHuss() {
+function playHuss(sounds: HTMLAudioElement[]) {
   void sounds[Math.floor(Math.random() * sounds.length)]?.play();
 }
 
@@ -24,14 +24,19 @@ function hop(event: MouseEvent<HTMLButtonElement>) {
 
 export function Cat() {
   const [shouts, setShouts] = useState(0);
+  const sounds = useRef<HTMLAudioElement[]>([]);
+  useEffect(() => {
+    sounds.current = SOUNDS.map((source) => new Audio(source));
+  }, []);
+
   return (
     <button
       type="button"
       className="cat"
       aria-label="Huss"
       onClick={(event) => {
-        if (sounds.some((sound) => !sound.paused)) return;
-        playHuss();
+        if (sounds.current.some((sound) => !sound.paused)) return;
+        playHuss(sounds.current);
         hop(event);
         setShouts(shouts + 1);
       }}

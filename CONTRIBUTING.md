@@ -33,7 +33,7 @@ You need no keys. A copy built without `HUSS_REPORT_KEY` builds and runs, but se
 
 ## Run
 
-Every app has the same three commands. At the root they cover all the apps. In `apps/overlay`, `apps/notifier` or `apps/web` they cover only that app.
+Every app has the same three commands. At the root they cover all the apps. In a folder under `apps` they cover only that app.
 
 ```sh
 bun run dev    # run from source and reload on changes
@@ -55,13 +55,13 @@ bun run --cwd apps/overlay dev:ui
 
 Then open `http://localhost:1420/?data=farm`. The buttons at the bottom switch between the states in `apps/overlay/src/fixtures.ts`.
 
-The website runs at `http://localhost:5173` with `dev` and at `http://localhost:4173` with `start`. Both use the placeholder secrets in `apps/web/.env.development`, so nothing reaches Discord. To use other secrets, put them in `apps/web/.env.development.local`, which git ignores.
+With `dev`, the website runs at `http://localhost:5173` and the server at `http://localhost:5174`. With `start`, they run at `http://localhost:4173` and `http://localhost:4174`. The server uses the placeholder secrets in `apps/server/.env.development`, so nothing reaches Discord. To use other secrets, put them in `apps/server/.env.development.local`, which git ignores. The website shows the version numbers from `api.huss.cat`, also when you run it yourself.
 
 ## Check
 
 ```sh
 bun run check             # every check, side by side
-bun run check typescript  # one part: typescript, web or rust
+bun run check typescript  # one part: typescript, server, web or rust
 bun run check clippy      # one check by its name
 bun run typecheck         # the TypeScript types
 bun run fmt               # format TypeScript and Rust

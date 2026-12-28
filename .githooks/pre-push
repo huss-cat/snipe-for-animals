@@ -16,6 +16,9 @@ fi
 changed=$(git diff --name-only "$(git merge-base "$remote/main" HEAD)")
 
 parts=typescript
+if echo "$changed" | grep -qE '^apps/server/|^bun\.lock$|^package\.json$'; then
+  parts="$parts server"
+fi
 if echo "$changed" | grep -qE '^apps/web/|^bun\.lock$|^package\.json$'; then
   parts="$parts web"
 fi

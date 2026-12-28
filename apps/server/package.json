@@ -1,0 +1,24 @@
+{
+  "name": "@huss/server",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "start": "vite build --mode development && vite preview --mode development",
+    "deploy": "cf deploy",
+    "types": "cf workers types",
+    "test": "vite build --config=test/build.vite.config.ts --logLevel=warn && bun test --parallel ./test"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "cf": "^1.3.0",
+    "vite": "^8"
+  },
+  "dependencies": {
+    "hono": "^5.0.5",
+    "leven": "^4.1.0",
+    "zod": "^4.6.7"
+  }
+}

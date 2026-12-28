@@ -2,7 +2,7 @@
   "name": "huss",
   "private": true,
   "license": "AGPL-3.0-only",
-  "repository": "github:huss-cat/snipe-for-animals",
+  "repository": "https://github.com/huss-cat/snipe-for-animals",
   "workspaces": [
     "apps/*"
   ],

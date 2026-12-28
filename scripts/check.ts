@@ -7,7 +7,7 @@ const CARGO_TEST = "cargo test --locked --workspace --exclude huss --exclude hus
 
 interface Check {
   name: string;
-  part: "typescript" | "web" | "rust";
+  part: "typescript" | "server" | "web" | "rust";
   waitsFor?: string[];
   run: () => Promise<{ passed: boolean; output: string }>;
 }
@@ -75,7 +75,7 @@ async function noAppTests() {
 }
 
 const CHECKS: Check[] = [
-  { name: "worker-types", part: "typescript", run: command("bun run --cwd apps/web types") },
+  { name: "worker-types", part: "typescript", run: command("bun run --cwd apps/server types") },
   {
     name: "typecheck",
     part: "typescript",
@@ -92,14 +92,19 @@ const CHECKS: Check[] = [
   { name: "script-tests", part: "typescript", run: command("bun test ./scripts") },
   { name: "overlay-tests", part: "typescript", run: command("bun run --cwd apps/overlay test") },
   { name: "overlay-ui", part: "typescript", run: command("bun apps/overlay/scripts/build-ui.ts") },
-  // Both write the built worker to apps/web/.cloudflare/output.
-  { name: "deploy-dry-run", part: "web", run: command("bun run --cwd apps/web deploy --dry-run") },
+  // Both write the built server to apps/server/.cloudflare/output.
   {
-    name: "web-tests",
-    part: "web",
-    waitsFor: ["deploy-dry-run"],
-    run: command("bun run --cwd apps/web test"),
+    name: "server-dry-run",
+    part: "server",
+    run: command("bun run --cwd apps/server deploy --dry-run"),
   },
+  {
+    name: "server-tests",
+    part: "server",
+    waitsFor: ["server-dry-run"],
+    run: command("bun run --cwd apps/server test"),
+  },
+  { name: "web-dry-run", part: "web", run: command("bun run --cwd apps/web deploy --dry-run") },
   { name: "no-app-tests", part: "rust", run: noAppTests },
   { name: "cargo-fmt", part: "rust", run: command("cargo fmt --check") },
   { name: "cargo-test-build", part: "rust", run: testBuild },

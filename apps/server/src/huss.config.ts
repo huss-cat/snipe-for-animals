@@ -2,9 +2,6 @@
 import { repository } from "../../../package.json";
 import { HOUR, MINUTE, SECOND } from "./time";
 
-const github = /^github:(?<name>[^/]+\/[^/]+)$/u.exec(repository)?.groups?.name;
-if (github === undefined) throw new Error('package.json needs "repository": "github:owner/name"');
-
 export const config = {
   discordRoles: {
     Ascended: "1585067128103506201",
@@ -40,7 +37,7 @@ export const config = {
     connectionsPerIp: 20,
   },
   updates: {
-    latestRelease: `https://github.com/${github}/releases/latest/download`,
+    latestRelease: `${repository}/releases/latest/download`,
     cacheFor: 5 * MINUTE,
   },
 };
