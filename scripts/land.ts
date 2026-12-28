@@ -94,14 +94,29 @@ async function tidy() {
   if (gone.some(({ branch }) => branch === main.branch)) {
     await $`git -C ${main.path} switch --quiet main`;
   }
-  await Promise.all(
-    gone.map(async ({ path }) => {
-      if (path === top.trim()) await $`git switch --quiet --detach origin/main`;
-      else if (path !== undefined) await removeFolder(path);
+  const unlocked = await Promise.all(
+    gone.map(async ({ branch, path }) => {
+      if (path === undefined) return [branch];
+      if (path === top.trim()) {
+        await $`git switch --quiet --detach origin/main`;
+        return [branch];
+      }
+      const left = await removeFolder(path);
+      if (left === path) {
+        console.log(
+          `Kept ${branch}: a program still uses ${path}. Close it, then run bun run land.`,
+        );
+        return [];
+      }
+      if (left !== undefined) {
+        console.log(`A program still runs from ${left}. Close it, then delete that folder.`);
+      }
+      return [branch];
     }),
   );
+  const deleted = unlocked.flat();
   await $`git worktree prune`;
-  if (gone.length > 0) await $`git branch -D ${gone.map(({ branch }) => branch)}`;
+  if (deleted.length > 0) await $`git branch -D ${deleted}`;
 
   const current = await $`git -C ${main.path} branch --show-current`.text();
   if (current.trim() === "main") await $`git -C ${main.path} merge --ff-only origin/main`;
