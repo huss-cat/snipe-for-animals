@@ -315,51 +315,63 @@ fn bounds(line: &[Rect], frame: &Rect) -> Rect {
     .intersect(frame)
 }
 
+pub(crate) fn flood(mut open: Vec<bool>, width: usize) -> Vec<Vec<usize>> {
+    let mut found = Vec::new();
+    for start in 0..open.len() {
+        if !std::mem::take(&mut open[start]) {
+            continue;
+        }
+        let mut reached = vec![start];
+        let mut next = 0;
+        while let Some(&at) = reached.get(next) {
+            next += 1;
+            let column = at % width;
+            let neighbours = [
+                (column > 0).then(|| at - 1),
+                (column + 1 < width).then_some(at + 1),
+                (at >= width).then(|| at - width),
+                (at + width < open.len()).then_some(at + width),
+            ];
+            for near in neighbours.into_iter().flatten() {
+                if std::mem::take(&mut open[near]) {
+                    reached.push(near);
+                }
+            }
+        }
+        found.push(reached);
+    }
+    found
+}
+
 pub(crate) fn shapes(inked: &Image) -> Vec<(Rect, Vec<usize>)> {
     let (width, height) = (inked.width as usize, inked.height as usize);
-    let mut ink: Vec<bool> = inked
+    let ink: Vec<bool> = inked
         .data
         .as_chunks::<4>()
         .0
         .iter()
         .map(|pixel| pixel[0] == 0)
         .collect();
-    let mut found = Vec::new();
-    for start in 0..ink.len() {
-        if !std::mem::take(&mut ink[start]) {
-            continue;
-        }
-        let mut reached = vec![start];
-        let mut next = 0;
-        let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
-        while let Some(&at) = reached.get(next) {
-            next += 1;
-            let (column, row) = (at % width, at / width);
-            left = left.min(column);
-            right = right.max(column);
-            top = top.min(row);
-            bottom = bottom.max(row);
-            let neighbours = [
-                (column > 0).then(|| at - 1),
-                (column + 1 < width).then_some(at + 1),
-                (row > 0).then(|| at - width),
-                (row + 1 < height).then_some(at + width),
-            ];
-            for near in neighbours.into_iter().flatten() {
-                if std::mem::take(&mut ink[near]) {
-                    reached.push(near);
-                }
+    flood(ink, width)
+        .into_iter()
+        .map(|reached| {
+            let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+            for at in &reached {
+                let (column, row) = (at % width, at / width);
+                left = left.min(column);
+                right = right.max(column);
+                top = top.min(row);
+                bottom = bottom.max(row);
             }
-        }
-        let bounds = Rect::new(
-            left as i32,
-            top as i32,
-            (right - left + 1) as i32,
-            (bottom - top + 1) as i32,
-        );
-        found.push((bounds, reached));
-    }
-    found
+            let bounds = Rect::new(
+                left as i32,
+                top as i32,
+                (right - left + 1) as i32,
+                (bottom - top + 1) as i32,
+            );
+            (bounds, reached)
+        })
+        .collect()
 }
 
 fn holds_word(read: &str, word: &str) -> bool {
