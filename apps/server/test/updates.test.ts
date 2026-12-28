@@ -4,6 +4,7 @@ import { FakeGitHub } from "./fake-github";
 import { LocalServer } from "./local-server";
 
 const CACHED_FOR_MS = 2000;
+const LONG_TEST_TIMEOUT_MS = 2 * CACHED_FOR_MS + 10_000;
 
 function manifest(version: string, installer: string) {
   return JSON.stringify({
@@ -49,18 +50,22 @@ test("any other file under /updates gets 404 without asking GitHub", async () =>
   expect(github.downloads.length).toBe(downloads);
 });
 
-test("GitHub is asked once per cache period, and a new release shows after it", async () => {
-  await Bun.sleep(CACHED_FOR_MS);
-  const downloads = github.downloadsOf("latest.json");
-  await server.request("/updates/latest.json");
-  await server.request("/updates/latest.json");
-  expect(github.downloadsOf("latest.json")).toBe(downloads + 1);
+test(
+  "GitHub is asked once per cache period, and a new release shows after it",
+  async () => {
+    await Bun.sleep(CACHED_FOR_MS);
+    const downloads = github.downloadsOf("latest.json");
+    await server.request("/updates/latest.json");
+    await server.request("/updates/latest.json");
+    expect(github.downloadsOf("latest.json")).toBe(downloads + 1);
 
-  github.release({ ...release, "latest.json": manifest("10.0.0", "huss-setup.exe") });
-  await server.request("/updates/latest.json");
-  expect(server.responseBodies.at(-1)).toBe(release["latest.json"]);
+    github.release({ ...release, "latest.json": manifest("10.0.0", "huss-setup.exe") });
+    await server.request("/updates/latest.json");
+    expect(server.responseBodies.at(-1)).toBe(release["latest.json"]);
 
-  await Bun.sleep(CACHED_FOR_MS);
-  await server.request("/updates/latest.json");
-  expect(server.responseBodies.at(-1)).toBe(manifest("10.0.0", "huss-setup.exe"));
-});
+    await Bun.sleep(CACHED_FOR_MS);
+    await server.request("/updates/latest.json");
+    expect(server.responseBodies.at(-1)).toBe(manifest("10.0.0", "huss-setup.exe"));
+  },
+  LONG_TEST_TIMEOUT_MS,
+);
