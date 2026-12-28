@@ -33,15 +33,38 @@ pub enum Halt {
     Disconnected,
     Unreadable(wda_core::Error),
     Failed(wda_core::Error),
+    Final(wda_core::Error),
+    Crashed(String),
+}
+
+struct Failure {
+    detail: String,
+    shown: String,
 }
 
 impl Halt {
-    fn failure(&self) -> Option<String> {
-        match self {
-            Self::Failed(error) => Some(error.to_string()),
-            Self::Unreadable(error) => Some(format!("Couldn't read the screen: {error}")),
-            Self::Aborted | Self::Disconnected => None,
-        }
+    fn failure(&self) -> Option<Failure> {
+        let (detail, shown) = match self {
+            Self::Failed(error) | Self::Final(error) => (error.to_string(), error.to_string()),
+            Self::Unreadable(error) => {
+                let is_missing_language = error.to_string().contains("no OCR language");
+                let shown = if is_missing_language {
+                    "Install an English language pack in Windows Settings"
+                } else {
+                    "Couldn't read the screen"
+                };
+                (
+                    format!("Couldn't read the screen: {error}"),
+                    shown.to_owned(),
+                )
+            }
+            Self::Crashed(message) => (
+                format!("Huss hit a bug: {message}"),
+                "Huss hit a bug".to_owned(),
+            ),
+            Self::Aborted | Self::Disconnected => return None,
+        };
+        Some(Failure { detail, shown })
     }
 }
 
@@ -1484,27 +1507,27 @@ fn spawn(
                 .map(|message| (*message).to_owned())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "the feature crashed".to_owned());
-            Err(Halt::Failed(wda_core::Error::new(format!(
-                "Huss hit a bug: {message}"
-            ))))
+            Err(Halt::Crashed(message))
         });
         let _ = huss_input::release_held();
         context.close_eyes();
         context.shared.recorder.watch(0);
-        let error = outcome
+        let failure = outcome
             .err()
             .and_then(|halt| halt.failure())
             .filter(|_| !context.signal.is_aborted() && context.window.is_focused());
-        let trigger = match &error {
-            Some(error) => Some(Trigger::Failed {
-                error: error.clone(),
+        let trigger = match &failure {
+            Some(failure) => Some(Trigger::Failed {
+                error: failure.detail.clone(),
             }),
             None if !context.shared.lock().state.slots[run.feature].enabled => {
                 Some(Trigger::TurnedOff)
             }
             None => None,
         };
-        context.shared.update(|state| state.finish(run, error));
+        context
+            .shared
+            .update(|state| state.finish(run, failure.map(|failure| failure.shown)));
         if let Some(trigger) = trigger {
             context.save_report(trigger);
         }
@@ -1522,7 +1545,7 @@ pub(crate) mod tests {
     use crate::actions::reconnect::WELCOME_LOOKS;
     use crate::features::ALL;
     use crate::hotkey::Modifiers;
-    use crate::text::scripted::{self, FAILURE, Read};
+    use crate::text::scripted::{self, Read};
     use huss_input::move_by;
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -2768,8 +2791,40 @@ pub(crate) mod tests {
         assert_eq!(counts(&shared), [0, 1]);
     }
 
-    fn unreadable() -> String {
-        format!("Couldn't read the screen: {FAILURE}")
+    #[test]
+    fn the_card_says_what_to_do_and_the_report_keeps_the_details() {
+        let error = |text: &str| wda_core::Error::new(text);
+        for (halt, shown, detail) in [
+            (
+                Halt::Final(error("Press Q in the scope")),
+                "Press Q in the scope",
+                "Press Q in the scope",
+            ),
+            (
+                Halt::Failed(error("Never saw the range")),
+                "Never saw the range",
+                "Never saw the range",
+            ),
+            (
+                Halt::Unreadable(error("the window is gone")),
+                "Couldn't read the screen",
+                "Couldn't read the screen: the window is gone",
+            ),
+            (
+                Halt::Unreadable(error("no OCR language from the user profile is installed")),
+                "Install an English language pack in Windows Settings",
+                "Couldn't read the screen: no OCR language from the user profile is installed",
+            ),
+            (
+                Halt::Crashed("index out of bounds".to_owned()),
+                "Huss hit a bug",
+                "Huss hit a bug: index out of bounds",
+            ),
+        ] {
+            let failure = halt.failure().expect("a failure");
+            assert_eq!(failure.shown, shown);
+            assert_eq!(failure.detail, detail);
+        }
     }
 
     #[test]
@@ -2780,7 +2835,10 @@ pub(crate) mod tests {
         drive(&shared, &script);
         assert_eq!(script.clicks(), Vec::<&str>::new());
         assert_eq!(counts(&shared), [0]);
-        assert_eq!(errors(&shared), [Some(unreadable())]);
+        assert_eq!(
+            errors(&shared),
+            [Some("Couldn't read the screen".to_owned())]
+        );
         assert!(reports.wait_for(1)[0].ends_with("-farm-failed.zip"));
         assert_eq!(
             shared.update(|state| {
