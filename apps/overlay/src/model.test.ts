@@ -75,6 +75,15 @@ test("an error from deep inside Huss is shortened to plain words", () => {
   );
 });
 
+test("a failed feature tells the player what to do about it", () => {
+  const failed = {
+    ...mysteryFarm,
+    error:
+      "Couldn't read the screen: Lucky Snipe stayed on after Q. Press Q in the scope to turn it off",
+  };
+  expect(rowLine(failed, snapshot([failed]))?.text).toContain("Press Q in the scope");
+});
+
 test("a running feature shows the bot's own status and the others wait", () => {
   const running = { ...mysteryFarm, state: "running" as const, status: "Sniping in Snow" };
   const waiting = { ...autoTrain, state: "paused" as const };
