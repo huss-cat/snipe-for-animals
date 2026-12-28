@@ -37,5 +37,5 @@ You work for the maintainer when `gh repo view --json viewerPermission` says `AD
 
 - Push and open the pull request as soon as the work has commits. Pushing, opening a pull request, live tests, updating from `main` and cleaning up merged work never need a question. Say what you did.
 - Run the live test yourself once the PC is idle, as described above. Never hand it back as a task.
-- Merge only when the maintainer says so, with `bun run land <pull request>`. It refuses a branch that lacks the newest `main`, squash merges, and deletes merged branches and their worktrees. It keeps and names whatever git can't bring back. Never merge with plain `gh`, because then nothing deletes the branch and its worktree.
+- Merge only when the maintainer says so, with `bun run land <pull request> [<pull request>…]`. It squash merges them in that order, deletes merged branches and their worktrees, then waits for the checks of `main`, which test them together. If those fail, tell the maintainer. It keeps and names whatever git can't bring back. Never merge with plain `gh`, because then nothing deletes the branch and its worktree.
 - Release and deploy only when the maintainer asks. [Releasing](docs/releasing.md) has the steps.

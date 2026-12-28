@@ -5,20 +5,18 @@ import { exit } from "node:process";
 import { cancel, isCancel, password as askPassword } from "@clack/prompts";
 import { $, argv, env, file, semver, write } from "bun";
 import { Listr } from "listr2";
-import { array, nullable, object, string } from "zod";
+import { array, object, string } from "zod";
 import { APPS, BUNDLE, buildSigned, ROOT } from "./apps";
+import { waitForChecks } from "./github-checks";
 
 const RELEASED = [
   { app: "overlay", manifest: "latest.json" },
   { app: "notifier", manifest: "notifier-latest.json" },
 ] as const;
-const CHECKS_ON_GITHUB = ["typescript", "clippy", "tests", "security"];
-const LOOK_AGAIN_MS = 10_000;
 const VERSION = /^\d+\.\d+\.\d+$/u;
 
 const Package = object({ repository: string() });
 const Repository = object({ nameWithOwner: string(), visibility: string() });
-const CheckRun = object({ name: string(), conclusion: nullable(string()) });
 const Releases = array(object({ tagName: string() }));
 $.cwd(ROOT);
 
@@ -104,25 +102,6 @@ async function prepare() {
   await checkPassword(password);
 
   return { repo, commit, version, tag, password };
-}
-
-async function checksPassedOnGitHub({ repo, commit }: Release) {
-  const runs = array(CheckRun).parse(
-    await $`gh api repos/${repo}/commits/${commit}/check-runs --jq .check_runs`.json(),
-  );
-  const conclusions = CHECKS_ON_GITHUB.map(
-    (check) => runs.find(({ name }) => name === check)?.conclusion ?? undefined,
-  );
-  if (conclusions.some((conclusion) => conclusion !== undefined && conclusion !== "success")) {
-    throw new Error(`The checks failed. See https://github.com/${repo}/commit/${commit}/checks`);
-  }
-  return conclusions.every((conclusion) => conclusion === "success");
-}
-
-async function waitForChecks(release: Release) {
-  if (await checksPassedOnGitHub(release)) return;
-  await Bun.sleep(LOOK_AGAIN_MS);
-  await waitForChecks(release);
 }
 
 async function writeManifests({ repo, tag, version }: Release) {

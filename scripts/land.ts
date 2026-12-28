@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { $, argv } from "bun";
 import { array, object, string } from "zod";
+import { LOOK_AGAIN_MS, waitForChecks } from "./github-checks";
 import { removeFolder } from "./remove-folder";
 
 const REBUILT =
@@ -16,24 +17,33 @@ const BUILD_OUTPUT = new Set([
   "x86_64-pc-windows-msvc",
 ]);
 
-const Open = object({ headRefOid: string(), state: string() });
+const Pull = object({ headRefOid: string(), state: string(), mergeable: string() });
 const Merged = array(object({ headRefName: string(), headRefOid: string() }));
 
 const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 
-async function land(pull: string) {
-  const { headRefOid, state } = Open.parse(
-    await $`gh pr view ${pull} --json headRefOid,state`.json(),
-  );
-  if (state !== "OPEN") return;
-  await $`git fetch --quiet origin main ${headRefOid}`;
-  const behind = await $`git rev-list --count ${headRefOid}..origin/main`.text();
-  if (behind.trim() !== "0") {
-    throw new Error(
-      `Pull request ${pull} lacks ${behind.trim()} commits of main, so what would land was never tested. Run git fetch origin main && git merge origin/main on its branch, push, then land it again.`,
-    );
+async function whenMergeable(pull: string) {
+  const view = Pull.parse(await $`gh pr view ${pull} --json headRefOid,state,mergeable`.json());
+  if (view.state !== "OPEN" || view.mergeable !== "UNKNOWN") return view;
+  await Bun.sleep(LOOK_AGAIN_MS);
+  return whenMergeable(pull);
+}
+
+async function land([pull, ...others]: string[]) {
+  if (pull === undefined) return;
+  const { headRefOid, state } = await whenMergeable(pull);
+  if (state === "OPEN") {
+    await $`gh pr merge ${pull} --squash --match-head-commit ${headRefOid}`;
   }
-  await $`gh pr merge ${pull} --squash --match-head-commit ${headRefOid}`;
+  await land(others);
+}
+
+async function checkMain() {
+  const repo = await $`gh repo view --json nameWithOwner --jq .nameWithOwner`.text();
+  const commit = await $`git rev-parse origin/main`.text();
+  console.log(`Waiting for the checks of main at ${commit.slice(0, 7)}.`);
+  await waitForChecks({ repo: repo.trim(), commit: commit.trim() });
+  console.log("The checks of main passed.");
 }
 
 async function worktrees() {
@@ -122,6 +132,10 @@ async function tidy() {
   if (current.trim() === "main") await $`git -C ${main.path} merge --ff-only origin/main`;
 }
 
-const pull = argv.at(2);
-if (pull !== undefined) await land(pull);
-await tidy();
+const pulls = argv.slice(2);
+try {
+  await land(pulls);
+} finally {
+  await tidy();
+}
+if (pulls.length > 0) await checkMain();
