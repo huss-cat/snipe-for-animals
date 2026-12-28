@@ -19,7 +19,7 @@
     "land": "bun scripts/land.ts"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "zod": "^4.6.7"
   },
   "packageManager": "bun@1.5.0"
