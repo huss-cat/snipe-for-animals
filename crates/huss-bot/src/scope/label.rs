@@ -215,37 +215,18 @@ fn mend(open: &mut [bool], pixels: &[[u8; 4]], width: usize, crosshair: (i32, i3
 }
 
 fn shapes(crop: &Image, crosshair: (i32, i32)) -> Vec<Shape> {
-    let (width, height) = (crop.width as usize, crop.height as usize);
+    let width = crop.width as usize;
     let pixels = crop.data.as_chunks::<4>().0;
     let mut open: Vec<bool> = pixels.iter().map(|pixel| !is_outline(pixel)).collect();
     hide_dot(&mut open, pixels, width, crosshair);
     mend(&mut open, pixels, width, crosshair);
-    let mut found = Vec::new();
-    for start in 0..open.len() {
-        if !std::mem::take(&mut open[start]) {
-            continue;
-        }
-        let mut reached = vec![start];
-        let mut next = 0;
-        while let Some(&at) = reached.get(next) {
-            next += 1;
-            let (column, row) = (at % width, at / width);
-            let neighbours = [
-                (column > 0).then(|| at - 1),
-                (column + 1 < width).then_some(at + 1),
-                (row > 0).then(|| at - width),
-                (row + 1 < height).then_some(at + width),
-            ];
-            for near in neighbours.into_iter().flatten() {
-                if std::mem::take(&mut open[near]) {
-                    reached.push(near);
-                }
-            }
-        }
-        reached.sort_unstable();
-        found.push(shape(&reached, width));
-    }
-    found
+    text::flood(open, width)
+        .into_iter()
+        .map(|mut reached| {
+            reached.sort_unstable();
+            shape(&reached, width)
+        })
+        .collect()
 }
 
 fn shape(pixels: &[usize], width: usize) -> Shape {
