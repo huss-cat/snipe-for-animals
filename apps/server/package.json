@@ -9,7 +9,7 @@
     "start": "vite build --mode development && vite preview --mode development",
     "deploy": "cf deploy",
     "types": "cf workers types",
-    "test": "vite build --config=test/build.vite.config.ts --logLevel=warn && bun test --parallel ./test"
+    "test": "vite build --config=test/build.vite.config.ts --logLevel=warn && bun test --parallel --only-failures ./test"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.3",

@@ -33,18 +33,26 @@ export function chosenApp() {
   return name;
 }
 
+// Without this, the programs contain the Windows username of whoever built them.
+const CARGO_ENCODED_RUSTFLAGS = `--remap-path-prefix=${homedir()}=~`;
+
 export async function tauriBuild(app: App, config: object, ...args: string[]) {
-  // Without this, the programs contain the Windows username of whoever built them.
-  const CARGO_ENCODED_RUSTFLAGS = `--remap-path-prefix=${homedir()}=~`;
   await $`bun run tauri build --config ${JSON.stringify(config)} ${args}`
     .cwd(join(ROOT, "apps", app))
     .env({ ...env, CARGO_ENCODED_RUSTFLAGS });
 }
 
-export async function build(app: App, version?: string) {
+export async function nameInstallers(app: App) {
   const { product, installer } = APPS[app];
-  await tauriBuild(app, version === undefined ? WITHOUT_UPDATES : { version });
   for await (const built of new Glob(`${product}_*-setup.exe*`).scan(BUNDLE)) {
     await rename(join(BUNDLE, built), join(BUNDLE, built.replace(/^.*-setup\.exe/u, installer)));
   }
+}
+
+export async function buildSigned(app: App, version: string, password: string) {
+  await $`bun run tauri build --config ${JSON.stringify({ version })}`
+    .cwd(join(ROOT, "apps", app))
+    .env({ ...env, CARGO_ENCODED_RUSTFLAGS, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password })
+    .quiet();
+  await nameInstallers(app);
 }

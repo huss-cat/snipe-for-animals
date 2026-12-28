@@ -32,7 +32,7 @@ bun run release minor  # 0.5.1 to 0.6.0
 bun run release major  # 0.6.0 to 1.0.0
 ```
 
-The release runs on your PC, not on GitHub. It runs `bun run check`, builds and signs both installers at the new version, and puts `huss-setup.exe`, `huss-notifier-setup.exe`, `latest.json` and `notifier-latest.json` into a GitHub release. The version in the repository stays as it is. Nothing reaches players until you run this.
+The release runs on your PC, not on GitHub. It waits until every check has passed on GitHub for that commit, builds and signs both installers at the new version, and puts `huss-setup.exe`, `huss-notifier-setup.exe`, `latest.json` and `notifier-latest.json` into a GitHub release. The version in the repository stays as it is. Nothing reaches players until you run this.
 
 A release needs:
 

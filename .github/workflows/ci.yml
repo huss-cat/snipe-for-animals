@@ -80,6 +80,9 @@ jobs:
         with:
           prefix-key: v3-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: nextest
       - run: bun run check cargo-test-build
         timeout-minutes: ${{ steps.cache.outputs.cache-hit == 'true' && 5 || 15 }}
       - run: bun run check cargo-test

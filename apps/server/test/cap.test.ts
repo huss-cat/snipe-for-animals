@@ -30,7 +30,7 @@ test("no more than 20 messages post in an hour", async () => {
 
   expect(await server.report(spawnOf(overCap))).toBe(202);
   await server.waitForLog(`Not posting: ${POSTS_PER_HOUR} posts in the last hour`);
-  await discord.delivery(retried);
+  await Promise.all(allowed.map(async (animal) => discord.delivery(animal)));
   expect(discord.attemptsFor(overCap)).toEqual([]);
   const delivered = discord.attempts.filter((attempt) => attempt.status === 200);
   expect(delivered).toHaveLength(POSTS_PER_HOUR);

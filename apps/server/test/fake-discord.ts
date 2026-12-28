@@ -19,7 +19,6 @@ async function bodyOf(request: Request) {
   if (request.headers.get("content-type")?.startsWith("multipart/form-data") !== true) {
     return WebhookBody.parse(await request.json());
   }
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Bun parses multipart bodies itself; the warning is about Node.
   const form = await request.formData();
   const payload = string().parse(form.get("payload_json"));
   const file = form.get("files[0]");
