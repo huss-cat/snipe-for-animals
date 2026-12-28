@@ -107,59 +107,6 @@ impl HeldKeys {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pressed(keys: &[VIRTUAL_KEY]) -> Option<Hotkey> {
-        let mut held = HeldKeys::default();
-        keys.iter()
-            .map(|key| held.follow(u32::from(key.0), true, false))
-            .last()?
-    }
-
-    #[test]
-    fn a_shortcut_counts_the_modifiers_of_its_own_key_events() {
-        for (modifier, expected) in [
-            (VK_LCONTROL, "Ctrl"),
-            (VK_RCONTROL, "Ctrl"),
-            (VK_LMENU, "Alt"),
-            (VK_RMENU, "Alt"),
-            (VK_LSHIFT, "Shift"),
-            (VK_RSHIFT, "Shift"),
-            (VK_LWIN, "Win"),
-            (VK_RWIN, "Win"),
-        ] {
-            let hotkey = pressed(&[modifier, VK_F7]).expect("a shortcut");
-            assert_eq!(hotkey.name(), format!("{expected}+F7"), "{modifier:?}");
-        }
-        assert_eq!(
-            pressed(&[VK_LCONTROL, VK_RMENU, VK_F7]),
-            Some(Hotkey::F7),
-            "AltGr"
-        );
-    }
-
-    #[test]
-    fn a_modifier_pressed_alone_is_not_held_with_itself() {
-        for modifier in [VK_LCONTROL, VK_LSHIFT, VK_RMENU, VK_LWIN] {
-            assert_eq!(pressed(&[modifier]), Some(Hotkey::alone(modifier)));
-        }
-    }
-
-    #[test]
-    fn alt_gr_is_not_read_as_ctrl_and_alt() {
-        let alt_gr = [VK_RMENU, VK_MENU, VK_LCONTROL, VK_CONTROL];
-        assert_eq!(
-            Modifiers::read(|key| alt_gr.contains(&key)),
-            Modifiers::NONE
-        );
-        let left_ctrl_and_alt = [VK_LCONTROL, VK_CONTROL, VK_LMENU, VK_MENU];
-        let both = Modifiers::read(|key| left_ctrl_and_alt.contains(&key));
-        assert!(both.ctrl && both.alt);
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Stored", into = "Stored")]
 #[expect(
@@ -318,5 +265,58 @@ fn key_name(key: u16) -> String {
     match usize::try_from(length) {
         Ok(length) if length > 0 => String::from_utf16_lossy(&name[..length]),
         _ => format!("Key {key}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed(keys: &[VIRTUAL_KEY]) -> Option<Hotkey> {
+        let mut held = HeldKeys::default();
+        keys.iter()
+            .map(|key| held.follow(u32::from(key.0), true, false))
+            .last()?
+    }
+
+    #[test]
+    fn a_shortcut_counts_the_modifiers_of_its_own_key_events() {
+        for (modifier, expected) in [
+            (VK_LCONTROL, "Ctrl"),
+            (VK_RCONTROL, "Ctrl"),
+            (VK_LMENU, "Alt"),
+            (VK_RMENU, "Alt"),
+            (VK_LSHIFT, "Shift"),
+            (VK_RSHIFT, "Shift"),
+            (VK_LWIN, "Win"),
+            (VK_RWIN, "Win"),
+        ] {
+            let hotkey = pressed(&[modifier, VK_F7]).expect("a shortcut");
+            assert_eq!(hotkey.name(), format!("{expected}+F7"), "{modifier:?}");
+        }
+        assert_eq!(
+            pressed(&[VK_LCONTROL, VK_RMENU, VK_F7]),
+            Some(Hotkey::F7),
+            "AltGr"
+        );
+    }
+
+    #[test]
+    fn a_modifier_pressed_alone_is_not_held_with_itself() {
+        for modifier in [VK_LCONTROL, VK_LSHIFT, VK_RMENU, VK_LWIN] {
+            assert_eq!(pressed(&[modifier]), Some(Hotkey::alone(modifier)));
+        }
+    }
+
+    #[test]
+    fn alt_gr_is_not_read_as_ctrl_and_alt() {
+        let alt_gr = [VK_RMENU, VK_MENU, VK_LCONTROL, VK_CONTROL];
+        assert_eq!(
+            Modifiers::read(|key| alt_gr.contains(&key)),
+            Modifiers::NONE
+        );
+        let left_ctrl_and_alt = [VK_LCONTROL, VK_CONTROL, VK_LMENU, VK_MENU];
+        let both = Modifiers::read(|key| left_ctrl_and_alt.contains(&key));
+        assert!(both.ctrl && both.alt);
     }
 }
