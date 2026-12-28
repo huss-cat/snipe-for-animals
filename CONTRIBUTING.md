@@ -67,7 +67,7 @@ bun run typecheck         # the TypeScript types
 bun run fmt               # format TypeScript and Rust
 ```
 
-`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and prints one line per check. `scripts/check.ts` has the whole list. The pre-push hook runs the parts that your change touches, and GitHub Actions runs every check on every pull request.
+`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and prints one line per check. `scripts/check.ts` has the whole list. The pre-push hook runs only the quick ones, which take about a second. GitHub Actions runs every check on every pull request.
 
 ## Rules for code
 
@@ -84,10 +84,10 @@ bun run fmt               # format TypeScript and Rust
 1. Branch from the newest `main`.
 2. Commit in small steps. For a bug, commit the failing test first, then the fix.
 3. If your change alters what the bot does in the game, test it live. [Development](docs/development.md#test-in-the-game) shows how. Say in the pull request what you tested, in which zone and at which window size.
-4. Merge the newest `main` into your branch before you push. The pre-push hook refuses a branch that lacks commits of `main`.
+4. Merge the newest `main` into your branch before you push.
 5. Open the pull request and fill in the template.
 
-The title of the pull request follows [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with `!` for a breaking change. For example: `fix(mystery): wait for the scope after a respawn`. Pull requests are squash merged, so the title becomes the one commit on `main`, and it must cover the whole change.
+The title of the pull request follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): summary`, with `!` for a breaking change. For example: `fix(mystery): wait for the scope after a respawn`. Pull requests are squash merged, so the title becomes the one commit on `main`, and it must cover the whole change.
 
 Screenshots and videos of the game help. Cover player names and chat before you post them.
 

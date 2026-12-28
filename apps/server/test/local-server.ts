@@ -47,7 +47,7 @@ export interface ReportOptions {
 
 const SERVER_ROOT = join(import.meta.dir, "..");
 
-function vitePreview(directory: string) {
+function vitePreview(directory: string, secrets: Record<string, string>) {
   const args = [
     "x",
     "vite",
@@ -60,7 +60,7 @@ function vitePreview(directory: string) {
   return spawn("bun", args, {
     cwd: SERVER_ROOT,
     detached: process.platform !== "win32",
-    env: { ...Bun.env, HUSS_TEST_DIRECTORY: directory, NO_COLOR: "1" },
+    env: { ...Bun.env, ...secrets, HUSS_TEST_DIRECTORY: directory, NO_COLOR: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
@@ -83,9 +83,9 @@ export class LocalServer {
   private readonly directory: string;
   private readonly vite: ChildProcessByStdio<null, Readable, Readable>;
 
-  private constructor(directory: string) {
+  private constructor(directory: string, secrets: Record<string, string>) {
     this.directory = directory;
-    this.vite = vitePreview(directory);
+    this.vite = vitePreview(directory, secrets);
     const collect = (chunk: Buffer) => {
       this.output += chunk.toString();
     };
@@ -100,17 +100,16 @@ export class LocalServer {
     return this.output;
   }
 
-  public static async start(webhookUrl: string, githubUrl = "") {
+  public static async start(webhookUrl: string, { githubUrl = "", sweepEveryMs = 30_000 } = {}) {
     const directory = await mkdtemp(join(tmpdir(), "huss-server-"));
-    const secrets = [
-      `DISCORD_WEBHOOK_URL=${webhookUrl}`,
-      `DISCORD_ERRORS_WEBHOOK_URL=${webhookUrl}/errors`,
-      `DISCORD_LOGS_WEBHOOK_URL=${webhookUrl}/logs`,
-      `FAKE_GITHUB=${githubUrl}`,
-      `REPORT_KEY=${REPORT_KEY}\n`,
-    ].join("\n");
-    await Bun.write(join(directory, ".env"), secrets);
-    const server = new LocalServer(directory);
+    const server = new LocalServer(directory, {
+      DISCORD_WEBHOOK_URL: webhookUrl,
+      DISCORD_ERRORS_WEBHOOK_URL: `${webhookUrl}/errors`,
+      DISCORD_LOGS_WEBHOOK_URL: `${webhookUrl}/logs`,
+      FAKE_GITHUB: githubUrl,
+      REPORT_KEY,
+      SWEEP_EVERY_MS: String(sweepEveryMs),
+    });
     await server.url();
     return server;
   }
