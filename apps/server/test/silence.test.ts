@@ -5,8 +5,9 @@ import { LocalServer } from "./local-server";
 import { closeAll, connect, told } from "./online-app";
 
 const PING_EVERY_MS = 500;
-// Cloudflare puts the object to sleep after 10 seconds. The sweep has to wake it, as it does on the real server.
-const SWEEP_EVERY_MS = 15_000;
+// The local runtime drops a closed connection only once the object sleeps, 10 idle seconds later.
+// Sweeping more often than that would keep it awake for good.
+const SWEEP_EVERY_MS = 12_000;
 const LONG_TEST_TIMEOUT_MS = 40_000;
 
 const discord = new FakeDiscord();
