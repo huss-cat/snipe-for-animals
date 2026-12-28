@@ -12,7 +12,7 @@ const RELEASED = [
   { app: "overlay", manifest: "latest.json" },
   { app: "notifier", manifest: "notifier-latest.json" },
 ] as const;
-const CHECKS_ON_GITHUB = ["typescript", "clippy", "tests"];
+const CHECKS_ON_GITHUB = ["typescript", "clippy", "tests", "security"];
 const LOOK_AGAIN_MS = 10_000;
 const VERSION = /^\d+\.\d+\.\d+$/u;
 
