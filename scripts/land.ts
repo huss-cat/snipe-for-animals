@@ -1,7 +1,8 @@
-import { readdir, rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { $, argv } from "bun";
 import { array, object, string } from "zod";
+import { removeFolder } from "./remove-folder";
 
 const REBUILT =
   /^!! (?:.*\/)?(?:node_modules|dist|gen|\.cloudflare|target)\/$|^!! .*\.tsbuildinfo$/u;
@@ -96,8 +97,7 @@ async function tidy() {
   await Promise.all(
     gone.map(async ({ path }) => {
       if (path === top.trim()) await $`git switch --quiet --detach origin/main`;
-      // Windows: git worktree remove fails on the long paths and links in node_modules.
-      else if (path !== undefined) await rm(path, { recursive: true, force: true });
+      else if (path !== undefined) await removeFolder(path);
     }),
   );
   await $`git worktree prune`;
