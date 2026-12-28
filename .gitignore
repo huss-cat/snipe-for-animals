@@ -48,3 +48,10 @@ apps/*/src-tauri/gen/schemas
 
 # the starter model Ultralytics downloads (tools/animals)
 /yolo11n.pt
+
+# working files of coding agents
+/plans
+/advisor-plans
+/.audit
+/decision.tsv
+/decisions.tsv
