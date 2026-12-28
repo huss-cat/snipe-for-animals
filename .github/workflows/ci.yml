@@ -33,7 +33,7 @@ jobs:
           key: modules-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'apps/*/package.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
-      - run: bun run check typescript web
+      - run: bun run check typescript server web
         timeout-minutes: 6
 
   # Clippy never links, so Linux can check the Windows code. It takes less time and costs less.

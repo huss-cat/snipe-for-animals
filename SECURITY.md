@@ -9,7 +9,7 @@ Say what an attacker can do, and how. Steps or a small proof help most.
 ## In scope
 
 - The Huss and Huss Notifier apps, their installers and their updates.
-- The server at `huss.cat` and `api.huss.cat`, whose code is in `apps/web`.
+- The server at `api.huss.cat`, whose code is in `apps/server`, and the website at `huss.cat`, whose code is in `apps/web`.
 - The release and build scripts in this repository.
 
 Examples: a way to run code on a player's PC through Huss, an update that installs without a valid signature, a way to read data that another player sent, or a way to post to Discord through the server other than as a spawn alert or report.

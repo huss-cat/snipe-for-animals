@@ -15,12 +15,6 @@ afterAll(async () => {
   await github.stop();
 });
 
-test("/installer/notifier says so before the notifier's first release", async () => {
-  const response = await server.request("/installer/notifier", { redirect: "manual" });
-  expect(response.status).toBe(404);
-  expect(server.responseBodies.at(-1)).toBe("Huss Notifier has no release yet.");
-});
-
 test("an update address is 404 before the first release and the manifest right after", async () => {
   const before = await server.request("/updates/latest.json");
   expect(before.status).toBe(404);
@@ -36,8 +30,6 @@ test("while GitHub is down the addresses fail, and work as soon as it is back", 
   github.down = true;
   const update = await server.request("/updates/notifier-latest.json");
   expect(update.status).toBe(502);
-  const installer = await server.request("/installer/notifier", { redirect: "manual" });
-  expect(installer.status).toBe(502);
 
   github.down = false;
   const back = await server.request("/updates/notifier-latest.json");

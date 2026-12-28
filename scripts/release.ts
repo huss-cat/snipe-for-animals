@@ -63,8 +63,9 @@ async function checkPassword(password: string) {
 }
 
 const { repository } = Package.parse(await file(join(ROOT, "package.json")).json());
-const repo = /^github:(?<repo>[\w.-]+\/[\w.-]+)$/u.exec(repository)?.groups?.repo;
-if (repo === undefined) throw new Error(`package.json names ${repository}, not github:owner/name.`);
+const repo = /^https:\/\/github\.com\/(?<repo>[\w.-]+\/[\w.-]+)$/u.exec(repository)?.groups?.repo;
+if (repo === undefined)
+  throw new Error(`package.json names ${repository}, not https://github.com/owner/name.`);
 
 await $`git fetch --quiet origin main`;
 const revisions = await $`git rev-parse HEAD origin/main`.text();

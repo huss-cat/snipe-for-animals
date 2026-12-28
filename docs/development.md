@@ -13,7 +13,8 @@ This page explains how the code is laid out, how a feature is built, and the too
 | `apps/overlay/src`       | The card (React, Tailwind, Vite)                                                    |
 | `apps/overlay/src-tauri` | The Huss app: window placement, snapshots to the card, updates                      |
 | `apps/notifier`          | Huss Notifier: the tray app around `crates/huss-notifier`                           |
-| `apps/web`               | The Cloudflare Worker: download page, spawn reports, uploads and updates            |
+| `apps/server`            | The server at `api.huss.cat`: spawn reports, uploads and updates (Hono)             |
+| `apps/web`               | The website at `huss.cat` (TanStack Start)                                          |
 | `scripts`                | The scripts behind the root commands, such as `release` and `land`                  |
 | `tools/animals`          | Python scripts that train the animal model. See [Model training](model-training.md) |
 

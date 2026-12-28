@@ -1,16 +1,15 @@
 {
   "compilerOptions": {
     "target": "es2024",
-    "lib": ["ES2026"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": [],
+    "types": ["vite/client"],
     "resolveJsonModule": true,
-    "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
+    "jsx": "react-jsx",
 
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -19,5 +18,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "test/huss.config.ts", "cloudflare.config.ts", ".cloudflare/types"]
+  "include": ["src"]
 }

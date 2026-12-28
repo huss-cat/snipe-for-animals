@@ -51,26 +51,27 @@ A first download has no such check. These settings protect it:
 - **Release immutability** is on in the repository's settings, so nobody can swap a file of a published release.
 - GitHub Actions has a read-only token and no secrets, so no workflow and no pull request can release.
 
-## The server
+## The server and the website
 
-The server is the Cloudflare Worker in `apps/web`. One Worker serves both addresses:
+They are two Cloudflare Workers, and each deploys on its own:
 
-- `huss.cat` is the website with the downloads. `/installer` and `/installer/notifier` lead to the newest installer of Huss and of Huss Notifier.
-- `api.huss.cat` is what the apps talk to. It takes spawn reports and uploads. `/updates/latest.json` and `/updates/notifier-latest.json` answer with that file from the newest GitHub release.
+- `apps/server` runs at `api.huss.cat`. It takes spawn reports and uploads. `/updates/latest.json` and `/updates/notifier-latest.json` answer with that file from the newest GitHub release.
+- `apps/web` runs at `huss.cat`. Its download buttons lead straight to the newest GitHub release.
 
-Merging never deploys the server. Deploy it by hand from a clean, up-to-date `main`, signed in to the Cloudflare account that has `huss.cat`:
+Merging never deploys them. Deploy by hand from a clean, up-to-date `main`, signed in to the Cloudflare account that has `huss.cat`:
 
 ```sh
+bun run --cwd apps/server deploy
 bun run --cwd apps/web deploy
 ```
 
-The server needs four secrets: `DISCORD_WEBHOOK_URL` for spawn alerts, `DISCORD_ERRORS_WEBHOOK_URL` for problem reports, `DISCORD_LOGS_WEBHOOK_URL` for spawn pictures, and `REPORT_KEY`, which has the same value as `HUSS_REPORT_KEY`. For the first deploy, write them into a file outside the repository and pass it along. Cloudflare keeps them after that.
+The server needs four secrets: `DISCORD_WEBHOOK_URL` for spawn alerts, `DISCORD_ERRORS_WEBHOOK_URL` for problem reports, `DISCORD_LOGS_WEBHOOK_URL` for spawn pictures, and `REPORT_KEY`, which has the same value as `HUSS_REPORT_KEY`. For the first deploy, write them into a file outside the repository and pass it along. Cloudflare keeps them after that. The website needs no secrets.
 
 ```sh
-bun run --cwd apps/web deploy --secrets-file <file>
+bun run --cwd apps/server deploy --secrets-file <file>
 ```
 
-Deploy the server before the first release, because the apps connect to it as soon as they start. Until that release exists, the download links answer that there is none yet.
+Deploy the server before the first release, because the apps connect to it as soon as they start. The download buttons work once that release exists.
 
 ## Your own builds
 

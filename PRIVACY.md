@@ -6,7 +6,7 @@ Huss sends nothing about your Roblox account. No report carries an account name,
 
 ## Who gets the data
 
-- **The Huss server** at `api.huss.cat`. It is a Cloudflare Worker that the Huss developers run. Its code is in [`apps/web`](apps/web).
+- **The Huss server** at `api.huss.cat`. It is a Cloudflare Worker that the Huss developers run. Its code is in [`apps/server`](apps/server).
 - **Discord.** The server passes spawn alerts, spawn pictures and problem reports on to Discord. Spawn alerts go to the Huss Discord server. Spawn pictures and problem reports go to channels that the Huss developers read.
 - **Cloudflare** carries every request to the server, from your IP address, and handles it as it handles any request.
 - **GitHub** hosts the update files and installers.

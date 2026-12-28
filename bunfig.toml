@@ -5,6 +5,7 @@ ignorePatterns = [
   "target",
   "apps/*/src-tauri/gen",
   "apps/overlay/dist",
+  "apps/web/src/routeTree.gen.ts",
   ".cloudflare",
 ]
 
@@ -77,7 +78,7 @@ files = ["**/*.test.ts"]
 rules = { "@typescript-eslint/no-unsafe-call" = "off", "@typescript-eslint/no-unsafe-member-access" = "off" }
 
 [[lint.overrides]]
-files = ["apps/web/**", "apps/overlay/scripts/**", "scripts/**"]
+files = ["apps/server/**", "apps/web/**", "apps/overlay/scripts/**", "scripts/**"]
 
 [lint.overrides.rules]
 "oxc/no-async-await" = "off"
@@ -87,21 +88,28 @@ files = ["apps/web/**", "apps/overlay/scripts/**", "scripts/**"]
 
 [[lint.overrides]]
 files = ["apps/web/src/**"]
+rules = { "import/no-relative-parent-imports" = "off", "unicorn/text-encoding-identifier-case" = [
+  "error",
+  { withDash = true },
+] }
+
+[[lint.overrides]]
+files = ["apps/server/src/**"]
 rules = { "@typescript-eslint/no-magic-numbers" = [
   "error",
   { ignore = [0, 1, 202, 400, 401, 404, 426, 429, 500] },
 ] }
 
 [[lint.overrides]]
-files = ["apps/web/src/huss.config.ts", "apps/web/src/time.ts"]
+files = ["apps/server/src/huss.config.ts", "apps/server/src/time.ts"]
 rules = { "@typescript-eslint/no-magic-numbers" = "off" }
 
 [[lint.overrides]]
-files = ["apps/web/cloudflare.config.ts"]
+files = ["apps/*/cloudflare.config.ts"]
 rules = { "import/extensions" = "off", "import/no-namespace" = "off" }
 
 [[lint.overrides]]
-files = ["apps/web/test/build.vite.config.ts", "apps/web/test/huss.config.ts"]
+files = ["apps/server/test/build.vite.config.ts", "apps/server/test/huss.config.ts"]
 rules = { "import/extensions" = "off", "import/no-relative-parent-imports" = "off" }
 
 [fmt]
@@ -113,5 +121,6 @@ ignorePatterns = [
   "target",
   "apps/*/src-tauri/gen",
   "apps/overlay/dist",
+  "apps/web/src/routeTree.gen.ts",
   ".cloudflare",
 ]
