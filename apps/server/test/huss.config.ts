@@ -4,7 +4,13 @@ import { SECOND } from "../src/time";
 
 export const config = {
   ...released,
-  online: { ...released.online, silentFor: 2 * SECOND, sweepEvery: 30 * SECOND },
+  sameSpawn: { ...released.sameSpawn, window: 6 * SECOND },
+  delivery: { ...released.delivery, retryAfter: 0.3 * SECOND, giveUpAfter: 5 * SECOND },
+  online: {
+    ...released.online,
+    silentFor: 2 * SECOND,
+    sweepEvery: Number(Reflect.get(env, "SWEEP_EVERY_MS")),
+  },
   updates: {
     latestRelease: released.updates.latestRelease.replace(
       "https://github.com",

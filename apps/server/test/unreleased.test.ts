@@ -7,7 +7,7 @@ const manifest = JSON.stringify({ version: "9.9.9", url: "https://example.com", 
 
 const discord = new FakeDiscord();
 const github = new FakeGitHub();
-const server = await LocalServer.start(discord.webhookUrl, github.url);
+const server = await LocalServer.start(discord.webhookUrl, { githubUrl: github.url });
 
 afterAll(async () => {
   await server.stop();
