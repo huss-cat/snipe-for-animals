@@ -1,0 +1,117 @@
+[lint]
+ignorePatterns = [
+  "dist",
+  ".audit",
+  "target",
+  "apps/*/src-tauri/gen",
+  "apps/overlay/dist",
+  ".cloudflare",
+]
+
+[lint.categories]
+correctness = "error"
+suspicious = "error"
+pedantic = "error"
+perf = "error"
+style = "error"
+restriction = "error"
+
+[lint.rules]
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/consistent-type-assertions" = ["error", { assertionStyle = "never" }]
+"id-length" = ["error", { min = 2, exceptions = ["x", "y", "_", "T", "K"], properties = "never" }]
+"no-shadow" = "error"
+"@typescript-eslint/no-confusing-void-expression" = ["error", { ignoreArrowShorthand = true }]
+"@typescript-eslint/strict-boolean-expressions" = ["error", { allowNullableString = true }]
+"jsx-a11y/click-events-have-key-events" = "off"
+"jsx-a11y/no-static-element-interactions" = "off"
+"react-hooks/refs" = "off"
+"import/consistent-type-specifier-style" = "off"
+"@typescript-eslint/consistent-return" = "off"
+"unicorn/import-style" = "off"
+"unicorn/no-useless-undefined" = "off"
+"unicorn/prefer-add-event-listener" = "off"
+"@typescript-eslint/explicit-function-return-type" = "off"
+"@typescript-eslint/explicit-module-boundary-types" = "off"
+"@typescript-eslint/max-params" = "off"
+"@typescript-eslint/no-magic-numbers" = "off"
+"@typescript-eslint/prefer-readonly-parameter-types" = "off"
+"curly" = "off"
+"func-style" = "off"
+"import/exports-last" = "off"
+"import/group-exports" = "off"
+"import/no-default-export" = "off"
+"import/no-named-export" = "off"
+"import/no-nodejs-modules" = "off"
+"import/no-unassigned-import" = "off"
+"import/prefer-default-export" = "off"
+"max-lines-per-function" = "off"
+"max-statements" = "off"
+"n/no-top-level-await" = "off"
+"no-ternary" = "off"
+"no-undefined" = "off"
+"no-void" = "off"
+"one-var" = "off"
+"oxc/no-optional-chaining" = "off"
+"oxc/no-rest-spread-properties" = "off"
+"promise/prefer-await-to-callbacks" = "off"
+"react-perf/jsx-no-jsx-as-prop" = "off"
+"react-perf/jsx-no-new-function-as-prop" = "off"
+"react-perf/jsx-no-new-object-as-prop" = "off"
+"react/forbid-component-props" = "off"
+"react/jsx-filename-extension" = "off"
+"react/jsx-max-depth" = "off"
+"react/jsx-no-literals" = "off"
+"react/no-multi-comp" = "off"
+"react/only-export-components" = "off"
+"react/react-in-jsx-scope" = "off"
+"sort-imports" = "off"
+"sort-keys" = "off"
+"unicorn/no-null" = "off"
+
+[[lint.overrides]]
+files = ["**/*.test.ts"]
+rules = { "@typescript-eslint/no-unsafe-call" = "off", "@typescript-eslint/no-unsafe-member-access" = "off" }
+
+[[lint.overrides]]
+files = ["apps/web/**", "apps/overlay/scripts/**", "scripts/**"]
+
+[lint.overrides.rules]
+"oxc/no-async-await" = "off"
+"no-console" = "off"
+"import/no-commonjs" = "off"
+"import/extensions" = ["error", "never", { json = "always" }]
+
+[[lint.overrides]]
+files = ["apps/web/src/**"]
+rules = { "@typescript-eslint/no-magic-numbers" = [
+  "error",
+  { ignore = [0, 1, 202, 400, 401, 404, 426, 429, 500] },
+] }
+
+[[lint.overrides]]
+files = ["apps/web/src/huss.config.ts", "apps/web/src/time.ts"]
+rules = { "@typescript-eslint/no-magic-numbers" = "off" }
+
+[[lint.overrides]]
+files = ["apps/web/cloudflare.config.ts"]
+rules = { "import/extensions" = "off", "import/no-namespace" = "off" }
+
+[[lint.overrides]]
+files = ["apps/web/test/build.vite.config.ts", "apps/web/test/huss.config.ts"]
+rules = { "import/extensions" = "off", "import/no-relative-parent-imports" = "off" }
+
+[fmt]
+printWidth = 100
+ignorePatterns = [
+  "dist",
+  ".audit",
+  "bun.lock",
+  "target",
+  "apps/*/src-tauri/gen",
+  "apps/overlay/dist",
+  ".cloudflare",
+]

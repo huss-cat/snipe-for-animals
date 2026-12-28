@@ -1,0 +1,26 @@
+[package]
+name = "huss-notifier"
+description = "Reads Ascended and Infinite spawn pop-ups in Roblox and reports them to Huss's server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+fontdue.workspace = true
+hmac.workspace = true
+image.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tungstenite.workspace = true
+ureq.workspace = true
+wda-core.workspace = true
+
+[dev-dependencies]
+huss-fixtures.workspace = true

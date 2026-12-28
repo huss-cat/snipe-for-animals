@@ -1,0 +1,6 @@
+allowed-idents-below-min-chars = ["x", "y"]
+allow-unwrap-in-tests = true
+disallowed-methods = [
+  { path = "huss_bot::controller::Signal::sleep", reason = "A fixed wait is too short on a slow PC. Wait for the screen with Context::wait_until or wait_for, or take the next picture with Context::next_grab" },
+  { path = "huss_input::click", reason = "Shoot with Context::shoot, which reads Lucky Snipe on the frame of the shot, and click anything else with Context::click_here" },
+]

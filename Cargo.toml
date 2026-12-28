@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+huss-bot = { path = "crates/huss-bot" }
+huss-fixtures = { path = "crates/huss-fixtures" }
+huss-input = { path = "crates/huss-input" }
+huss-notifier = { path = "crates/huss-notifier" }
+base64 = "0.23"
+fontdue = "0.9"
+hmac = "0.13"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tauri = "2"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "native-tls"] }
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+wda-core = "0.4.1"
+windows = "0.101"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+min_ident_chars = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = "symbols"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Only the crates that work on pixels. Naming every crate also optimizes build tools and macros.
+[profile.dev.package.wda-core]
+opt-level = 3
+
+[profile.dev.package.fontdue]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.zune-core]
+opt-level = 3

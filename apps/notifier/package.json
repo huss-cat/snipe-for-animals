@@ -1,0 +1,15 @@
+{
+  "name": "@huss/notifier",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "bun ../../scripts/run-app.ts notifier dev",
+    "build": "bun --env-file=../../.env.local ../../scripts/run-app.ts notifier build",
+    "start": "bun ../../scripts/run-app.ts notifier start",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "huss",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "repository": "github:huss-cat/snipe-for-animals",
+  "workspaces": [
+    "apps/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks 2> /dev/null || true",
+    "dev": "bun run --filter './apps/*' dev",
+    "build": "bun run --workspaces build",
+    "start": "bun run --filter './apps/*' start",
+    "check": "bun scripts/check.ts",
+    "typecheck": "bun scripts/check.ts worker-types typecheck",
+    "fmt": "bun fmt --no-script && cargo fmt",
+    "release": "bun scripts/release.ts",
+    "land": "bun scripts/land.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "zod": "^4.6.7"
+  },
+  "packageManager": "bun@1.5.0"
+}

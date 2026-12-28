@@ -1,0 +1,209 @@
+use super::{Feature, Stats, Target};
+use crate::actions::aim::Turn;
+use crate::actions::cutscene::{is_black, shows_bars};
+use crate::actions::failed;
+use crate::actions::plot::on_plot;
+use crate::controller::{Context, Halt, Outcome};
+use crate::hotkey::Hotkey;
+use crate::sight::Seen;
+use aim::at_animal;
+use huss_input::{Key, hold, move_by};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+mod aim;
+
+const REACH_RANGE_TIMEOUT: Duration = Duration::from_secs(10);
+const CUTSCENE: Duration = Duration::from_millis(1500);
+const FIRST_AIM: Duration = Duration::from_millis(150);
+const SHOT_GAP: Duration = Duration::from_millis(10);
+const SHOTS_PER_LOOK: u32 = 2;
+// After a miss the gun fires again 370 ms after the shot. Until then the aim can rest.
+const RELOAD: Duration = Duration::from_millis(330);
+const HIT_TIMEOUT: Duration = Duration::from_secs(10);
+// A catch that can be skipped is dark long before this. The dice roll plays on over a respawn, and a
+// character that stands up before it ends walks where the camera of the roll looks.
+const SKIP_TIMEOUT: Duration = Duration::from_millis(650);
+const ROLL_TIMEOUT: Duration = Duration::from_secs(40);
+const LOOK_GAP: Duration = Duration::from_millis(2);
+const FAILURES: u32 = 3;
+const NEVER_IN_RANGE: &str =
+    "Walking back never reached the range. Animal farm needs a plot where S leads straight into it";
+
+const LUCKY_LEFT_ON: &str =
+    "A Lucky Snipe is still on. Start Auto catch once, it turns it off before it shoots";
+
+enum End {
+    EquipDue,
+    Failed(&'static str),
+}
+
+fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
+    let deadline = Instant::now() + REACH_RANGE_TIMEOUT;
+    let mut cutscene: Option<Instant> = None;
+    while Instant::now() < deadline {
+        let frame = context.grab()?;
+        if shows_bars(&frame) {
+            cutscene.get_or_insert_with(Instant::now);
+        } else if cutscene
+            .take()
+            .is_some_and(|start| start.elapsed() > CUTSCENE)
+        {
+            return Ok(Some(frame));
+        }
+        #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
+        context.signal.sleep(LOOK_GAP)?;
+    }
+    Ok(None)
+}
+
+fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
+    let opened = Instant::now();
+    context.status("Shooting");
+    let detector = context.detector()?;
+    let mut aimed: Option<Instant> = None;
+    let mut first = Some(first);
+    while opened.elapsed() < HIT_TIMEOUT {
+        let frame = first.take().map_or_else(|| context.grab(), Ok)?;
+        if shows_bars(&frame) {
+            return Ok(true);
+        }
+        if aimed.is_none_or(|at| at.elapsed() > RELOAD) {
+            let turn =
+                at_animal(detector, &frame, turn, aimed.is_some()).map_err(Halt::Unreadable)?;
+            if turn.is_none() && aimed.is_none() && opened.elapsed() < FIRST_AIM {
+                continue;
+            }
+            aimed.get_or_insert_with(Instant::now);
+            if let Some((across, down)) = turn {
+                move_by(context, across, down)?;
+                // A click before the game has drawn the turn fires where it aimed before.
+                context.grab()?;
+            }
+        }
+        for _ in 0..SHOTS_PER_LOOK {
+            context.click_here()?;
+            #[expect(clippy::disallowed_methods, reason = "The time between two clicks")]
+            context.signal.sleep(SHOT_GAP)?;
+        }
+    }
+    Ok(false)
+}
+
+fn skip_catch(context: &Context) -> Outcome<bool> {
+    let hit = Instant::now();
+    let mut skipping = false;
+    while hit.elapsed() < ROLL_TIMEOUT {
+        context.click_here()?;
+        let frame = context.grab()?;
+        if !shows_bars(&frame) && on_plot(&frame).map_err(Halt::Unreadable)? {
+            return Ok(true);
+        }
+        skipping |= is_black(&frame);
+        if !skipping && hit.elapsed() > SKIP_TIMEOUT {
+            context.status("Can't skip this catch. Respawning");
+            context.respawn()?;
+            context.wait_for_spawn()?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
+    loop {
+        context.status("Walking into range");
+        let turn = Turn::from_settings();
+        let Some(first) = reach_range(context)? else {
+            return Ok(End::Failed(NEVER_IN_RANGE));
+        };
+        if !shoot(context, turn, first)? {
+            return Ok(End::Failed("Never hit an animal in the range"));
+        }
+        context.record();
+        context.caught();
+        *failures = 0;
+        context.status("Skipping the catch");
+        if !skip_catch(context)? {
+            return Ok(End::Failed("The catch never ended"));
+        }
+        if context.is_equip_due() {
+            return Ok(End::EquipDue);
+        }
+    }
+}
+
+fn spawn(context: &Context) -> Outcome {
+    context.respawn()?;
+    context.wait_for_spawn()
+}
+
+// The pistol's view doesn't show whether a Lucky Snipe is on.
+fn run(context: &Context) -> Outcome {
+    if context.rare_spawns().left_on {
+        return failed(LUCKY_LEFT_ON);
+    }
+    let mut failures = 0;
+    context.detector()?;
+    spawn(context)?;
+    loop {
+        context.equip_when_due()?;
+        let end = hold(context, Key::S, || farm(context, &mut failures))?;
+        let End::Failed(failure) = end else {
+            continue;
+        };
+        failures += 1;
+        if failures == FAILURES {
+            return Err(wda_core::Error::new(failure).into());
+        }
+        context.retry(failure);
+        spawn(context)?;
+    }
+}
+
+pub const FEATURE: Feature = Feature {
+    id: "animal-farm",
+    name: "Animal farm",
+    hotkey: Hotkey::F8,
+    targets: &[Target {
+        id: "animal-farm",
+        name: "",
+        goal: "",
+        stats: Stats {
+            label: "Animals",
+            tries: None,
+        },
+        choice_name: "",
+        choices: &[],
+        run,
+    }],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::tests::{Cue, playing};
+
+    #[test]
+    fn it_never_shoots_with_a_lucky_snipe_that_was_left_on() {
+        let offline = playing(Vec::new(), true);
+        assert!(offline.context.save_lucky_left_on(true));
+        let Err(Halt::Failed(error)) = run(&offline.context) else {
+            panic!("it started");
+        };
+        assert_eq!(error.to_string(), LUCKY_LEFT_ON);
+        assert_eq!(offline.keys().len() + offline.clicks().len(), 0);
+    }
+
+    #[test]
+    fn a_walk_back_under_a_black_screen_still_ends_the_catch() {
+        let asked = ["menu-main.jpg", "menu-respawn.jpg", "respawn-red.jpg"];
+        let frames = ["luck-roll.png"; 40]
+            .into_iter()
+            .chain(asked)
+            .chain(["roll-ends-after-respawn.jpg"; 10]);
+        let offline = playing(frames.map(Cue::Show), true);
+        let ended = skip_catch(&offline.context);
+        assert!(matches!(ended, Ok(true)), "{}", offline.status());
+    }
+}

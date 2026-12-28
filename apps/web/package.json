@@ -1,0 +1,32 @@
+{
+  "name": "@huss/web",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "start": "vite build --mode development && vite preview --mode development",
+    "deploy": "cf deploy",
+    "types": "cf workers types",
+    "test": "vite build --config=test/build.vite.config.ts --logLevel=warn && bun test --parallel ./test"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@tailwindcss/vite": "^4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "cf": "^1.3.0",
+    "tailwindcss": "^4",
+    "vite": "^8"
+  },
+  "dependencies": {
+    "@fontsource-variable/fredoka": "^5.3.1",
+    "hono": "^5.0.5",
+    "leven": "^4.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  }
+}

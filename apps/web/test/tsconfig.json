@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["bun"], "lib": ["ESNext"] },
+  "include": ["."],
+  "exclude": ["huss.config.ts"]
+}

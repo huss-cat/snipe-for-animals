@@ -1,0 +1,54 @@
+name: Bug
+description: Huss did something wrong, or stopped working.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        When a feature stops with an error, Huss sends a report to the developers by itself. You don't need to attach it. Tell us what you saw, so that we can find your report and understand it.
+
+        Cover player names and chat in screenshots and videos before you add them.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did Huss do, and what did you expect? Say which feature and target ran, in which zone, and what the card said.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Huss version
+      description: The number next to "Huss" at the top of the card.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: window-size
+    attributes:
+      label: Roblox window size
+      description: About how wide and high is the Roblox window? Say if it is in full screen.
+      placeholder: "1920 × 1080, full screen"
+    validations:
+      required: true
+  - type: input
+    id: display-scale
+    attributes:
+      label: Display scale
+      description: In Windows Settings, System, Display, "Scale".
+      placeholder: "125%"
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Windows language
+      description: The Windows display language, and whether the English language pack is installed.
+      placeholder: "German, English pack installed"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, a video, or how often it happens.

@@ -1,0 +1,232 @@
+import { animalFarm, autoCatch, autoTrain, targetsIn } from "./fixture-features";
+import type { FeatureSnapshot, Snapshot } from "./model";
+
+const sniping: FeatureSnapshot = {
+  ...autoCatch,
+  state: "running",
+  status: "Sniping in Snow",
+  stats: {
+    label: "Mysteries",
+    count: 2,
+    tries: { count: 41, unit: { one: "snipe", other: "snipes" } },
+    runSeconds: 4320,
+  },
+};
+
+const training: FeatureSnapshot = {
+  ...autoTrain,
+  state: "running",
+  status: "Watching for x2 popups",
+  stats: { label: "x2 clicked", count: 12, tries: null, runSeconds: 2280 },
+};
+
+const equip = { every: 10, choice: 5, choices: 11 };
+const rejoin = { every: 1, choice: 1, choices: 6 };
+const rareSpawns = { hunt: true, luckyFor: ["INFINITE"], leftOn: false };
+const luckyRarities = ["ASCENDED", "INFINITE"];
+
+const base: Snapshot = {
+  roblox: "focused",
+  features: [autoTrain, autoCatch, animalFarm],
+  settings: {
+    open: null,
+    binding: null,
+    equip,
+    rejoin,
+    rareSpawns,
+    luckyRarities,
+    size: "medium",
+  },
+  watch: "watching",
+  online: 128,
+  update: { state: "none" },
+  areHotkeysReset: false,
+};
+
+const farming: Snapshot = {
+  ...base,
+  features: [{ ...autoTrain, state: "paused" }, sniping, animalFarm],
+};
+
+export const fixtures = {
+  farm: farming,
+  train: { ...base, features: [training, autoCatch, animalFarm] },
+  three: {
+    ...base,
+    features: [
+      autoTrain,
+      { ...autoCatch, state: "paused" },
+      {
+        ...animalFarm,
+        state: "running",
+        status: "Skipping the catch",
+        stats: { label: "Animals", count: 1, tries: null, runSeconds: 59 },
+      },
+    ],
+  },
+  off: base,
+  hunting: {
+    ...base,
+    features: [
+      autoTrain,
+      {
+        ...autoCatch,
+        target: 1,
+        state: "running",
+        status: "Scanning Subzero. Saw 1 Cosmic, 3 Ethereal",
+        stats: { label: "Animals", count: 14, tries: null, runSeconds: 1500 },
+      },
+      animalFarm,
+    ],
+  },
+  stopped: { ...base, features: [autoTrain, { ...sniping, state: "off", status: "" }, animalFarm] },
+  error: {
+    ...base,
+    features: [
+      autoTrain,
+      {
+        ...sniping,
+        state: "off",
+        status: "",
+        error: "Never saw the catch screen",
+      },
+      animalFarm,
+    ],
+  },
+  unfocused: {
+    ...base,
+    roblox: "unfocused",
+    features: [{ ...autoTrain, state: "paused" }, { ...sniping, state: "paused" }, animalFarm],
+  },
+  reconnecting: {
+    ...base,
+    features: [autoTrain, { ...sniping, status: "Claiming your offline earnings" }, animalFarm],
+  },
+  closed: { ...base, roblox: "missing", watch: "robloxClosed" },
+  reopening: { ...base, roblox: "reopening", watch: "robloxClosed" },
+  cantWatch: { ...base, watch: "cantWatch" },
+  noReports: { ...base, watch: null, online: null },
+  targets: {
+    ...base,
+    settings: { ...base.settings, open: "targets" },
+    features: [{ ...autoTrain, state: "paused" }, autoCatch, animalFarm],
+  },
+  downloading: { ...farming, update: { state: "downloading", percent: 42 } },
+  downloadingUnsized: { ...base, update: { state: "downloading", percent: null } },
+  readyRunning: { ...farming, update: { state: "ready", version: "0.2.0" } },
+  ready: { ...base, update: { state: "ready", version: "0.2.0" } },
+  failed: { ...base, update: { state: "failed", version: "0.2.0" } },
+  installing: { ...base, update: { state: "installing", version: "0.2.0" } },
+  settings: { ...base, settings: { ...base.settings, open: "settings" } },
+  reset: { ...base, areHotkeysReset: true },
+  resetSettings: {
+    ...base,
+    areHotkeysReset: true,
+    settings: { ...base.settings, open: "settings" },
+  },
+  rarity: { ...base, features: [autoTrain, { ...autoCatch, target: 1 }, animalFarm] },
+  missing: { ...base, features: [autoTrain, { ...autoCatch, target: 2 }, animalFarm] },
+  binding: {
+    ...base,
+    settings: { ...base.settings, open: "settings", binding: "auto-catch" },
+  },
+  longStatus: {
+    ...base,
+    online: 1,
+    features: [
+      { ...autoTrain, state: "paused", hotkey: "Ctrl+Shift+Page Down" },
+      {
+        ...sniping,
+        targets: targetsIn(17),
+        hotkey: "Ctrl+Alt+Num Lock",
+        status: "Robot City, zooming to Alien Planet",
+        stats: {
+          label: "Mysteries",
+          count: 0,
+          tries: { count: 1, unit: { one: "snipe", other: "snipes" } },
+          runSeconds: 0,
+        },
+      },
+      animalFarm,
+    ],
+  },
+  retrying: {
+    ...base,
+    features: [
+      autoTrain,
+      {
+        ...sniping,
+        targets: targetsIn(14),
+        status: "Never saw the catch screen. Respawning",
+      },
+      animalFarm,
+    ],
+  },
+  worst: {
+    ...base,
+    online: 18_342,
+    update: { state: "ready", version: "10.12.3" },
+    features: [
+      {
+        ...training,
+        hotkey: "Ctrl+Alt+Shift+Num Lock",
+        status: "Never saw the range. Respawning",
+        stats: { label: "x2 clicked", count: 18_342, tries: null, runSeconds: 445_500 },
+      },
+      { ...autoCatch, state: "paused", hotkey: "Scroll Lock", targets: targetsIn(17) },
+      {
+        ...autoTrain,
+        id: "egg-hatcher",
+        name: "Auto hatch legendary eggs in the Alien Planet zone",
+        hotkey: "Win+Ctrl+Page Down",
+        error:
+          "io: The process cannot access the file because it is being used by another process. (os error 32)",
+      },
+      {
+        ...animalFarm,
+        error: "Couldn't read the screen: no OCR language from the user profile is installed",
+      },
+      { ...autoTrain, id: "spare", name: "Spare", hotkey: "Key 255", state: "paused" },
+    ],
+  },
+  worstError: {
+    ...base,
+    features: [
+      autoTrain,
+      {
+        ...sniping,
+        state: "off",
+        targets: targetsIn(17),
+        error:
+          "The Welcome Back popup stayed open after clicking CLAIM, and the game never answered any of the clicks after it",
+        stats: {
+          label: "Mysteries",
+          count: 18_342,
+          tries: { count: 1_204_388, unit: { one: "snipe", other: "snipes" } },
+          runSeconds: 445_500,
+        },
+      },
+      animalFarm,
+    ],
+  },
+  worstSettings: {
+    ...base,
+    settings: { ...base.settings, open: "settings", binding: "egg-hatcher" },
+    features: [
+      autoTrain,
+      { ...autoCatch, hotkey: "Scroll Lock", targets: targetsIn(17) },
+      animalFarm,
+      { ...autoTrain, id: "egg-hatcher", name: "Auto hatch legendary eggs", hotkey: "Num Lock" },
+      { ...autoTrain, id: "spare", name: "Spare", hotkey: "Win+Ctrl+Page Down" },
+      { ...autoTrain, id: "auto-fuse", name: "Auto fuse", hotkey: "F9", hotkeyTaken: true },
+      {
+        ...autoCatch,
+        id: "event-farm",
+        name: "Event farm",
+        hotkey: "Ctrl+Shift+Print Screen",
+        hotkeyTaken: true,
+        targets: targetsIn(14),
+      },
+    ],
+  },
+} satisfies Record<string, Snapshot>;

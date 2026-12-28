@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+
+# In a fork, origin is the fork and upstream is the repository it lands in.
+remote=origin
+if git remote | grep -qx upstream; then
+  remote=upstream
+fi
+
+git fetch --quiet "$remote" main
+if ! git merge-base --is-ancestor "$remote/main" HEAD; then
+  echo "This branch lacks commits of main, so the checks would test code that never lands. Run: git merge $remote/main" >&2
+  exit 1
+fi
+
+changed=$(git diff --name-only "$(git merge-base "$remote/main" HEAD)")
+
+parts=typescript
+if echo "$changed" | grep -qE '^apps/web/|^bun\.lock$|^package\.json$'; then
+  parts="$parts web"
+fi
+if echo "$changed" | grep -qE '^crates/|\.rs$|Cargo|clippy\.toml|rust-toolchain'; then
+  parts="$parts rust"
+fi
+
+exec bun scripts/check.ts $parts

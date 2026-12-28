@@ -1,0 +1,32 @@
+{
+  "name": "@huss/overlay",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "bun ../../scripts/run-app.ts overlay dev",
+    "build": "bun --env-file=../../.env.local ../../scripts/run-app.ts overlay build",
+    "start": "bun ../../scripts/run-app.ts overlay start",
+    "dev:ui": "vite",
+    "build:ui": "bun check && bun scripts/build-ui.ts",
+    "test": "bun test ./src",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "cal-sans": "^2.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "tailwindcss": "^4",
+    "vite": "^8",
+    "zod": "^4.6.7"
+  }
+}
