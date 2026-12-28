@@ -265,7 +265,7 @@ impl Context {
             }
         }
         let error = if pressed { STAYED_ON } else { UNSURE };
-        Err(Halt::Unreadable(Error::new(error)))
+        Err(Halt::Final(Error::new(error)))
     }
 
     // With none left the game offers to sell one, so Q goes out only on two frames that show it
@@ -394,8 +394,10 @@ mod tests {
 
     fn error(outcome: Outcome) -> String {
         match outcome {
-            Err(Halt::Unreadable(error) | Halt::Failed(error)) => error.to_string(),
-            Err(Halt::Aborted | Halt::Disconnected) => "stopped".to_owned(),
+            Err(Halt::Unreadable(error) | Halt::Failed(error) | Halt::Final(error)) => {
+                error.to_string()
+            }
+            Err(Halt::Aborted | Halt::Disconnected | Halt::Crashed(_)) => "stopped".to_owned(),
             Ok(()) => "none".to_owned(),
         }
     }
@@ -697,7 +699,9 @@ mod tests {
     fn q_goes_out_once_when_it_stays_on() {
         let offline = playing(many(ON), true);
         offline.use_lucky();
-        assert_eq!(error(offline.context.see_lucky_off()), STAYED_ON);
+        let outcome = offline.context.see_lucky_off();
+        assert!(matches!(outcome, Err(Halt::Final(_))));
+        assert_eq!(error(outcome), STAYED_ON);
         assert_eq!(offline.keys(), [(Key::Q, ON)]);
     }
 

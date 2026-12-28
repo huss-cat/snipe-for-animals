@@ -57,7 +57,13 @@ fn go_to_training(
             Ok(None) => return Ok(()),
             Ok(Some(failure)) => wda_core::Error::new(failure),
             Err(Halt::Failed(error)) => error,
-            Err(halt @ (Halt::Aborted | Halt::Disconnected | Halt::Unreadable(_))) => {
+            Err(
+                halt @ (Halt::Aborted
+                | Halt::Disconnected
+                | Halt::Unreadable(_)
+                | Halt::Final(_)
+                | Halt::Crashed(_)),
+            ) => {
                 return Err(halt);
             }
         };

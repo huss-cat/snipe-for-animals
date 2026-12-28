@@ -28,9 +28,10 @@ pub enum Key {
 }
 
 impl Key {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::A,
         Self::E,
+        Self::Q,
         Self::R,
         Self::S,
         Self::W,
