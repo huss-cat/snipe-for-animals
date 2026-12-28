@@ -66,6 +66,10 @@ jobs:
   tests:
     runs-on: windows-latest
     timeout-minutes: 25
+    env:
+      # D: is the runner's faster disk. Nothing here reads debug info.
+      CARGO_HOME: D:\.cargo
+      CARGO_PROFILE_TEST_DEBUG: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

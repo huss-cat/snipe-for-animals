@@ -41,9 +41,15 @@ missing_errors_doc = "allow"
 must_use_candidate = "allow"
 
 [profile.release]
-lto = "thin"
-codegen-units = 16
 strip = "symbols"
+trim-paths = "object"
+
+# The app shells hold little more than Tauri's window code, and this builds them a third faster.
+[profile.release.package.huss]
+opt-level = "z"
+
+[profile.release.package.huss-notifier-app]
+opt-level = "z"
 
 [profile.dev]
 debug = "line-tables-only"
@@ -69,3 +75,10 @@ opt-level = 3
 
 [profile.dev.package.zune-core]
 opt-level = 3
+
+# One test reads every fixture. Optimizing these two for tests takes 5 s and saves 13.
+[profile.test.package.huss-notifier]
+opt-level = 2
+
+[profile.test.package.huss-fixtures]
+opt-level = 2

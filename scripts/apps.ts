@@ -1,5 +1,4 @@
 import { rename } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { $, argv, env, Glob } from "bun";
 
@@ -33,13 +32,13 @@ export function chosenApp() {
   return name;
 }
 
-// Without this, the programs contain the Windows username of whoever built them.
-const CARGO_ENCODED_RUSTFLAGS = `--remap-path-prefix=${homedir()}=~`;
+// The apps share nearly all their code, so building both takes about as long as building one.
+const BOTH_APPS = ["-p", "huss", "-p", "huss-notifier-app"];
 
 export async function tauriBuild(app: App, config: object, ...args: string[]) {
-  await $`bun run tauri build --config ${JSON.stringify(config)} ${args}`
-    .cwd(join(ROOT, "apps", app))
-    .env({ ...env, CARGO_ENCODED_RUSTFLAGS });
+  await $`bun run tauri build --config ${JSON.stringify(config)} ${args} -- ${BOTH_APPS}`.cwd(
+    join(ROOT, "apps", app),
+  );
 }
 
 export async function nameInstallers(app: App) {
@@ -50,9 +49,9 @@ export async function nameInstallers(app: App) {
 }
 
 export async function buildSigned(app: App, version: string, password: string) {
-  await $`bun run tauri build --config ${JSON.stringify({ version })}`
+  await $`bun run tauri build --config ${JSON.stringify({ version })} -- ${BOTH_APPS}`
     .cwd(join(ROOT, "apps", app))
-    .env({ ...env, CARGO_ENCODED_RUSTFLAGS, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password })
+    .env({ ...env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password })
     .quiet();
   await nameInstallers(app);
 }
