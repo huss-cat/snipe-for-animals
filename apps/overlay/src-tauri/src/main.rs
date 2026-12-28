@@ -1,22 +1,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri passes command state by value"
+)]
+mod commands;
 mod updater;
 
-use huss_bot::controller::{self, Menu, Shared, Size, Snapshot};
+use huss_bot::controller;
 use huss_bot::features;
 use huss_bot::recorder::Recorder;
 use huss_notifier::Uploader;
 use serde::Deserialize;
-use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
-use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow};
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewWindow};
 
 const WIDTH: f64 = 531.0;
 const PADDING: f64 = 24.0;
 const MARGIN: f64 = 16.0;
-const DISCORD: &str = "https://discord.gg/was5BQcfN9";
 const POINTER_POLL: Duration = Duration::from_millis(30);
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -35,131 +38,6 @@ struct Page {
 }
 
 type SharedPage = Mutex<Page>;
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn snapshot(shared: State<'_, Arc<Shared>>) -> Option<Snapshot> {
-    shared.latest()
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn bind(shared: State<'_, Arc<Shared>>, id: &str) {
-    shared.bind(id);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn aim(shared: State<'_, Arc<Shared>>, id: &str, target: usize) {
-    shared.aim(id, target);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn choose(shared: State<'_, Arc<Shared>>, id: &str, choice: usize) {
-    shared.choose(id, choice);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn choose_equip(shared: State<'_, Arc<Shared>>, choice: usize) {
-    shared.choose_equip(choice);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn choose_rejoin(shared: State<'_, Arc<Shared>>, choice: usize) {
-    shared.choose_rejoin(choice);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn go_for_rare_spawns(shared: State<'_, Arc<Shared>>, on: bool) {
-    shared.go_for_rare_spawns(on);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn use_lucky_snipe(shared: State<'_, Arc<Shared>>, rarity: String, on: bool) {
-    shared.use_lucky_snipe(&rarity, on);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn show(shared: State<'_, Arc<Shared>>, menu: Option<Menu>) {
-    shared.show(menu);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn resize(shared: State<'_, Arc<Shared>>, size: Size) {
-    shared.resize(size);
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn install_update(shared: State<'_, Arc<Shared>>) {
-    shared.install_update();
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn clickable(page: State<'_, Arc<SharedPage>>, areas: Vec<Area>) {
-    page.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clickable = areas;
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command state by value"
-)]
-fn fit(overlay: WebviewWindow, page: State<'_, Arc<SharedPage>>, scale: f64) -> tauri::Result<()> {
-    page.lock().unwrap_or_else(PoisonError::into_inner).scale = scale;
-    place(&overlay, scale)
-}
-
-#[tauri::command]
-fn open_discord() {
-    let _ = Command::new("explorer").arg(DISCORD).spawn();
-}
 
 fn hovering(overlay: &WebviewWindow, page: &Page) -> tauri::Result<bool> {
     if page.clickable.is_empty() {
@@ -212,20 +90,20 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            snapshot,
-            bind,
-            aim,
-            choose,
-            choose_equip,
-            choose_rejoin,
-            go_for_rare_spawns,
-            use_lucky_snipe,
-            show,
-            resize,
-            install_update,
-            clickable,
-            fit,
-            open_discord
+            commands::snapshot,
+            commands::bind,
+            commands::aim,
+            commands::choose,
+            commands::choose_equip,
+            commands::choose_rejoin,
+            commands::go_for_rare_spawns,
+            commands::use_lucky_snipe,
+            commands::show,
+            commands::resize,
+            commands::install_update,
+            commands::clickable,
+            commands::fit,
+            commands::open_discord
         ])
         .setup(|app| {
             let overlay = app
