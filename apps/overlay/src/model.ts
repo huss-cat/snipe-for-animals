@@ -94,13 +94,6 @@ export interface StatCard {
   readonly note: string | null;
 }
 
-const plainErrors: readonly (readonly [string, string])[] = [
-  ["no OCR language", "Install an English language pack in Windows Settings"],
-  ["no window titled Roblox", "Roblox closed"],
-  ["Couldn't read the screen", "Couldn't read the screen"],
-  ["Huss hit a bug", "Huss hit a bug"],
-];
-
 const numbers = new Intl.NumberFormat("en");
 const shortNumbers = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const plural = new Intl.PluralRules("en");
@@ -163,10 +156,7 @@ function goalLine(feature: FeatureSnapshot): Line | undefined {
 
 export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | undefined {
   const { error } = feature;
-  if (error !== null) {
-    const plain = plainErrors.find(([match]) => error.includes(match))?.[1] ?? error;
-    return { text: `Stopped. ${sentence(plain)}`, failed: true };
-  }
+  if (error !== null) return { text: `Stopped. ${sentence(error)}`, failed: true };
   if (feature.state === "running") return { text: feature.status || "Starting", failed: false };
   if (feature.state !== "paused") return goalLine(feature);
   if (isBusy(snapshot)) return { text: "Waiting", failed: false };
