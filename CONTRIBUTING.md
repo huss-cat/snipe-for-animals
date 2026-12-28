@@ -19,6 +19,7 @@ You need Windows 10 or 11 and:
 - The [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows): Microsoft C++ Build Tools with "Desktop development with C++", and WebView2.
 - [Rust](https://rustup.rs). `rust-toolchain.toml` pins the version, and rustup installs it the first time you build.
 - [Bun](https://bun.sh).
+- [cargo-nextest](https://nexte.st), which runs the Rust tests: `cargo install cargo-nextest --locked`.
 - Roblox and Snipe For Animals, to test a change in the game.
 
 Then, in the repository:
@@ -67,7 +68,7 @@ bun run typecheck         # the TypeScript types
 bun run fmt               # format TypeScript and Rust
 ```
 
-`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and prints one line per check. `scripts/check.ts` has the whole list. The pre-push hook runs only the quick ones, which take about a second. GitHub Actions runs every check on every pull request.
+`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and shows them as a live list. Only a failed check prints its output. `scripts/check.ts` has the whole list. The pre-push hook runs only the quick ones, which take about a second. GitHub Actions runs every check on every pull request.
 
 ## Rules for code
 

@@ -1,12 +1,13 @@
 import { join } from "node:path";
 import { exit } from "node:process";
 import { $, argv } from "bun";
-import { APPS, build, chosenApp, ROOT, tauriBuild, WITHOUT_UPDATES } from "./apps";
+import { APPS, chosenApp, nameInstallers, ROOT, tauriBuild, WITHOUT_UPDATES } from "./apps";
 
 const app = chosenApp();
 const action = argv.at(3);
 if (action === "build") {
-  await build(app);
+  await tauriBuild(app, WITHOUT_UPDATES);
+  await nameInstallers(app);
   exit();
 }
 const { program } = APPS[app];
