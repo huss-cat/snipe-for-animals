@@ -35,7 +35,7 @@ Press a feature's key to turn it on. Press it again to turn it off.
 | F8  | Animal farm | Catches the nearest animals in Farm as fast as it can. |
 | F9  | Chest farm  | Opens treasure chests and brings home the best egg.    |
 
-Only one feature plays at a time. If you turn on more than one, the lowest one in the table plays and the others wait.
+Only one feature plays at a time. If you turn on more than one, the lowest one in the table plays and the others wait. While Chest farm waits for a chest, the next one that is on plays.
 
 Click the Auto catch row on the card to pick what it catches:
 

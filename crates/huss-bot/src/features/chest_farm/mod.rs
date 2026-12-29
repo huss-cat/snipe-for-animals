@@ -8,13 +8,15 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
-use crate::text::{Ink, Region, find_any_word, find_word};
+use crate::text::{Ink, Region, find_any_word};
+use countdown::{can_enter, is_chest_next, next_chest};
 use huss_input::{Key, MouseButton, Press, hold, hold_only};
 use room::{Area, Eye};
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
 use wda_core::Image;
 
+mod countdown;
 mod room;
 mod walk;
 
@@ -22,6 +24,9 @@ mod walk;
 const EVENT_END: Duration = Duration::from_hours(499_693);
 // Roblox takes a player out of the game after 20 minutes without any input.
 const STAY_AWAKE: Duration = Duration::from_mins(10);
+const LOOK_AGAIN: Duration = Duration::from_secs(20);
+const READS_COUNTDOWN: Duration = Duration::from_secs(3);
+const AGREES: Duration = Duration::from_secs(2);
 const TRIES: u32 = 3;
 const AIM_TIMEOUT: Duration = Duration::from_secs(20);
 const ON_TARGET: f64 = 0.02;
@@ -43,25 +48,6 @@ const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
 
-const fn countdowns(ink: Ink) -> Region {
-    Region {
-        left: 0.78,
-        top: 0.87,
-        width: 0.22,
-        height: 0.13,
-        ocr_heights: &[180.0, 260.0],
-        ink,
-    }
-}
-
-// The grass, trees and bricks behind the countdowns can be as bright as the words. No single way of
-// reading them works in front of everything.
-const CHEST_COUNTDOWN: [Region; 3] = [
-    countdowns(Ink::NotGreen),
-    countdowns(Ink::Bright(140)),
-    countdowns(Ink::Bright(180)),
-];
-const RIFT_COUNTDOWN: [Region; 2] = [countdowns(Ink::Bright(180)), countdowns(Ink::Bright(220))];
 const BEST_EGG: Region = Region {
     left: 0.38,
     top: 0.06,
@@ -71,38 +57,48 @@ const BEST_EGG: Region = Region {
     ink: Ink::Bright(140),
 };
 
-fn shows_word(frame: &Image, regions: &[Region], word: &str) -> wda_core::Result<bool> {
-    for region in regions {
-        if find_word(frame, region, word)?.is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-// The countdown to the next chest is gone while a chest can be entered. The one of the rift stays, and
-// shows that the corner can be read.
-fn can_enter(frame: &Image) -> wda_core::Result<bool> {
-    Ok(!shows_word(frame, &CHEST_COUNTDOWN, "CHEST")?
-        && shows_word(frame, &RIFT_COUNTDOWN, "RIFT")?)
-}
-
 fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
 }
 
-fn wait_for_chest(context: &Context) -> Outcome {
+// A single reading can be wrong by a digit.
+fn time_to_chest(context: &Context) -> Outcome<Option<Duration>> {
+    let mut last: Option<Duration> = None;
+    context.wait_for(
+        |frame| {
+            let now = next_chest(frame)?;
+            let agrees = now
+                .zip(last)
+                .is_some_and(|(now, last)| now.abs_diff(last) <= AGREES);
+            last = now.or(last);
+            Ok(now.filter(|_| agrees))
+        },
+        READS_COUNTDOWN,
+    )
+}
+
+// While it waits, another feature can have the game.
+fn wait_for_chest(context: &Context) -> Outcome<bool> {
     context.go_to_plot()?;
+    let mut awake = Instant::now();
     loop {
         context.status("Waiting for the next chest");
-        if context.wait_until(can_enter, STAY_AWAKE)?
-            && context.confirm(|frame| Ok(!shows_word(frame, &CHEST_COUNTDOWN, "CHEST")?))?
+        if let Some(left) = time_to_chest(context)?
+            && context.rest(left)
         {
-            return Ok(());
+            return Ok(false);
         }
-        context.respawn()?;
-        context.wait_for_spawn()?;
-        context.go_to_plot()?;
+        if context.wait_until(can_enter, LOOK_AGAIN)?
+            && context.confirm(|frame| Ok(!is_chest_next(frame)?))?
+        {
+            return Ok(true);
+        }
+        if awake.elapsed() > STAY_AWAKE {
+            context.respawn()?;
+            context.wait_for_spawn()?;
+            context.go_to_plot()?;
+            awake = Instant::now();
+        }
     }
 }
 
@@ -309,7 +305,9 @@ fn run(context: &Context) -> Outcome {
     context.go_to_plot()?;
     context.look_as_usual()?;
     loop {
-        wait_for_chest(context)?;
+        if !wait_for_chest(context)? {
+            return Ok(());
+        }
         if !enter(context, &eye)? {
             continue;
         }
@@ -345,16 +343,6 @@ pub const FEATURE: Feature = Feature {
 mod tests {
     use super::*;
     use huss_fixtures::at_sizes;
-
-    #[test]
-    fn a_chest_can_be_entered_while_no_countdown_to_the_next_one_shows() {
-        for (name, expected) in [("chest-here.jpg", true), ("chest-next.jpg", false)] {
-            for frame in at_sizes(name) {
-                let seen = can_enter(&frame).expect("a clean read");
-                assert_eq!(seen, expected, "{name} at {}px", frame.width);
-            }
-        }
-    }
 
     #[test]
     fn the_white_circle_shows_where_the_egg_can_go() {

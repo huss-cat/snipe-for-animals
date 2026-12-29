@@ -331,6 +331,8 @@ impl Stopwatch {
 
 struct Slot {
     enabled: bool,
+    // Until then it has nothing to do, and leaves the game to another feature that is on.
+    rests_until: Option<Instant>,
     status: String,
     error: Option<String>,
     hotkey: Hotkey,
@@ -385,6 +387,7 @@ impl State {
                 .iter()
                 .map(|feature| Slot {
                     enabled: false,
+                    rests_until: None,
                     status: String::new(),
                     error: None,
                     hotkey: std::iter::once(feature.id)
@@ -614,6 +617,7 @@ impl State {
     fn toggle(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         slot.enabled = !slot.enabled;
+        slot.rests_until = None;
         slot.error = None;
     }
 
@@ -641,9 +645,24 @@ impl State {
         {
             return None;
         }
-        (0..self.features.len())
-            .rev()
-            .find(|&index| self.slots[index].enabled && !self.features[index].is_over())
+        let is_on = |index: &usize| self.slots[*index].enabled && !self.features[*index].is_over();
+        let is_awake = |index: &usize| {
+            self.slots[*index]
+                .rests_until
+                .is_none_or(|until| Instant::now() >= until)
+        };
+        let mut on = (0..self.features.len()).rev().filter(is_on);
+        on.clone().find(is_awake).or_else(|| on.next())
+    }
+
+    fn rest(&mut self, feature: usize, until: Instant) -> bool {
+        let has_other = (0..self.slots.len()).any(|index| {
+            index != feature && self.slots[index].enabled && !self.features[index].is_over()
+        });
+        if has_other {
+            self.slots[feature].rests_until = Some(until);
+        }
+        has_other
     }
 
     fn claim(&mut self) -> Option<Run> {
@@ -1292,6 +1311,13 @@ impl Context {
         self.shared.update(State::take_equip_due)
     }
 
+    // Whether another feature is on that can use the time. If so, end the run. It starts again then.
+    pub fn rest(&self, duration: Duration) -> bool {
+        let until = Instant::now() + duration;
+        self.shared
+            .update(|state| state.rest(self.run.feature, until))
+    }
+
     pub fn choice(&self) -> usize {
         let run = self.run;
         self.shared.lock().state.slots[run.feature].targets[run.target].choice
@@ -1645,6 +1671,31 @@ pub(crate) mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         shared
+    }
+
+    #[test]
+    fn a_resting_feature_leaves_the_game_to_another_one_until_it_is_time() {
+        const CHESTS: Feature = Feature {
+            id: "chests",
+            hotkey: Hotkey::F8,
+            ..FARM
+        };
+        let mut state = State::new(&[FARM, CHESTS], &Saved::default());
+        state.roblox = RobloxState::Focused;
+        state.toggle(1);
+        let chests = state.claim().expect("a run");
+        let later = Instant::now() + Duration::from_mins(20);
+        assert!(!state.rest(1, later), "nobody else is on");
+        state.toggle(0);
+        assert!(state.rest(1, later));
+        state.finish(chests, None);
+        let farm = state.claim().expect("a run");
+        assert_eq!(farm.feature, 0);
+        assert!(!state.should_stop(state.pick()));
+        state.slots[1].rests_until = Some(Instant::now());
+        assert!(state.should_stop(state.pick()), "it is time");
+        state.finish(farm, None);
+        assert_eq!(state.claim().expect("a run").feature, 1);
     }
 
     #[test]
