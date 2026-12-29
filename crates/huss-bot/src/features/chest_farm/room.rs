@@ -147,25 +147,7 @@ impl Eye {
     }
 
     pub fn room(&self, frame: &Image) -> Result<Room> {
-        let mut room = Room::default();
-        for (kind, area) in self.look(frame)? {
-            match kind {
-                Kind::Pile => room.piles.push(area),
-                Kind::Circle | Kind::Lane => room.warnings.push(area),
-                Kind::Ring => {
-                    let away = area.gap((0.0, 0.0)) + RING_PIECE_HALF;
-                    room.ring = Some(room.ring.map_or(away, |nearest| nearest.min(away)));
-                }
-                Kind::Dragon => {
-                    room.dragon = Some(Area {
-                        long: area.long * DRAGON_BODY,
-                        wide: area.wide * DRAGON_BODY,
-                        ..area
-                    });
-                }
-                Kind::Chest => {}
-            }
-        }
+        let mut room = room_with(self.look(frame)?);
         room.is_hitting = shows_hit(frame, &room);
         Ok(room)
     }
@@ -177,6 +159,30 @@ impl Eye {
             .find(|(kind, _)| *kind == Kind::Chest)
             .map(|&(_, area)| area))
     }
+}
+
+// The surest come first.
+fn room_with(found: Vec<(Kind, Area)>) -> Room {
+    let mut room = Room::default();
+    for (kind, area) in found {
+        match kind {
+            Kind::Pile => room.piles.push(area),
+            Kind::Circle | Kind::Lane => room.warnings.push(area),
+            Kind::Ring => {
+                let away = area.gap((0.0, 0.0)) + RING_PIECE_HALF;
+                room.ring = Some(room.ring.map_or(away, |nearest| nearest.min(away)));
+            }
+            Kind::Dragon => {
+                room.dragon = Some(Area {
+                    long: area.long * DRAGON_BODY,
+                    wide: area.wide * DRAGON_BODY,
+                    ..area
+                });
+            }
+            Kind::Chest => {}
+        }
+    }
+    room
 }
 
 // Until the first hit of the round, all piles blink together, and the dragon doesn't attack. A hit makes
@@ -253,4 +259,16 @@ fn found_in(answer: &[f32]) -> Vec<(Kind, Area)> {
         }
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_two_dragons_it_keeps_the_surer_one() {
+        let dragon = |across: f64| (Kind::Dragon, Area::new((across, 0.0), 0.0, 0.2, 0.2));
+        let room = room_with(vec![dragon(0.1), dragon(-0.4)]);
+        assert_eq!(room.dragon.map(|one| one.middle), Some((0.1, 0.0)));
+    }
 }
