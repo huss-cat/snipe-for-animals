@@ -103,6 +103,9 @@ pub fn hold_only<G: Gate>(gate: &G, wanted: &[Press]) -> std::result::Result<(),
     }
     for &press in wanted {
         if !held().contains(&press) {
+            if let Press::Button(_) = press {
+                gate.point_at_window()?;
+            }
             gate.send(|| {
                 held().push(press);
                 press.down()
@@ -285,6 +288,7 @@ pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::E
 
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
+    gate.point_at_window()?;
     gate.send(|| native::button(MouseButton::Left, true))?;
     sleep(CLICK_HOLD);
     let released = native::button(MouseButton::Left, false);
