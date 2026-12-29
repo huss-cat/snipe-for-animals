@@ -495,7 +495,8 @@ impl State {
     }
 
     fn bound_to(&self, hotkey: Hotkey) -> Option<usize> {
-        (0..self.slots.len()).find(|&index| self.slots[index].hotkey == hotkey)
+        (0..self.slots.len())
+            .find(|&index| self.slots[index].hotkey == hotkey && !self.features[index].is_over())
     }
 
     fn press(&mut self, hotkey: Hotkey) {
@@ -593,7 +594,13 @@ impl State {
     }
 
     fn refresh_taken(&mut self) {
-        let hotkeys: Vec<Hotkey> = self.slots.iter().map(|slot| slot.hotkey).collect();
+        let hotkeys: Vec<Hotkey> = self
+            .features
+            .iter()
+            .zip(&self.slots)
+            .filter(|(feature, _)| !feature.is_over())
+            .map(|(_, slot)| slot.hotkey)
+            .collect();
         for slot in &mut self.slots {
             let clashes = hotkeys
                 .iter()
@@ -636,7 +643,7 @@ impl State {
         }
         (0..self.features.len())
             .rev()
-            .find(|&index| self.slots[index].enabled)
+            .find(|&index| self.slots[index].enabled && !self.features[index].is_over())
     }
 
     fn claim(&mut self) -> Option<Run> {
@@ -759,6 +766,7 @@ impl State {
                 .iter()
                 .zip(&self.slots)
                 .enumerate()
+                .filter(|(_, (feature, _))| !feature.is_over())
                 .map(|(index, (feature, slot))| {
                     let progress = &slot.targets[slot.target];
                     FeatureSnapshot {
@@ -1567,6 +1575,7 @@ pub(crate) mod tests {
         id: "farm",
         name: "Farm",
         hotkey: Hotkey::F10,
+        ends: None,
         targets: &[CATCH],
     };
 
@@ -1636,6 +1645,28 @@ pub(crate) mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         shared
+    }
+
+    #[test]
+    fn a_feature_whose_event_is_over_is_gone() {
+        const OVER: Feature = Feature {
+            id: "over",
+            hotkey: Hotkey::F8,
+            ends: Some(Duration::ZERO),
+            ..FARM
+        };
+        let mut state = State::new(&[FARM, OVER], &Saved::default());
+        state.roblox = RobloxState::Focused;
+        state.press(Hotkey::F8);
+        state.slots[1].enabled = true;
+        assert_eq!(state.claim(), None);
+        let rows = state.snapshot().features;
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), ["farm"]);
+        state.slots[0].hotkey = Hotkey::F8;
+        state.refresh_taken();
+        assert!(!state.slots[0].taken);
+        state.press(Hotkey::F8);
+        assert_eq!(state.claim().expect("a run").feature, 0);
     }
 
     #[test]

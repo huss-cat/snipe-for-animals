@@ -1,0 +1,407 @@
+use super::{Feature, Stats, Target};
+use crate::actions::aim::{Facing, Turn};
+use crate::actions::catch_screen::{Prompt, prompt};
+use crate::actions::cutscene::shows_bars;
+use crate::actions::plot::on_plot;
+use crate::actions::{empty_ground, is_scope_open};
+use crate::controller::{Context, Halt, Outcome};
+use crate::hotkey::Hotkey;
+use crate::scope::label::find_label;
+use crate::scope::view::HEIGHT;
+use crate::text::{Ink, Region, find_any_word, find_word};
+use huss_input::{Key, MouseButton, Press, glide_by, hold, hold_only, scroll};
+use room::{Area, Eye};
+use std::time::{Duration, Instant};
+use walk::{Step, Walker};
+use wda_core::Image;
+
+mod room;
+mod walk;
+
+// 2027-01-02 14:00 in Berlin.
+const EVENT_END: Duration = Duration::from_hours(499_693);
+// Roblox takes a player out of the game after 20 minutes without any input.
+const STAY_AWAKE: Duration = Duration::from_mins(10);
+const TRIES: u32 = 3;
+const AIM_TIMEOUT: Duration = Duration::from_secs(20);
+const ON_TARGET: f64 = 0.02;
+// The word over an animal shows only a moment after the crosshair gets there.
+const CLEAR_LOOKS: u32 = 4;
+const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
+const VIEWS: u32 = 4;
+const WHOLE_TILT: f64 = 170.0;
+const TILT_TIME: Duration = Duration::from_millis(250);
+const WHOLE_ZOOM: i32 = 30;
+const USUAL_ZOOM: i32 = 6;
+const NOTCH: i32 = 120;
+const VIEW_TIMEOUT: Duration = Duration::from_millis(700);
+const PILES_IN_VIEW: usize = 6;
+const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
+const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
+const LOOKS_WITHOUT_ROOM: u32 = 20;
+const BACK_TIMEOUT: Duration = Duration::from_secs(20);
+const HATCH_TRIES: u32 = 5;
+const HATCH_STARTS: Duration = Duration::from_millis(1200);
+const WALK_IN: Duration = Duration::from_millis(500);
+const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
+const SEES_CORNER: Duration = Duration::from_secs(2);
+const SCOPE_CLOSES: Duration = Duration::from_millis(600);
+const NO_ROOM: &str = "The chest didn't open";
+
+const fn countdowns(ink: Ink) -> Region {
+    Region {
+        left: 0.78,
+        top: 0.87,
+        width: 0.22,
+        height: 0.13,
+        ocr_heights: &[180.0, 260.0],
+        ink,
+    }
+}
+
+// The grass, trees and bricks behind the countdowns can be as bright as the words. No single way of
+// reading them works in front of everything.
+const CHEST_COUNTDOWN: [Region; 3] = [
+    countdowns(Ink::NotGreen),
+    countdowns(Ink::Bright(140)),
+    countdowns(Ink::Bright(180)),
+];
+const RIFT_COUNTDOWN: [Region; 2] = [countdowns(Ink::Bright(180)), countdowns(Ink::Bright(220))];
+const BEST_EGG: Region = Region {
+    left: 0.38,
+    top: 0.06,
+    width: 0.24,
+    height: 0.07,
+    ocr_heights: &[110.0, 160.0],
+    ink: Ink::Bright(140),
+};
+
+fn shows_word(frame: &Image, regions: &[Region], word: &str) -> wda_core::Result<bool> {
+    for region in regions {
+        if find_word(frame, region, word)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// The countdown to the next chest is gone while a chest can be entered. The one of the rift stays, and
+// shows that the corner can be read.
+fn can_enter(frame: &Image) -> wda_core::Result<bool> {
+    Ok(!shows_word(frame, &CHEST_COUNTDOWN, "CHEST")?
+        && shows_word(frame, &RIFT_COUNTDOWN, "RIFT")?)
+}
+
+fn in_room(frame: &Image) -> wda_core::Result<bool> {
+    Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
+}
+
+fn wait_for_chest(context: &Context) -> Outcome {
+    context.go_to_plot()?;
+    loop {
+        context.status("Waiting for the next chest");
+        if context.wait_until(can_enter, STAY_AWAKE)?
+            && context.confirm(|frame| Ok(!shows_word(frame, &CHEST_COUNTDOWN, "CHEST")?))?
+        {
+            return Ok(());
+        }
+        context.respawn()?;
+        context.wait_for_spawn()?;
+        context.go_to_plot()?;
+    }
+}
+
+fn is_aimed(chest: &Area) -> bool {
+    chest.middle.0.hypot(chest.middle.1) < ON_TARGET
+}
+
+// While the word of an animal shows, the game shoots the animal, also with the crosshair on the
+// chest beside it.
+fn shoot(context: &Context, eye: &Eye) -> Outcome<bool> {
+    context.status("Shooting the chest");
+    let mut facing = Facing::ahead();
+    let mut looks_without_word = 0;
+    let started = Instant::now();
+    while started.elapsed() < AIM_TIMEOUT {
+        context.see_lucky_off()?;
+        let Some(frame) = context.open_scope()? else {
+            return context.has_hit();
+        };
+        let Some(chest) = eye.chest(&frame).map_err(Halt::Unreadable)? else {
+            looks_without_word = 0;
+            context.next_grab()?;
+            continue;
+        };
+        if !is_aimed(&chest) {
+            looks_without_word = 0;
+            let (x, y) = facing.place();
+            let to = (x + chest.middle.0 * HEIGHT, y + chest.middle.1 * HEIGHT);
+            facing.turn_to(context, to)?;
+            context.next_grab()?;
+            continue;
+        }
+        let has_word = find_label(&frame, |_| true)
+            .map_err(Halt::Unreadable)?
+            .is_some();
+        looks_without_word = if has_word { 0 } else { looks_without_word + 1 };
+        if looks_without_word >= CLEAR_LOOKS && context.shoot(&frame)? {
+            // The black around the scope would pass for the bars of the cutscene.
+            if context.wait_until(|frame| Ok(!is_scope_open(frame)), SCOPE_CLOSES)? {
+                return context.has_hit();
+            }
+            looks_without_word = 0;
+        } else {
+            context.next_grab()?;
+        }
+    }
+    Ok(false)
+}
+
+fn wait_for_room(context: &Context) -> Outcome<bool> {
+    context.status("Going in");
+    let seen = context.wait_for(
+        |frame| {
+            if shows_bars(frame) {
+                return Ok((prompt(frame)? == Some(Prompt::Skip)).then_some(false));
+            }
+            if in_room(frame)? {
+                return Ok(Some(true));
+            }
+            Ok(on_plot(frame)?.then_some(false))
+        },
+        ROOM_TIMEOUT,
+    )?;
+    Ok(seen.unwrap_or(false))
+}
+
+fn is_from_above(piles: &[Area]) -> bool {
+    let fits = |pile: &&Area| PILE_FROM_ABOVE.contains(&pile.long);
+    piles.iter().filter(fits).count() >= PILES_IN_VIEW
+}
+
+// The game starts right behind the character. Both the tilt and the distance have an end, so going
+// all the way always gives the same view. Players can turn the direction of the tilt around.
+fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
+    context.status("Looking from above");
+    let frame = context.grab()?;
+    context.hover(empty_ground(&frame))?;
+    let tilt = Turn::from_settings().units(WHOLE_TILT);
+    for view in 0..VIEWS {
+        let down = if view % 2 == 0 { tilt } else { -tilt };
+        hold_only(context, &[Press::Button(MouseButton::Right)])?;
+        glide_by(context, 0, down, TILT_TIME)?;
+        hold_only(context, &[])?;
+        zoom_view(context, -WHOLE_ZOOM)?;
+        if context.wait_until(
+            |frame| Ok(is_from_above(&eye.room(frame)?.piles)),
+            VIEW_TIMEOUT,
+        )? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn presses(step: Step) -> Vec<Press> {
+    let mut held = vec![Press::Button(MouseButton::Left)];
+    let keys = [
+        (step.way.0 < 0, Key::A),
+        (step.way.0 > 0, Key::D),
+        (step.way.1 < 0, Key::W),
+        (step.way.1 > 0, Key::S),
+        (step.jumps, Key::Space),
+    ];
+    held.extend(
+        keys.into_iter()
+            .filter_map(|(is_held, key)| is_held.then_some(Press::Key(key))),
+    );
+    held
+}
+
+fn play(context: &Context, eye: &Eye) -> Outcome {
+    context.status("Breaking treasure");
+    let started = Instant::now();
+    let mut walker = Walker::default();
+    let mut last = started;
+    let mut looks_without_room = 0;
+    while started.elapsed() < ROUND_TIMEOUT {
+        let frame = context.grab()?;
+        let room = eye.room(&frame).map_err(Halt::Unreadable)?;
+        if room.piles.is_empty() {
+            looks_without_room += 1;
+            if looks_without_room >= LOOKS_WITHOUT_ROOM
+                && !in_room(&frame).map_err(Halt::Unreadable)?
+            {
+                break;
+            }
+        } else {
+            looks_without_room = 0;
+        }
+        let seconds = frame.at().saturating_duration_since(last).as_secs_f64();
+        last = frame.at();
+        hold_only(context, &presses(walker.next(&room, seconds)))?;
+    }
+    hold_only(context, &[])
+}
+
+fn zoom_view(context: &Context, notches: i32) -> Outcome {
+    for _ in 0..notches.abs() {
+        scroll(context, NOTCH * notches.signum())?;
+    }
+    Ok(())
+}
+
+// The game puts the player in front of the pen with the egg in the hand. Seen through the eyes of the
+// character, a click places it right ahead, but only in the pen, so a click that does nothing was too
+// far away.
+fn hatch(context: &Context) -> Outcome {
+    context.status("Hatching the egg");
+    let is_back = |frame: &Image| Ok(!shows_bars(frame) && on_plot(frame)?);
+    if context.wait_until(is_back, BACK_TIMEOUT)? {
+        let frame = context.grab()?;
+        context.hover(empty_ground(&frame))?;
+        zoom_view(context, WHOLE_ZOOM)?;
+        for _ in 0..HATCH_TRIES {
+            context.next_grab()?;
+            context.click_here()?;
+            if context.wait_until(|frame| Ok(shows_bars(frame)), HATCH_STARTS)? {
+                break;
+            }
+            hold(context, Key::W, || {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "The click after it shows whether it was far enough"
+                )]
+                context.signal.sleep(WALK_IN)
+            })?;
+        }
+        let deadline = Instant::now() + HATCH_TIMEOUT;
+        while Instant::now() < deadline {
+            let frame = context.next_grab()?;
+            if prompt(&frame).map_err(Halt::Unreadable)?.is_some() {
+                context.click_here()?;
+            } else if is_back(&frame).map_err(Halt::Unreadable)? {
+                break;
+            }
+        }
+    }
+    context.respawn()?;
+    context.wait_for_spawn()?;
+    zoom_view(context, WHOLE_ZOOM)?;
+    zoom_view(context, -USUAL_ZOOM)
+}
+
+fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
+    for _ in 0..TRIES {
+        context.respawn()?;
+        context.enter_range()?;
+        if shoot(context, eye)? && wait_for_room(context)? {
+            return Ok(true);
+        }
+        context.retry(NO_ROOM);
+        context.go_to_plot()?;
+        if !context.wait_until(can_enter, SEES_CORNER)? {
+            break;
+        }
+    }
+    Ok(false)
+}
+
+fn run(context: &Context) -> Outcome {
+    let eye = Eye::load()?;
+    loop {
+        wait_for_chest(context)?;
+        if !enter(context, &eye)? {
+            continue;
+        }
+        if !look_from_above(context, &eye)? {
+            context.status("The view from above looks different");
+        }
+        play(context, &eye)?;
+        context.record();
+        hatch(context)?;
+    }
+}
+
+pub const FEATURE: Feature = Feature {
+    id: "chest-farm",
+    name: "Chest farm",
+    hotkey: Hotkey::F9,
+    ends: Some(EVENT_END),
+    targets: &[Target {
+        id: "chest-farm",
+        name: "",
+        goal: "",
+        stats: Stats {
+            label: "Chests",
+            tries: None,
+        },
+        choice_name: "",
+        choices: &[],
+        run,
+    }],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use huss_fixtures::at_sizes;
+
+    #[test]
+    fn a_chest_can_be_entered_while_no_countdown_to_the_next_one_shows() {
+        for (name, expected) in [("chest-here.jpg", true), ("chest-next.jpg", false)] {
+            for frame in at_sizes(name) {
+                let seen = can_enter(&frame).expect("a clean read");
+                assert_eq!(seen, expected, "{name} at {}px", frame.width);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_room_shows_the_best_egg() {
+        for (name, expected) in [
+            ("chest-room-lane.jpg", true),
+            ("chest-room-six.jpg", true),
+            ("chest-room-ring.jpg", true),
+            ("chest-scope.jpg", false),
+            ("plot.jpg", false),
+            ("range.jpg", false),
+        ] {
+            for frame in at_sizes(name) {
+                let seen = in_room(&frame).expect("a clean read");
+                assert_eq!(seen, expected, "{name} at {}px", frame.width);
+            }
+        }
+    }
+
+    #[test]
+    fn the_model_sees_the_piles_and_every_kind_of_attack() {
+        let eye = Eye::load().expect("a model Windows can run");
+        for (name, warnings, has_ring) in [
+            ("chest-room-lane.jpg", 1, false),
+            ("chest-room-six.jpg", 6, false),
+            ("chest-room-ring.jpg", 0, true),
+        ] {
+            for frame in at_sizes(name) {
+                let room = eye.room(&frame).expect("a model that runs");
+                let width = frame.width;
+                assert!(room.piles.len() >= 3, "{name} at {width}px");
+                assert_eq!(room.warnings.len(), warnings, "{name} at {width}px");
+                assert_eq!(room.ring.is_some(), has_ring, "{name} at {width}px");
+            }
+        }
+    }
+
+    #[test]
+    fn the_model_sees_the_chest_in_the_scope() {
+        let eye = Eye::load().expect("a model Windows can run");
+        for frame in at_sizes("chest-scope.jpg") {
+            let chest = eye.chest(&frame).expect("a model that runs");
+            assert!(chest.is_some(), "{}px", frame.width);
+        }
+        for frame in at_sizes("range.jpg") {
+            let chest = eye.chest(&frame).expect("a model that runs");
+            assert!(chest.is_none(), "{}px", frame.width);
+        }
+    }
+}

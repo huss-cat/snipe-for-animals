@@ -165,6 +165,7 @@ pub const FEATURE: Feature = Feature {
     id: "animal-farm",
     name: "Animal farm",
     hotkey: Hotkey::F8,
+    ends: None,
     targets: &[Target {
         id: "animal-farm",
         name: "",

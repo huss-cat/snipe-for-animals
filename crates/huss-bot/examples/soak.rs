@@ -21,7 +21,8 @@ use wda_core::win::stream::{Frame, StreamOptions, WindowStream};
 use wda_core::win::window;
 use wda_core::{Error, Image, Rect, Result};
 
-const USAGE: &str = "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|zones>
+const USAGE: &str =
+    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|zones>
   minutes=60    how long to run (zones runs until every zone is done)
   zone=Subzero  the zone or lowest rarity to pick
   equip=0       step of Equip best every
@@ -56,6 +57,7 @@ const ZONES: &[Feature] = &[Feature {
     id: "zones",
     name: "Zone check",
     hotkey: Hotkey::F7,
+    ends: None,
     targets: &[Target {
         id: "zones",
         name: "",

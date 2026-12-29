@@ -2,10 +2,12 @@ use crate::actions::Entry;
 use crate::controller::{Context, Outcome};
 use crate::hotkey::Hotkey;
 use serde::Serialize;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use wda_core::Image;
 
 mod animal_farm;
 mod auto_train;
+mod chest_farm;
 mod index_hunt;
 mod mystery_farm;
 pub(crate) mod rare_spawns;
@@ -27,7 +29,17 @@ pub struct Feature {
     pub id: &'static str,
     pub name: &'static str,
     pub hotkey: Hotkey,
+    // When the event it belongs to is over, counted from 1970 in UTC. It is gone from then on.
+    pub ends: Option<Duration>,
     pub targets: &'static [Target],
+}
+
+impl Feature {
+    pub fn is_over(&self) -> bool {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        self.ends
+            .is_some_and(|ends| now.is_ok_and(|now| now >= ends))
+    }
 }
 
 pub struct Target {
@@ -59,6 +71,7 @@ pub const ALL: &[Feature] = &[
         id: "auto-catch",
         name: "Auto catch",
         hotkey: Hotkey::F7,
+        ends: None,
         targets: &[
             mystery_farm::TARGET,
             rarity_hunt::TARGET,
@@ -66,6 +79,7 @@ pub const ALL: &[Feature] = &[
         ],
     },
     animal_farm::FEATURE,
+    chest_farm::FEATURE,
 ];
 
 pub const EQUIP_EVERY: [u32; 11] = [0, 1, 2, 3, 5, 10, 15, 20, 25, 50, 100];

@@ -33,6 +33,7 @@ const appIcon = new URL("../src-tauri/icons/128x128.png", import.meta.url).href;
 const icons: Record<string, Icon> = {
   "auto-train": BoltIcon,
   "animal-farm": PawIcon,
+  "chest-farm": CrownIcon,
   "auto-catch": CrosshairsIcon,
   "mystery-farm": QuestionIcon,
   "rarity-hunt": CrownIcon,

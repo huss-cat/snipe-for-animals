@@ -58,6 +58,15 @@ Animal farm catches the animals of the Farm zone as fast as it can. It finds the
 - When a catch can't be skipped, it respawns instead of waiting. You keep the animal.
 - The pistol doesn't show whether a Lucky Snipe is on, so Animal farm doesn't start until Auto catch has turned the Lucky Snipe off.
 
+## Chest farm
+
+Chest farm waits on your plot until a treasure chest stands in the Farm zone. Then it walks into the range, shoots the chest, breaks as many piles of treasure as it can, stays out of the dragon's attacks, and hatches the egg. It finds the piles and the attacks with a model of its own.
+
+- Turn shift lock off. With it, every move of the mouse turns the view.
+- It leaves a pile when an attack comes, and goes back afterwards.
+- It turns the view so that it looks down from above. Leave the camera alone during a round.
+- Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
+
 ## Settings
 
 **Zone** and **Minimum rarity** are the same choices as in the Auto catch picker.
