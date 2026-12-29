@@ -9,7 +9,7 @@ const USUAL_TILT: f64 = 62.0;
 const TILT_TIME: Duration = Duration::from_millis(250);
 const NOTCH: i32 = 120;
 const WHOLE_ZOOM: i32 = 30;
-const USUAL_ZOOM: i32 = 8;
+const USUAL_ZOOM: i32 = 10;
 const FRAMES_PER_NOTCH: u32 = 2;
 
 // The game holds the pointer here in first person, where moving it would turn the camera.
