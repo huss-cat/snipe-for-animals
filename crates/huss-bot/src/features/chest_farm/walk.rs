@@ -49,8 +49,10 @@ pub type Way = (i32, i32);
 const UP: Way = (0, -1);
 const NEAR_SIDE: f64 = 0.45;
 const NEAR_BOTTOM: f64 = 0.25;
-// In the recordings that began 0.43 below the entrance, where every round starts.
-const LOWEST: f64 = 0.36;
+// In the recordings that began 0.39 below the entrance, where every round starts.
+const LOWEST: f64 = 0.33;
+// To the sides it began at 0.67.
+const WIDEST: f64 = 0.6;
 const PILES_ANYWHERE: usize = 2;
 const BLIND_AFTER: f64 = 0.4;
 const LOST_AFTER: f64 = 2.5;
@@ -109,8 +111,12 @@ fn side(way: i32) -> usize {
 }
 
 fn middle_of(mut moves: Vec<f64>) -> f64 {
+    if moves.is_empty() {
+        return 0.0;
+    }
     moves.sort_by(f64::total_cmp);
-    moves.get(moves.len() / 2).copied().unwrap_or(0.0)
+    // The upper one of two in the middle would add up to a walk that never happened.
+    f64::midpoint(moves[(moves.len() - 1) / 2], moves[moves.len() / 2])
 }
 
 // Everything lies still, so the character moved the other way.
@@ -179,6 +185,9 @@ impl Walker {
         if place.1 > 0.0 && self.below_start + place.1 > LOWEST {
             return true;
         }
+        if place.0 * self.beside_start > 0.0 && (self.beside_start + place.0).abs() > WIDEST {
+            return true;
+        }
         (0..2).any(|number| {
             let at = axis(place, number);
             self.walls[number][side(at.signum() as i32)].is_some_and(|wall| at.abs() > wall)
@@ -203,8 +212,10 @@ impl Walker {
         self.dragon_at = self
             .dragon_at
             .map(|place| (place.0 - moved.0, place.1 - moved.1));
-        self.below_start += moved.1;
-        self.beside_start += moved.0;
+        // Behind a wall the camera moves by itself, and faster than the character ever does.
+        let most = 2.0 * SPEED * seconds;
+        self.below_start += moved.1.clamp(-most, most);
+        self.beside_start += moved.0.clamp(-most, most);
         self.skipped = self
             .skipped
             .map(|(place, left)| ((place.0 - moved.0, place.1 - moved.1), left - seconds))
@@ -402,6 +413,10 @@ impl Walker {
 
     pub fn is_lost(&self) -> bool {
         self.blind_for > LOST_AFTER
+    }
+
+    pub fn walk_on(&mut self) {
+        self.blind_for = 0.0;
     }
 
     pub fn next(&mut self, room: &Room, seconds: f64) -> Step {
@@ -871,7 +886,7 @@ mod tests {
     fn it_never_walks_to_where_a_side_wall_hides_everything() {
         for side in [-1.0, 1.0] {
             let mut walker = Walker {
-                beside_start: side * 0.56,
+                beside_start: side * 0.59,
                 ..Walker::default()
             };
             let room = Room {

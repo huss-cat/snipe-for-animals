@@ -249,12 +249,16 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let seconds = frame.at().saturating_duration_since(last).as_secs_f64();
         last = frame.at();
         hold_only(context, &presses(walker.next(&room, seconds)))?;
-        // A character without health starts over at the entrance, with the camera behind it.
+        // A character without health starts over at the entrance, with the camera behind it. If that isn't
+        // it, a wall is still in the way.
         if walker.is_lost() {
             hold_only(context, &[])?;
-            look_from_above(context, eye)?;
+            if look_from_above(context, eye)? {
+                walker = Walker::default();
+            } else {
+                walker.walk_on();
+            }
             context.status("Breaking treasure");
-            walker = Walker::default();
             last = Instant::now();
         }
     }
