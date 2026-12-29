@@ -9,10 +9,12 @@ const WHOLE_WINDOW: Part = Part {
     top: 0.0,
 };
 const BOX_ROWS: usize = 4;
-const KINDS: usize = 5;
+const KINDS: usize = 6;
 const SURE: f32 = 0.5;
 // The line of a ring is thin and long, so the model is less sure where a piece of it ends.
 const SURE_OF_RING: f32 = 0.2;
+// The corners of its box hold only the tips of its wings.
+const DRAGON_BODY: f64 = 0.85;
 const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
@@ -29,6 +31,7 @@ enum Kind {
     Lane,
     Ring,
     Chest,
+    Dragon,
 }
 
 const ORDER: [Kind; KINDS] = [
@@ -37,6 +40,7 @@ const ORDER: [Kind; KINDS] = [
     Kind::Lane,
     Kind::Ring,
     Kind::Chest,
+    Kind::Dragon,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +104,7 @@ pub struct Room {
     pub piles: Vec<Area>,
     pub warnings: Vec<Area>,
     pub ring: Option<f64>,
+    pub dragon: Option<Area>,
     pub is_hitting: bool,
 }
 
@@ -137,6 +142,13 @@ impl Eye {
                 Kind::Ring => {
                     let away = area.gap((0.0, 0.0)) + RING_PIECE_HALF;
                     room.ring = Some(room.ring.map_or(away, |nearest| nearest.min(away)));
+                }
+                Kind::Dragon => {
+                    room.dragon = Some(Area {
+                        long: area.long * DRAGON_BODY,
+                        wide: area.wide * DRAGON_BODY,
+                        ..area
+                    });
                 }
                 Kind::Chest => {}
             }

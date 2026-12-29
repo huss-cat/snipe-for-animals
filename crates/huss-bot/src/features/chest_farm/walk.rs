@@ -24,6 +24,9 @@ const IN_DANGER: f64 = 0.02;
 const CLEAR: f64 = 0.035;
 // An attack lands 2 s after its warning shows. The character walks this far in 1.3 s.
 const IN_TIME: f64 = 0.17;
+// Whoever touches the dragon loses a fifth of the health and is knocked away.
+const TOUCHES_DRAGON: f64 = -0.02;
+const THROUGH_DRAGON: u32 = 40;
 const RING_CLOSE: f64 = 0.08;
 // Walking changes how fast a ring comes closer, and with that when to jump.
 const STAND_FOR_RING: f64 = 0.13;
@@ -121,8 +124,22 @@ fn from_warnings(room: &Room, place: Place) -> f64 {
     nearest(room.warnings.iter().map(|one| one.gap_round(place)))
 }
 
+fn from_dragon(room: &Room, place: Place) -> f64 {
+    nearest(room.dragon.iter().map(|one| one.gap_round(place)))
+}
+
 fn from_piles(room: &Room, place: Place) -> f64 {
     nearest(room.piles.iter().map(|one| one.gap(place)))
+}
+
+fn effort(room: &Room, place: Place) -> u32 {
+    if from_dragon(room, place) <= 0.0 {
+        THROUGH_DRAGON
+    } else if from_piles(room, place) < BODY {
+        THROUGH_PILE
+    } else {
+        1
+    }
 }
 
 impl Walker {
@@ -231,15 +248,12 @@ impl Walker {
     }
 
     fn leave(&self, room: &Room) -> Option<Way> {
-        let cost = |place: Place| {
-            Some(if from_piles(room, place) < BODY {
-                THROUGH_PILE
-            } else {
-                1
-            })
+        let is_safe = |place: Place| {
+            from_warnings(room, place) > CLEAR
+                && from_dragon(room, place) > 0.0
+                && from_piles(room, place) >= BODY
         };
-        let is_safe =
-            |place: Place| from_warnings(room, place) > CLEAR && from_piles(room, place) >= BODY;
+        let cost = |place: Place| Some(effort(room, place));
         let is_beside_pile = |place: Place| {
             room.piles
                 .iter()
@@ -284,6 +298,9 @@ impl Walker {
         let toward = |along: f64| (along / far * 1.3).round() as i32;
         let way = (toward(across), toward(down));
         let ahead = (f64::from(way.0) * AHEAD, f64::from(way.1) * AHEAD);
+        if from_dragon(room, ahead) <= TOUCHES_DRAGON {
+            return None;
+        }
         Some(if from_warnings(room, ahead) <= IN_DANGER {
             (0, 0)
         } else {
@@ -302,15 +319,10 @@ impl Walker {
         };
         self.way_to(
             |place| {
-                if from_warnings(room, place) <= IN_DANGER {
-                    None
-                } else if from_piles(room, place) < BODY {
-                    Some(THROUGH_PILE)
-                } else {
-                    Some(1)
-                }
+                let is_free = from_warnings(room, place) > IN_DANGER;
+                is_free.then(|| effort(room, place))
             },
-            |place| from_wanted(place) <= CLOSE_ENOUGH,
+            |place| from_wanted(place) <= CLOSE_ENOUGH && from_dragon(room, place) > 0.0,
             f64::INFINITY,
         )
     }
@@ -326,7 +338,8 @@ impl Walker {
         } else {
             self.since_hit + seconds
         };
-        let is_in_danger = from_warnings(room, (0.0, 0.0)) <= IN_DANGER;
+        let is_in_danger = from_warnings(room, (0.0, 0.0)) <= IN_DANGER
+            || from_dragon(room, (0.0, 0.0)) <= TOUCHES_DRAGON;
         self.in_danger_for = if is_in_danger {
             self.in_danger_for + seconds
         } else {
@@ -377,6 +390,10 @@ mod tests {
     const HITS: f64 = 11.0 * 0.267;
     const GUN: f64 = 0.084;
     const FLASH: f64 = 0.13;
+    const DRAGON: Place = (0.18, 0.14);
+    const FLIGHT: f64 = 0.3;
+    const BUMPS_EVERY: f64 = 2.4;
+    const KNOCKED: f64 = 0.5;
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
     // The piles of round 3, from where the character started.
@@ -486,6 +503,10 @@ mod tests {
         broke: u32,
         flashes: bool,
         first_hit: Option<f64>,
+        dragon: Area,
+        flies_to: Place,
+        bumped: Option<f64>,
+        bumps: u32,
     }
 
     fn pile(number: usize, size: Place) -> Area {
@@ -526,6 +547,11 @@ mod tests {
             let now = self.now;
             let mut room = Room {
                 is_hitting: self.flashes,
+                dragon: noise(Area {
+                    long: self.dragon.long * 1.2,
+                    wide: self.dragon.wide * 1.2,
+                    ..self.dragon
+                }),
                 ..Room::default()
             };
             for (number, broken) in self.broken.iter().enumerate() {
@@ -555,7 +581,32 @@ mod tests {
             if step.jumps && self.jumped.is_none() {
                 self.jumped = Some(self.now);
             }
-            let (x, y) = (f64::from(step.way.0), f64::from(step.way.1));
+            let to = (
+                self.flies_to.0 - self.dragon.middle.0,
+                self.flies_to.1 - self.dragon.middle.1,
+            );
+            let left = to.0.hypot(to.1);
+            if left > 0.01 {
+                let share = (FLIGHT * LOOK / left).min(1.0);
+                self.dragon.middle.0 += to.0 * share;
+                self.dragon.middle.1 += to.1 * share;
+                self.dragon.turn = if to.0.abs() > to.1.abs() {
+                    0.0
+                } else {
+                    TAU / 4.0
+                };
+            }
+            let after_touch = self.bumped.map_or(f64::INFINITY, |at| self.now - at);
+            if self.dragon.gap_round(self.here) < 0.0 && after_touch > BUMPS_EVERY {
+                self.bumped = Some(self.now);
+                self.bumps += 1;
+            }
+            let is_knocked = self.bumped.is_some_and(|at| self.now - at < KNOCKED);
+            let (x, y) = if is_knocked {
+                (0.0, 0.0)
+            } else {
+                (f64::from(step.way.0), f64::from(step.way.1))
+            };
             let far = SPEED * LOOK / x.hypot(y).max(1.0);
             for (across, down) in [(x * far, 0.0), (0.0, y * far)] {
                 let place = (self.here.0 + across, self.here.1 + down);
@@ -605,7 +656,7 @@ mod tests {
         }
     }
 
-    fn play(seed: u64) -> (usize, usize, u32) {
+    fn play(seed: u64) -> (usize, usize, u32, u32) {
         let mut game = Game {
             now: 0.0,
             here: (0.0, 0.0),
@@ -617,6 +668,10 @@ mod tests {
             broke: 0,
             flashes: false,
             first_hit: None,
+            dragon: Area::new((0.0, -0.5), 1.5, DRAGON.0, DRAGON.1),
+            flies_to: (0.0, -0.5),
+            bumped: None,
+            bumps: 0,
         };
         let mut walker = Walker::default();
         let mut late = vec![Step::default(); LATE];
@@ -627,6 +682,11 @@ mod tests {
                 .is_some_and(|hit| game.now > hit + 4.0 + 7.4 * game.attacks.len() as f64)
             {
                 let attack = attack(game.now, game.here, &mut game.dice);
+                let (turn, off) = (game.dice.between(0.0, TAU), game.dice.between(0.2, 0.35));
+                game.flies_to = (
+                    game.here.0 + off * turn.cos(),
+                    game.here.1 + off * turn.sin(),
+                );
                 game.attacks.push(attack);
             }
             let room = game.seen();
@@ -635,7 +695,7 @@ mod tests {
             game.act(step);
         }
         let hurt = game.attacks.iter().filter(|one| one.hits > 0).count();
-        (game.attacks.len(), hurt, game.broke)
+        (game.attacks.len(), hurt, game.broke, game.bumps)
     }
 
     #[test]
@@ -644,6 +704,8 @@ mod tests {
         let attacks: usize = rounds.iter().map(|round| round.0).sum();
         let hurt: usize = rounds.iter().map(|round| round.1).sum();
         let broke: u32 = rounds.iter().map(|round| round.2).sum();
+        let bumps: u32 = rounds.iter().map(|round| round.3).sum();
+        assert!(bumps <= 4 * rounds.len() as u32, "{bumps} bumps");
         assert!(hurt * 10 <= attacks, "{hurt} of {attacks} attacks hit");
         assert!(broke >= 20 * rounds.len() as u32, "only {broke} piles");
     }
