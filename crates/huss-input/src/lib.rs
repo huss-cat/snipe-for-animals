@@ -117,6 +117,9 @@ pub trait Gate {
     #[track_caller]
     fn send(&self, input: impl FnOnce() -> Result<()>) -> std::result::Result<(), Self::Error>;
     fn released(&self);
+    // Puts the pointer on the window if it is anywhere else, or fails.
+    #[track_caller]
+    fn point_at_window(&self) -> std::result::Result<(), Self::Error>;
 }
 
 #[track_caller]
@@ -341,5 +344,47 @@ fn wheel(delta: i32) -> Result<()> {
         Ok(())
     } else {
         Err(Error::new("Windows refused the scroll"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct Covered(RefCell<Vec<&'static str>>);
+
+    // Neither step lets anything through, so the test presses nothing on this PC.
+    impl Gate for Covered {
+        type Error = Error;
+
+        fn send(&self, _: impl FnOnce() -> Result<()>) -> Result<()> {
+            self.0.borrow_mut().push("sent");
+            Err(Error::new("nothing gets through"))
+        }
+
+        fn released(&self) {}
+
+        fn point_at_window(&self) -> Result<()> {
+            self.0.borrow_mut().push("pointed");
+            Err(Error::new("another window is in the way"))
+        }
+    }
+
+    #[test]
+    fn no_button_goes_down_on_another_window() {
+        let gate = Covered(RefCell::default());
+        for button in [MouseButton::Left, MouseButton::Right] {
+            assert!(hold_only(&gate, &[Press::Button(button)]).is_err());
+        }
+        assert!(click(&gate).is_err());
+        assert_eq!(gate.0.take(), ["pointed"; 3]);
+    }
+
+    #[test]
+    fn a_key_goes_down_wherever_the_pointer_is() {
+        let gate = Covered(RefCell::default());
+        assert!(hold_only(&gate, &[Press::Key(Key::W)]).is_err());
+        assert_eq!(gate.0.take(), ["sent"]);
     }
 }

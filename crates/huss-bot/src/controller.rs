@@ -1056,6 +1056,7 @@ pub trait Window: Send {
     fn integrity(&self) -> Option<u32>;
     fn open_for(&self) -> Option<Duration>;
     fn is_focused(&self) -> bool;
+    fn is_under_pointer(&self) -> wda_core::Result<bool>;
     fn click(&self, context: &Context, at: (i32, i32)) -> Outcome;
     fn click_here(&self, context: &Context) -> Outcome;
     fn tap(&self, context: &Context, key: Key) -> Outcome;
@@ -1089,6 +1090,10 @@ impl Window for Roblox {
 
     fn is_focused(&self) -> bool {
         Roblox::is_focused(self)
+    }
+
+    fn is_under_pointer(&self) -> wda_core::Result<bool> {
+        Roblox::is_under_pointer(self)
     }
 
     fn click(&self, context: &Context, at: (i32, i32)) -> Outcome {
@@ -1432,6 +1437,18 @@ impl Gate for Context {
 
     fn released(&self) {
         self.last_input.set(Some(Instant::now()));
+    }
+
+    fn point_at_window(&self) -> Outcome {
+        if self.window.is_under_pointer()? {
+            return Ok(());
+        }
+        let client = self.window.client()?;
+        self.hover((client.width / 2, client.height / 2))?;
+        if self.window.is_under_pointer()? {
+            return Ok(());
+        }
+        Err(wda_core::Error::new("Another window covers the middle of Roblox").into())
     }
 }
 
@@ -2662,6 +2679,10 @@ pub(crate) mod tests {
 
         fn is_focused(&self) -> bool {
             !self.blurred.load(Ordering::SeqCst)
+        }
+
+        fn is_under_pointer(&self) -> wda_core::Result<bool> {
+            Ok(true)
         }
 
         fn click_here(&self, context: &Context) -> Outcome {
