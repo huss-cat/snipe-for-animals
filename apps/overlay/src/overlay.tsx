@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card } from "./card";
-import { type Snapshot, statsFeature } from "./model";
+import { type Snapshot, statsFeature, statsKey } from "./model";
 import { Settings } from "./settings";
 
 const viewNames = ["card", "settings"] as const;
@@ -107,7 +107,12 @@ export function Overlay({ snapshot, version }: { snapshot: Snapshot; version: st
     name === "settings" ? (
       <Settings snapshot={snapshot} />
     ) : (
-      <Card snapshot={snapshot} stats={focus?.stats ?? null} version={version} />
+      <Card
+        snapshot={snapshot}
+        stats={focus?.stats ?? null}
+        statsKey={focus && statsKey(focus)}
+        version={version}
+      />
     );
   return (
     <div

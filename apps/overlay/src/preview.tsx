@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fixtures } from "./fixtures";
 import type { Size, Snapshot } from "./model";
 import { Overlay } from "./overlay";
@@ -11,6 +11,27 @@ const isFixtureName = (value: string | null): value is FixtureName =>
 const isSize = (value: string | null): value is Size =>
   value === "small" || value === "medium" || value === "large";
 
+const COUNTED_EVERY = 4;
+
+function useLive(isLive: boolean) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!isLive) return;
+    const timer = setInterval(() => setSeconds((last) => last + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isLive]);
+  return { count: Math.floor(seconds / COUNTED_EVERY) + 7, seconds: seconds + 3590 };
+}
+
+function counting(fixture: Snapshot, { count, seconds }: { count: number; seconds: number }) {
+  const features = fixture.features.map((feature) =>
+    feature.stats
+      ? { ...feature, stats: { ...feature.stats, count, runSeconds: seconds } }
+      : feature,
+  );
+  return { ...fixture, features };
+}
+
 export function Preview() {
   const query = new URLSearchParams(location.search);
   const initial = query.get("data");
@@ -21,7 +42,9 @@ export function Preview() {
     history.replaceState(null, "", `?${query.toString()}`);
     setName(next);
   };
-  const fixture: Snapshot = fixtures[name];
+  const isLive = query.has("live");
+  const live = useLive(isLive);
+  const fixture: Snapshot = isLive ? counting(fixtures[name], live) : fixtures[name];
   const snapshot = isSize(size) ? { ...fixture, settings: { ...fixture.settings, size } } : fixture;
   return (
     <>

@@ -14,7 +14,7 @@ This file records the current design language and changes with it. When a rule h
 
 ## Colour and icons
 
-- **The palette is neutral grey on near black, with the cat's orange as the one accent. Orange is only for the icon of what is running or picked, the dot on a feature that is on, and focus outlines. Highlighted rows and tiles are grey, never tinted orange. Green, yellow and red are only for the watch dot, warnings and errors. Use the variables at the top of `apps/overlay/src/index.css`, never a raw colour in a rule.**
+- **The palette is neutral grey on near black, with the cat's orange as the one accent. Orange is only for the icon of what is running or picked, the dot on a feature that is on, a count that just went up, and focus outlines. Highlighted rows and tiles are grey, never tinted orange. Green, yellow and red are only for the watch dot, warnings and errors. Use the variables at the top of `apps/overlay/src/index.css`, never a raw colour in a rule.**
   Why: the overlay and the download page share one look, taken from T3 Code's dark theme.
 - **The overlay's font is Cal Sans.**
 - **Icons are Nucleo's filled 18 px set.**
@@ -26,6 +26,9 @@ This file records the current design language and changes with it. When a rule h
   Why: only one feature runs at a time, and separate rows for Mystery farm, Rarity hunt and Index hunt were hard to tell apart.
 - **Everything clickable changes on hover. Key caps are labels, not buttons, so they don't.**
   Why: without a hover state, players can't tell what they can click.
+
+- **What changes moves once, in its own place: numbers roll, status text slides, a started row fades in, a pressed key dips and an error shakes once. Nothing moves while nothing changes.**
+  Why: changes that snapped in one frame felt rough, but the card sits over the game all session, so constant movement would distract.
 
 - **In Settings, a setting with many options (such as the 19 zones) is one row showing the current value and a chevron. Its options open inline below the row on click and close when one is picked. Never show the full option grid by default.**
   Why: with every option list closed, Settings should fit its window without scrolling. An open list may scroll.
