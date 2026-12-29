@@ -27,9 +27,9 @@ const IN_TIME: f64 = 0.17;
 // Whoever touches the dragon loses a fifth of the health and is knocked away.
 const TOUCHES_DRAGON: f64 = -0.02;
 const THROUGH_DRAGON: u32 = 40;
-const RING_CLOSE: f64 = 0.08;
+const RING_CLOSE: f64 = 0.1;
 // Walking changes how fast a ring comes closer, and with that when to jump.
-const STAND_FOR_RING: f64 = 0.13;
+const STAND_FOR_RING: f64 = 0.15;
 const SAME_THING: f64 = 0.05;
 const TURNED_AFTER: f64 = 0.15;
 const BUMP_AFTER: f64 = 0.3;
