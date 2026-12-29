@@ -34,8 +34,8 @@ const ON_TARGET: f64 = 0.02;
 const CLEAR_LOOKS: u32 = 4;
 const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
 const VIEW_TIMEOUT: Duration = Duration::from_secs(5);
-const SAME_SIZE: f64 = 0.02;
-const STILL_LOOKS: u32 = 2;
+// The blinking before the first hit makes the piles seem up to 12% larger or smaller.
+const SAME_SIZE: f64 = 0.15;
 const SCOPE_OPENS: Duration = Duration::from_secs(2);
 const PILES_IN_VIEW: usize = 6;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
@@ -189,15 +189,14 @@ fn go_in(context: &Context, eye: &Eye) -> Outcome<bool> {
 
 // The piles keep their size once the camera is as far away as it goes.
 fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
-    let (mut last, mut same) = (0.0_f64, 0);
+    let mut last = 0.0_f64;
     context.look_from_above(
         |frame| {
             let room = eye.room(frame)?;
             let size = room.usual_pile();
-            let is_same = size > 0.0 && (size - last).abs() < SAME_SIZE * size;
-            same = if is_same { same + 1 } else { 0 };
+            let is_still = (size - last).abs() < SAME_SIZE * size;
             last = size;
-            Ok(same >= STILL_LOOKS && room.piles_from_above() >= PILES_IN_VIEW)
+            Ok(is_still && room.piles_from_above() >= PILES_IN_VIEW)
         },
         VIEW_TIMEOUT,
     )
