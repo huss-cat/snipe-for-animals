@@ -440,7 +440,7 @@ mod tests {
     const DRAGON: Place = (0.18, 0.14);
     const FLIGHT: f64 = 0.3;
     const BUMPS_EVERY: f64 = 2.4;
-    const KNOCKED: f64 = 0.5;
+    const KNOCKED: f64 = 1.6;
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
     const BLIND_FROM: f64 = 0.42;
@@ -777,8 +777,29 @@ mod tests {
     }
 
     #[test]
+    fn it_takes_no_stun_for_a_wall() {
+        let mut walker = Walker::default();
+        let pile = Area::new((0.2, 0.0), 0.0, PILE.0, PILE.1);
+        let dragon = |gap: f64| Area::new((-0.07 - gap, 0.0), 0.0, DRAGON.1, DRAGON.1);
+        let room = |gap: f64| Room {
+            piles: vec![pile, Area::new((-0.2, 0.3), 0.0, PILE.0, PILE.1)],
+            dragon: Some(dragon(gap)),
+            ..Room::default()
+        };
+        walker.next(&room(-0.01), LOOK);
+        let looks = (KNOCKED / LOOK) as usize;
+        assert!((0..looks).all(|_| walker.next(&room(0.01), LOOK).way == (1, 0)));
+    }
+
+    #[test]
     fn it_gets_out_of_nine_of_ten_attacks_and_still_breaks_piles() {
-        let rounds: Vec<_> = (1..=5).map(|seed| play(seed * 0x9E37_79B9)).collect();
+        let rounds: Vec<_> = std::thread::scope(|scope| {
+            let games: Vec<_> = (1..=20)
+                .map(|seed| scope.spawn(move || play(seed * 0x9E37_79B9)))
+                .collect();
+            let end = |game: std::thread::ScopedJoinHandle<_>| game.join().expect("a whole round");
+            games.into_iter().map(end).collect()
+        });
         let attacks: usize = rounds.iter().map(|round| round.0).sum();
         let hurt: usize = rounds.iter().map(|round| round.1).sum();
         let broke: u32 = rounds.iter().map(|round| round.2).sum();
