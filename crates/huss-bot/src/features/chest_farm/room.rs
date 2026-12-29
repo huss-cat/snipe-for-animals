@@ -15,6 +15,7 @@ const SURE: f32 = 0.5;
 const SURE_OF_RING: f32 = 0.2;
 const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
+const FLASH_BLUE: u8 = 55;
 
 // Every length here is a share of the window's height. Places are seen from the character, which
 // always stands in the middle, with the first number to the right and the second one down.
@@ -94,6 +95,16 @@ pub struct Room {
     pub piles: Vec<Area>,
     pub warnings: Vec<Area>,
     pub ring: Option<f64>,
+    pub is_hitting: bool,
+}
+
+impl Room {
+    pub fn nearest_pile(&self) -> Option<&Area> {
+        let gap = |pile: &Area| pile.gap((0.0, 0.0));
+        self.piles
+            .iter()
+            .min_by(|one, other| gap(one).total_cmp(&gap(other)))
+    }
 }
 
 pub struct Eye {
@@ -125,6 +136,9 @@ impl Eye {
                 Kind::Chest => {}
             }
         }
+        room.is_hitting = room
+            .nearest_pile()
+            .is_some_and(|pile| is_flashing(frame, pile));
         Ok(room)
     }
 
@@ -135,6 +149,29 @@ impl Eye {
             .find(|(kind, _)| *kind == Kind::Chest)
             .map(|&(_, area)| area))
     }
+}
+
+// Gold has hardly any blue in it. A pile turns almost white with every hit, and fades within 0.2 s.
+fn is_flashing(frame: &Image, pile: &Area) -> bool {
+    let height = f64::from(frame.height);
+    let pixel = |along: f64, side: u32| {
+        (f64::from(side) / 2.0 + along * height).clamp(0.0, f64::from(side)) as u32
+    };
+    let (sine, cosine) = pile.turn.sin_cos();
+    let half =
+        |along: f64, beside: f64| f64::midpoint(pile.long * along.abs(), pile.wide * beside.abs());
+    let (across, down) = (half(cosine, sine), half(sine, cosine));
+    let (x, y) = pile.middle;
+    let columns = pixel(x - across, frame.width)..pixel(x + across, frame.width);
+    let rows = pixel(y - down, frame.height)..pixel(y + down, frame.height);
+    let (mut lit, mut total) = (0, 0);
+    for row in rows.step_by(2) {
+        for column in columns.clone().step_by(2) {
+            total += 1;
+            lit += u32::from(frame.pixel(column, row)[0] > FLASH_BLUE);
+        }
+    }
+    lit * 2 > total
 }
 
 // Four rows place the boxes, one row for each kind says how likely it is, and the last one turns them.

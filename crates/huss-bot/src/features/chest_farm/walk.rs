@@ -11,6 +11,11 @@ const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
 const BESIDE_PILE: f64 = 0.012;
 const BODY: f64 = 0.004;
+// A hit lands every 0.27 s.
+const HITTING_FOR: f64 = 0.6;
+const IN_REACH: f64 = 0.03;
+const PUSH_FOR: f64 = 2.5;
+const SKIP_FOR: f64 = 10.0;
 const THROUGH_PILE: u32 = 12;
 const IN_DANGER: f64 = 0.02;
 const CLEAR: f64 = 0.035;
@@ -57,6 +62,9 @@ pub struct Walker {
     way: Way,
     pushes: [Push; 2],
     walls: Walls,
+    since_hit: f64,
+    pushed_for: f64,
+    skipped: Option<(Place, f64)>,
 }
 
 fn axis(place: Place, number: usize) -> f64 {
@@ -119,6 +127,10 @@ impl Walker {
 
     fn feel_walls(&mut self, room: &Room, seconds: f64) {
         let moved = moved(&self.last, room);
+        self.skipped = self
+            .skipped
+            .map(|(place, left)| ((place.0 - moved.0, place.1 - moved.1), left - seconds))
+            .filter(|(_, left)| *left > 0.0);
         for number in 0..2 {
             let along = axis(moved, number);
             for (toward, wall) in [-1.0, 1.0].into_iter().zip(&mut self.walls[number]) {
@@ -218,7 +230,54 @@ impl Walker {
         )
     }
 
+    fn is_skipped(&self, pile: &Area) -> bool {
+        self.skipped.is_some_and(|(place, _)| {
+            (pile.middle.0 - place.0).hypot(pile.middle.1 - place.1) < SAME_THING
+        })
+    }
+
+    // Only the flash of a pile shows that it is close enough. Until then the character walks on, right
+    // against the pile.
+    fn push(&mut self, room: &Room, seconds: f64) -> Option<Way> {
+        let pile = *room.nearest_pile()?;
+        if self.is_skipped(&pile) || pile.gap((0.0, 0.0)) > IN_REACH {
+            self.pushed_for = 0.0;
+            return None;
+        }
+        if self.since_hit < HITTING_FOR {
+            self.pushed_for = 0.0;
+            return Some((0, 0));
+        }
+        if pile.gap((0.0, 0.0)) > BESIDE_PILE {
+            return None;
+        }
+        self.pushed_for += seconds;
+        if self.pushed_for > PUSH_FOR {
+            self.pushed_for = 0.0;
+            self.skipped = Some((pile.middle, SKIP_FOR));
+            return None;
+        }
+        let (across, down) = pile.middle;
+        let far = across.hypot(down).max(f64::EPSILON);
+        let toward = |along: f64| (along / far * 1.3).round() as i32;
+        let way = (toward(across), toward(down));
+        let ahead = (f64::from(way.0) * IN_REACH, f64::from(way.1) * IN_REACH);
+        Some(if from_warnings(room, ahead) <= IN_DANGER {
+            (0, 0)
+        } else {
+            way
+        })
+    }
+
     fn go_to_pile(&self, room: &Room) -> Option<Way> {
+        let from_wanted = |place| {
+            nearest(
+                room.piles
+                    .iter()
+                    .filter(|pile| !self.is_skipped(pile))
+                    .map(|pile| pile.gap(place)),
+            )
+        };
         self.way_to(
             |place| {
                 if from_warnings(room, place) <= IN_DANGER {
@@ -229,7 +288,7 @@ impl Walker {
                     Some(1)
                 }
             },
-            |place| from_piles(room, place) <= BESIDE_PILE,
+            |place| from_wanted(place) <= BESIDE_PILE,
         )
     }
 
@@ -239,6 +298,11 @@ impl Walker {
         let jumps = room
             .ring
             .is_some_and(|ring| ring <= RING_CLOSE && is_closer(ring));
+        self.since_hit = if room.is_hitting {
+            0.0
+        } else {
+            self.since_hit + seconds
+        };
         let is_in_danger = from_warnings(room, (0.0, 0.0)) <= IN_DANGER;
         let find = |walker: &Self| {
             if is_in_danger {
@@ -247,7 +311,12 @@ impl Walker {
                 walker.go_to_pile(room)
             }
         };
-        let mut way = find(self);
+        let push = if is_in_danger {
+            None
+        } else {
+            self.push(room, seconds)
+        };
+        let mut way = push.or_else(|| find(self));
         if way.is_none() && self.walls != Walls::default() {
             self.walls = Walls::default();
             way = find(self);
@@ -275,7 +344,9 @@ mod tests {
     const PILE_BODY: Place = (0.11, 0.08);
     const PILE_BACK: f64 = 18.1;
     const HITS: f64 = 11.0 * 0.267;
-    const GUN: f64 = 0.03;
+    // Beside a pile isn't close enough. The character has to stand right against it.
+    const GUN: f64 = 0.006;
+    const FLASH: f64 = 0.13;
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
     // The piles of round 3, from where the character started.
@@ -383,6 +454,7 @@ mod tests {
         attacks: Vec<Attack>,
         dice: Dice,
         broke: u32,
+        flashes: bool,
     }
 
     fn pile(number: usize, size: Place) -> Area {
@@ -421,7 +493,10 @@ mod tests {
                 (is_seen && self.dice.roll() > 0.02).then_some(Area { middle, ..area })
             };
             let now = self.now;
-            let mut room = Room::default();
+            let mut room = Room {
+                is_hitting: self.flashes,
+                ..Room::default()
+            };
             for (number, broken) in self.broken.iter().enumerate() {
                 if now - broken > PILE_BACK {
                     room.piles.extend(noise(pile(number, PILE)));
@@ -457,13 +532,15 @@ mod tests {
                     self.here = place;
                 }
             }
+            self.flashes = false;
             let near = (0..PILES.len())
                 .filter(|&one| self.stands(one))
                 .min_by(|&one, &other| {
-                    let gap = |number| pile(number, PILE).gap(self.here);
+                    let gap = |number| pile(number, PILE_BODY).gap(self.here);
                     gap(one).total_cmp(&gap(other))
                 });
-            if let Some(near) = near.filter(|&one| pile(one, PILE).gap(self.here) <= GUN) {
+            if let Some(near) = near.filter(|&one| pile(one, PILE_BODY).gap(self.here) <= GUN) {
+                self.flashes = self.hit_for[near] % 0.267 < FLASH;
                 self.hit_for[near] += LOOK;
                 if self.hit_for[near] >= HITS {
                     self.hit_for[near] = 0.0;
@@ -506,6 +583,7 @@ mod tests {
             attacks: Vec::new(),
             dice: Dice(seed),
             broke: 0,
+            flashes: false,
         };
         let mut walker = Walker::default();
         let mut late = vec![Step::default(); LATE];
