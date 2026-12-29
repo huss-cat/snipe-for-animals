@@ -5,10 +5,12 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wda_core::win::input as native;
 pub use wda_core::win::input::MouseButton;
-use wda_core::{Error, Result};
+use wda_core::{Error, Rect, Result};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
 };
+use windows::Win32::UI::WindowsAndMessaging::ClipCursor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
@@ -323,6 +325,33 @@ pub fn glide_by<G: Gate>(
             return Ok(());
         }
         sleep(FRAME);
+    }
+}
+
+// Windows moves the pointer further than the units of a move with a high pointer speed or with
+// "Enhance pointer precision", which is on by default. While a fence stands, it stops at the edge.
+#[must_use]
+pub struct Fence(());
+
+impl Fence {
+    pub fn around(area: Rect) -> Result<Self> {
+        let area = RECT {
+            left: area.x,
+            top: area.y,
+            right: area.right(),
+            bottom: area.bottom(),
+        };
+        // SAFETY: `area` lives through the call.
+        unsafe { ClipCursor(Some(&raw const area)) }
+            .map_err(|_| Error::new("Windows refused to hold the pointer"))?;
+        Ok(Self(()))
+    }
+}
+
+impl Drop for Fence {
+    fn drop(&mut self) {
+        // SAFETY: takes no area, which only lets the pointer go everywhere again.
+        let _ = unsafe { ClipCursor(None) };
     }
 }
 
