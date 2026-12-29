@@ -110,13 +110,18 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
     }
 }
 
+fn sees_chest(context: &Context, eye: &Eye) -> Outcome<bool> {
+    let chest = eye.chest(&*context.grab()?).map_err(Halt::Unreadable)?;
+    Ok(chest.is_some())
+}
+
 // For a feature that is in the range anyway while this one rests.
-pub fn shoot_if_due(context: &Context, first: &Image) -> Outcome<bool> {
+pub fn shoot_if_due(context: &Context, _first: &Image) -> Outcome<bool> {
     if !context.is_due(FEATURE.id) {
         return Ok(false);
     }
     let eye = context.eye()?;
-    if eye.chest(first).map_err(Halt::Unreadable)?.is_none() {
+    if !sees_chest(context, eye)? {
         return Ok(false);
     }
     context.wait_until(|frame| Ok(is_scope_open(frame)), SCOPE_OPENS)?;
@@ -362,6 +367,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controller::tests::offline;
     use huss_fixtures::at_sizes;
 
     #[test]
@@ -396,6 +402,18 @@ mod tests {
                 assert_eq!(room.warnings.len(), warnings, "{name} at {width}px");
                 assert_eq!(room.ring.is_some(), has_ring, "{name} at {width}px");
             }
+        }
+    }
+
+    #[test]
+    fn it_finds_a_chest_that_the_first_look_misses() {
+        let eye = Eye::load().expect("a model Windows can run");
+        for (frames, expected) in [
+            (["range.jpg", "range.jpg", "chest-scope.jpg"], true),
+            (["range.jpg"; 3], false),
+        ] {
+            let offline = offline(&frames);
+            assert!(matches!(sees_chest(&offline.context, &eye), Ok(seen) if seen == expected));
         }
     }
 
