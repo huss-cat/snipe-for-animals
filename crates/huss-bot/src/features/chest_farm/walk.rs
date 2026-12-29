@@ -25,6 +25,8 @@ const CLEAR: f64 = 0.035;
 // An attack lands 2 s after its warning shows. The character walks this far in 1.3 s.
 const IN_TIME: f64 = 0.17;
 const RING_CLOSE: f64 = 0.08;
+// Walking changes how fast a ring comes closer, and with that when to jump.
+const STAND_FOR_RING: f64 = 0.13;
 const SAME_THING: f64 = 0.05;
 const TURNED_AFTER: f64 = 0.15;
 const BUMP_AFTER: f64 = 0.3;
@@ -70,6 +72,7 @@ pub struct Walker {
     since_hit: f64,
     pushed_for: f64,
     skipped: Option<(Place, f64)>,
+    in_danger_for: f64,
 }
 
 fn axis(place: Place, number: usize) -> f64 {
@@ -243,7 +246,8 @@ impl Walker {
                 .any(|pile| !self.is_skipped(pile) && pile.middle_gap(place) <= CLOSE_ENOUGH)
         };
         let is_best = |place: Place| is_safe(place) && is_beside_pile(place);
-        self.way_to(cost, is_best, IN_TIME)
+        let in_time = (IN_TIME - self.in_danger_for * SPEED).max(0.0);
+        self.way_to(cost, is_best, in_time)
             .or_else(|| self.way_to(cost, is_safe, f64::INFINITY))
     }
 
@@ -314,15 +318,20 @@ impl Walker {
     pub fn next(&mut self, room: &Room, seconds: f64) -> Step {
         self.feel_walls(room, seconds);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
-        let jumps = room
-            .ring
-            .is_some_and(|ring| ring <= RING_CLOSE && is_closer(ring));
+        let coming = room.ring.filter(|&ring| is_closer(ring));
+        let jumps = coming.is_some_and(|ring| ring <= RING_CLOSE);
+        let waits_for_ring = coming.is_some_and(|ring| ring <= STAND_FOR_RING);
         self.since_hit = if room.is_hitting {
             0.0
         } else {
             self.since_hit + seconds
         };
         let is_in_danger = from_warnings(room, (0.0, 0.0)) <= IN_DANGER;
+        self.in_danger_for = if is_in_danger {
+            self.in_danger_for + seconds
+        } else {
+            0.0
+        };
         let find = |walker: &Self| {
             if is_in_danger {
                 walker.leave(room)
@@ -339,6 +348,9 @@ impl Walker {
         if way.is_none() && self.walls != Walls::default() {
             self.walls = Walls::default();
             way = find(self);
+        }
+        if waits_for_ring && !is_in_danger {
+            way = None;
         }
         self.last = room.clone();
         self.way = way.unwrap_or_default();
