@@ -351,7 +351,7 @@ fn run(context: &Context) -> Outcome {
 pub const FEATURE: Feature = Feature {
     id: "chest-farm",
     name: "Chest farm",
-    hotkey: Hotkey::F9,
+    hotkey: Hotkey::F5,
     ends: Some(EVENT_END),
     hands_over: false,
     targets: &[Target {

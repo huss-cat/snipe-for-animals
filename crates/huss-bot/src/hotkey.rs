@@ -151,6 +151,7 @@ impl From<Hotkey> for Stored {
 }
 
 impl Hotkey {
+    pub const F5: Self = Self::alone(VK_F5);
     pub const F6: Self = Self::alone(VK_F6);
     pub const F7: Self = Self::alone(VK_F7);
     pub const F8: Self = Self::alone(VK_F8);

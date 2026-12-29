@@ -74,6 +74,6 @@ export const chestFarm: FeatureSnapshot = {
   ...autoTrain,
   id: "chest-farm",
   name: "Chest farm",
-  hotkey: "F9",
+  hotkey: "F5",
   targets: [only("chest-farm")],
 };

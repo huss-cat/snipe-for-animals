@@ -33,7 +33,7 @@ Press a feature's key to turn it on. Press it again to turn it off.
 | F6  | Auto x2     | Clicks the x2 popup every time it shows up.            |
 | F7  | Auto catch  | Catches the animals you pick, again and again.         |
 | F8  | Animal farm | Catches the nearest animals in Farm as fast as it can. |
-| F9  | Chest farm  | Opens treasure chests and brings home the best egg.    |
+| F5  | Chest farm  | Opens treasure chests and brings home the best egg.    |
 
 Only one feature plays at a time. If you turn on more than one, the lowest one in the table plays and the others wait. While Chest farm waits for a chest, the next one that is on plays.
 
