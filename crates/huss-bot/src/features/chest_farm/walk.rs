@@ -39,9 +39,11 @@ const WALL_FORGOTTEN: f64 = 0.1;
 
 pub type Way = (i32, i32);
 
-// At the lower wall the camera ends up behind it and sees nothing. It comes out again as the character
-// walks up.
-const FROM_CAMERA: Way = (0, -1);
+// Near a wall the camera ends up behind it and sees nothing. It comes out again as the character walks
+// back.
+const UP: Way = (0, -1);
+const NEAR_SIDE: f64 = 0.45;
+const NEAR_BOTTOM: f64 = 0.25;
 // In the recordings that began 0.43 below the entrance, where every round starts.
 const LOWEST: f64 = 0.36;
 const PILES_ANYWHERE: usize = 2;
@@ -87,6 +89,7 @@ pub struct Walker {
     in_danger_for: f64,
     blind_for: f64,
     below_start: f64,
+    beside_start: f64,
 }
 
 fn axis(place: Place, number: usize) -> f64 {
@@ -167,6 +170,7 @@ impl Walker {
     fn feel_walls(&mut self, room: &Room, seconds: f64) {
         let moved = moved(&self.last, room);
         self.below_start += moved.1;
+        self.beside_start += moved.0;
         self.skipped = self
             .skipped
             .map(|(place, left)| ((place.0 - moved.0, place.1 - moved.1), left - seconds))
@@ -342,6 +346,22 @@ impl Walker {
         )
     }
 
+    fn to_the_middle(&self) -> Way {
+        let way = (
+            if self.beside_start.abs() > NEAR_SIDE {
+                -self.beside_start.signum() as i32
+            } else {
+                0
+            },
+            if self.below_start > NEAR_BOTTOM {
+                -1
+            } else {
+                0
+            },
+        );
+        if way == (0, 0) { UP } else { way }
+    }
+
     pub fn is_lost(&self) -> bool {
         self.blind_for > LOST_AFTER
     }
@@ -390,7 +410,7 @@ impl Walker {
             way = None;
         }
         if self.blind_for > BLIND_AFTER && !is_in_danger {
-            way = Some(FROM_CAMERA);
+            way = Some(self.to_the_middle());
         }
         self.last = room.clone();
         self.way = way.unwrap_or_default();
@@ -424,6 +444,7 @@ mod tests {
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
     const BLIND_FROM: f64 = 0.42;
+    const BLIND_BESIDE: f64 = 0.66;
     // The piles of round 3, from where the character started.
     const PILES: [Place; 32] = [
         (-0.65, 0.24),
@@ -717,7 +738,7 @@ mod tests {
                 );
                 game.attacks.push(attack);
             }
-            let room = if game.here.1 > BLIND_FROM {
+            let room = if game.here.1 > BLIND_FROM || game.here.0.abs() > BLIND_BESIDE {
                 Room::default()
             } else {
                 game.seen()
@@ -731,7 +752,7 @@ mod tests {
     }
 
     #[test]
-    fn it_walks_up_when_the_wall_hides_everything_and_then_asks_for_the_view() {
+    fn it_walks_back_when_a_wall_hides_everything_and_then_asks_for_the_view() {
         let mut walker = Walker::default();
         let looks = |walker: &mut Walker, seconds: f64| {
             let count = (seconds / LOOK) as usize;
@@ -740,8 +761,10 @@ mod tests {
                 .last()
                 .expect("a look")
         };
-        assert_eq!(looks(&mut walker, 1.0).way, FROM_CAMERA);
+        assert_eq!(looks(&mut walker, 1.0).way, UP);
         assert!(!walker.is_lost());
+        walker.beside_start = 0.6;
+        assert_eq!(looks(&mut walker, 0.1).way, (-1, 0));
         looks(&mut walker, 2.0);
         assert!(walker.is_lost());
         let two = [(0.3, 0.0), (0.0, 0.3)].map(|middle| Area::new(middle, 0.0, PILE.0, PILE.1));
