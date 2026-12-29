@@ -173,7 +173,7 @@ fn room_with(found: Vec<(Kind, Area)>) -> Room {
                 room.ring = Some(room.ring.map_or(away, |nearest| nearest.min(away)));
             }
             Kind::Dragon => {
-                room.dragon = Some(Area {
+                room.dragon.get_or_insert(Area {
                     long: area.long * DRAGON_BODY,
                     wide: area.wide * DRAGON_BODY,
                     ..area
