@@ -39,6 +39,13 @@ const WALL_FORGOTTEN: f64 = 0.1;
 
 pub type Way = (i32, i32);
 
+// At the lower wall the camera ends up behind it and sees nothing. It comes out again as the character
+// walks up.
+const FROM_CAMERA: Way = (0, -1);
+const PILES_ANYWHERE: usize = 2;
+const BLIND_AFTER: f64 = 0.4;
+const LOST_AFTER: f64 = 2.5;
+
 const WAYS: [Way; 8] = [
     (1, 0),
     (-1, 0),
@@ -76,6 +83,7 @@ pub struct Walker {
     pushed_for: f64,
     skipped: Option<(Place, f64)>,
     in_danger_for: f64,
+    blind_for: f64,
 }
 
 fn axis(place: Place, number: usize) -> f64 {
@@ -327,7 +335,16 @@ impl Walker {
         )
     }
 
+    pub fn is_lost(&self) -> bool {
+        self.blind_for > LOST_AFTER
+    }
+
     pub fn next(&mut self, room: &Room, seconds: f64) -> Step {
+        self.blind_for = if room.piles_from_above() < PILES_ANYWHERE {
+            self.blind_for + seconds
+        } else {
+            0.0
+        };
         self.feel_walls(room, seconds);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
         let coming = room.ring.filter(|&ring| is_closer(ring));
@@ -364,6 +381,9 @@ impl Walker {
         }
         if waits_for_ring && !is_in_danger {
             way = None;
+        }
+        if self.blind_for > BLIND_AFTER && !is_in_danger {
+            way = Some(FROM_CAMERA);
         }
         self.last = room.clone();
         self.way = way.unwrap_or_default();
@@ -696,6 +716,29 @@ mod tests {
         }
         let hurt = game.attacks.iter().filter(|one| one.hits > 0).count();
         (game.attacks.len(), hurt, game.broke, game.bumps)
+    }
+
+    #[test]
+    fn it_walks_up_when_the_wall_hides_everything_and_then_asks_for_the_view() {
+        let mut walker = Walker::default();
+        let looks = |walker: &mut Walker, seconds: f64| {
+            let count = (seconds / LOOK) as usize;
+            (0..count)
+                .map(|_| walker.next(&Room::default(), LOOK))
+                .last()
+                .expect("a look")
+        };
+        assert_eq!(looks(&mut walker, 1.0).way, FROM_CAMERA);
+        assert!(!walker.is_lost());
+        looks(&mut walker, 2.0);
+        assert!(walker.is_lost());
+        let two = [(0.3, 0.0), (0.0, 0.3)].map(|middle| Area::new(middle, 0.0, PILE.0, PILE.1));
+        let room = Room {
+            piles: two.to_vec(),
+            ..Room::default()
+        };
+        walker.next(&room, LOOK);
+        assert!(!walker.is_lost());
     }
 
     #[test]

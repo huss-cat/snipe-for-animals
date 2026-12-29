@@ -31,7 +31,6 @@ const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
 const VIEWS: u32 = 3;
 const VIEW_TIMEOUT: Duration = Duration::from_millis(700);
 const PILES_IN_VIEW: usize = 6;
-const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
 const BACK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -170,16 +169,11 @@ fn wait_for_room(context: &Context) -> Outcome<bool> {
     Ok(seen.unwrap_or(false))
 }
 
-fn is_from_above(piles: &[Area]) -> bool {
-    let fits = |pile: &&Area| PILE_FROM_ABOVE.contains(&pile.long);
-    piles.iter().filter(fits).count() >= PILES_IN_VIEW
-}
-
 fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
     context.status("Looking from above");
     for _ in 0..VIEWS {
         context.look_from_above()?;
-        let is_above = |frame: &Image| Ok(is_from_above(&eye.room(frame)?.piles));
+        let is_above = |frame: &Image| Ok(eye.room(frame)?.piles_from_above() >= PILES_IN_VIEW);
         if context.wait_until(is_above, VIEW_TIMEOUT)? {
             return Ok(true);
         }
@@ -225,6 +219,14 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let seconds = frame.at().saturating_duration_since(last).as_secs_f64();
         last = frame.at();
         hold_only(context, &presses(walker.next(&room, seconds)))?;
+        // A character without health starts over at the entrance, with the camera behind it.
+        if walker.is_lost() {
+            hold_only(context, &[])?;
+            look_from_above(context, eye)?;
+            context.status("Breaking treasure");
+            walker = Walker::default();
+            last = Instant::now();
+        }
     }
     hold_only(context, &[])
 }

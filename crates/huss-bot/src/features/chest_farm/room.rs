@@ -15,6 +15,7 @@ const SURE: f32 = 0.5;
 const SURE_OF_RING: f32 = 0.2;
 // The corners of its box hold only the tips of its wings.
 const DRAGON_BODY: f64 = 0.85;
+const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
 const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
@@ -109,6 +110,12 @@ pub struct Room {
 }
 
 impl Room {
+    // Seen from anywhere else, a pile has another size.
+    pub fn piles_from_above(&self) -> usize {
+        let fits = |pile: &&Area| PILE_FROM_ABOVE.contains(&pile.long);
+        self.piles.iter().filter(fits).count()
+    }
+
     pub fn nearest_pile(&self) -> Option<&Area> {
         let away = |pile: &Area| pile.middle_gap((0.0, 0.0));
         self.piles
