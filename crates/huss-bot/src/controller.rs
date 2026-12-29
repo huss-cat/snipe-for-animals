@@ -2184,7 +2184,45 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_feature_counts_its_finds_and_tries_since_huss_opened() {
+    fn turning_a_feature_on_again_starts_its_stats_at_zero_but_a_pause_keeps_them() {
+        let mut state = State::new(FEATURES, &Saved::default());
+        state.roblox = RobloxState::Focused;
+        let shown = |state: &State, now| {
+            let card = stats_at(state, now).expect("stats");
+            (card.count, card.run_seconds)
+        };
+        let later = |state: &mut State| {
+            let run_time = state.slots[0].targets[0].run_time.as_mut();
+            run_time.expect("a run time").total += Duration::from_secs(90);
+        };
+        state.toggle(0);
+        state.claim();
+        state.slots[0].targets[0].count = 7;
+        state.slots[0].targets[0].tries = 9;
+        later(&mut state);
+        state.finish(FIRST, None);
+        state.claim();
+        assert_eq!(shown(&state, Instant::now()), (7, 90), "after a pause");
+
+        state.toggle(0);
+        state.finish(FIRST, None);
+        assert_eq!(shown(&state, Instant::now()), (7, 90), "after turning off");
+
+        state.toggle(0);
+        assert_eq!(shown(&state, Instant::now()), (0, 0), "after turning on");
+        assert_eq!(state.slots[0].targets[0].tries, 0);
+
+        state.claim();
+        later(&mut state);
+        state.toggle(0);
+        state.toggle(0);
+        let now = Instant::now();
+        assert_eq!(shown(&state, now), (0, 0), "while the last run still ends");
+        assert_eq!(shown(&state, now + Duration::from_secs(5)), (0, 5));
+    }
+
+    #[test]
+    fn a_feature_counts_its_finds_and_tries() {
         const SNIPES: &[Feature] = &[Feature {
             targets: &[Target {
                 stats: Stats {
