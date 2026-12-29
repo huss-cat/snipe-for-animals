@@ -18,7 +18,8 @@ fn middle(frame: &Image) -> (i32, i32) {
 }
 
 // From the middle, half the height would reach the edge. Many PCs move the pointer further than this,
-// and there only the fence keeps it in the window.
+// and there only the fence keeps it in the window. The game takes a fence down while the right button is
+// held, so it has to go up right before the move.
 fn inside_window(units: i32, height: u32) -> i32 {
     let most = height as i32 / 3;
     units.clamp(-most, most)
@@ -78,10 +79,10 @@ impl Context {
         while Instant::now() < deadline {
             let frame = self.grab()?;
             self.hover(middle(&frame))?;
-            let fence = Fence::around(inner_half(self.roblox().client()?))?;
             hold_only(self, &[Press::Button(MouseButton::Right)])?;
             scroll(self, -NOTCH)?;
             self.grab()?;
+            let fence = Fence::around(inner_half(self.roblox().client()?))?;
             move_by(self, 0, inside_window(tilt, frame.height))?;
             scroll(self, -NOTCH)?;
             let frame = self.grab()?;
