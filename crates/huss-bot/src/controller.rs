@@ -321,6 +321,12 @@ impl Stopwatch {
         }
     }
 
+    // A run that is still ending when the player starts again goes on counting from now.
+    fn restart(&mut self, now: Instant) {
+        self.total = Duration::ZERO;
+        self.since = self.since.map(|_| now);
+    }
+
     fn elapsed(&self, now: Instant) -> Duration {
         self.total
             + self
@@ -344,6 +350,16 @@ struct TargetSlot {
     tries: u32,
     run_time: Option<Stopwatch>,
     choice: usize,
+}
+
+impl TargetSlot {
+    fn start_over(&mut self, now: Instant) {
+        self.count = 0;
+        self.tries = 0;
+        if let Some(run_time) = &mut self.run_time {
+            run_time.restart(now);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -608,6 +624,11 @@ impl State {
         let slot = &mut self.slots[index];
         slot.enabled = !slot.enabled;
         slot.error = None;
+        if slot.enabled {
+            for progress in &mut slot.targets {
+                progress.start_over(Instant::now());
+            }
+        }
     }
 
     fn finish(&mut self, run: Run, error: Option<String>) {
