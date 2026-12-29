@@ -98,7 +98,7 @@ Huss is licensed under the [GNU Affero General Public License 3.0](LICENSE) only
 
 These parts have their own terms:
 
-- The 13 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
+- The 14 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
 - The Fredoka One font in `crates/huss-notifier/src/spawns` is under the SIL Open Font License, in [OFL.txt](crates/huss-notifier/src/spawns/OFL.txt) beside it.
 - The Cal Sans and Fredoka fonts, installed from npm, are under the SIL Open Font License.
 
