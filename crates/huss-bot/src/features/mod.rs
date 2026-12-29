@@ -94,6 +94,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_default_hotkey_opens_something_in_roblox() {
+        for feature in ALL {
+            assert!(!feature.hotkey.is_roblox_shortcut(), "{}", feature.id);
+        }
+    }
+
+    #[test]
     fn feature_ids_and_default_hotkeys_are_unique() {
         for (index, feature) in ALL.iter().enumerate() {
             for earlier in &ALL[..index] {
