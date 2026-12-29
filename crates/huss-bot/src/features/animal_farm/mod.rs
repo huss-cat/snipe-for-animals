@@ -1,4 +1,4 @@
-use super::{Feature, Stats, Target};
+use super::{Feature, Stats, Target, chest_farm};
 use crate::actions::aim::Turn;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::failed;
@@ -35,6 +35,7 @@ const LUCKY_LEFT_ON: &str =
 
 enum End {
     EquipDue,
+    ChestHit,
     Failed(&'static str),
 }
 
@@ -117,6 +118,9 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
         let Some(first) = reach_range(context)? else {
             return Ok(End::Failed(NEVER_IN_RANGE));
         };
+        if chest_farm::shoot_if_due(context, &first)? {
+            return Ok(End::ChestHit);
+        }
         if !shoot(context, turn, first)? {
             return Ok(End::Failed("Never hit an animal in the range"));
         }
@@ -145,12 +149,17 @@ fn run(context: &Context) -> Outcome {
     }
     let mut failures = 0;
     context.detector()?;
+    if context.is_on(chest_farm::FEATURE.id) {
+        context.eye()?;
+    }
     spawn(context)?;
     loop {
         context.equip_when_due()?;
         let end = hold(context, Key::S, || farm(context, &mut failures))?;
-        let End::Failed(failure) = end else {
-            continue;
+        let failure = match end {
+            End::EquipDue => continue,
+            End::ChestHit => return Ok(()),
+            End::Failed(failure) => failure,
         };
         failures += 1;
         if failures == FAILURES {
@@ -166,6 +175,7 @@ pub const FEATURE: Feature = Feature {
     name: "Animal farm",
     hotkey: Hotkey::F8,
     ends: None,
+    hands_over: true,
     targets: &[Target {
         id: "animal-farm",
         name: "",

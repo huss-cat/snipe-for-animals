@@ -7,7 +7,7 @@ use wda_core::Image;
 
 mod animal_farm;
 mod auto_train;
-mod chest_farm;
+pub(crate) mod chest_farm;
 mod index_hunt;
 mod mystery_farm;
 pub(crate) mod rare_spawns;
@@ -31,6 +31,8 @@ pub struct Feature {
     pub hotkey: Hotkey,
     // When the event it belongs to is over, counted from 1970 in UTC. It is gone from then on.
     pub ends: Option<Duration>,
+    // It looks for what a resting feature waits for, and then ends its run by itself.
+    pub hands_over: bool,
     pub targets: &'static [Target],
 }
 
@@ -72,6 +74,7 @@ pub const ALL: &[Feature] = &[
         name: "Auto catch",
         hotkey: Hotkey::F7,
         ends: None,
+        hands_over: false,
         targets: &[
             mystery_farm::TARGET,
             rarity_hunt::TARGET,

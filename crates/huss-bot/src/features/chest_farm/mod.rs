@@ -9,9 +9,10 @@ use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
 use crate::text::{Ink, Region, find_any_word};
-use countdown::{can_enter, is_chest_next, next_chest};
+use countdown::{can_enter, next_chest};
 use huss_input::{Key, MouseButton, Press, hold, hold_only};
-use room::{Area, Eye};
+use room::Area;
+pub use room::Eye;
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
 use wda_core::Image;
@@ -25,7 +26,6 @@ const EVENT_END: Duration = Duration::from_hours(499_693);
 // Roblox takes a player out of the game after 20 minutes without any input.
 const STAY_AWAKE: Duration = Duration::from_mins(10);
 const LOOK_AGAIN: Duration = Duration::from_secs(20);
-const READS_COUNTDOWN: Duration = Duration::from_secs(3);
 const AGREES: Duration = Duration::from_secs(2);
 const TRIES: u32 = 3;
 const AIM_TIMEOUT: Duration = Duration::from_secs(20);
@@ -33,8 +33,10 @@ const ON_TARGET: f64 = 0.02;
 // The word over an animal shows only a moment after the crosshair gets there.
 const CLEAR_LOOKS: u32 = 4;
 const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
-const VIEWS: u32 = 3;
-const VIEW_TIMEOUT: Duration = Duration::from_millis(700);
+const VIEW_TIMEOUT: Duration = Duration::from_secs(5);
+const SAME_SIZE: f64 = 0.02;
+const STILL_LOOKS: u32 = 2;
+const SCOPE_OPENS: Duration = Duration::from_secs(2);
 const PILES_IN_VIEW: usize = 6;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
@@ -61,19 +63,30 @@ fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
 }
 
+#[derive(Clone, Copy)]
+enum Chest {
+    Here,
+    Next(Duration),
+}
+
 // A single reading can be wrong by a digit.
-fn time_to_chest(context: &Context) -> Outcome<Option<Duration>> {
-    let mut last: Option<Duration> = None;
+fn look_for_chest(context: &Context) -> Outcome<Option<Chest>> {
+    let mut last = None;
     context.wait_for(
         |frame| {
-            let now = next_chest(frame)?;
-            let agrees = now
-                .zip(last)
-                .is_some_and(|(now, last)| now.abs_diff(last) <= AGREES);
+            let now = match next_chest(frame)? {
+                Some(left) => Some(Chest::Next(left)),
+                None => can_enter(frame)?.then_some(Chest::Here),
+            };
+            let agrees = match (last, now) {
+                (Some(Chest::Here), Some(Chest::Here)) => true,
+                (Some(Chest::Next(last)), Some(Chest::Next(now))) => now.abs_diff(last) <= AGREES,
+                _ => false,
+            };
             last = now.or(last);
             Ok(now.filter(|_| agrees))
         },
-        READS_COUNTDOWN,
+        LOOK_AGAIN,
     )
 }
 
@@ -83,15 +96,10 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
     let mut awake = Instant::now();
     loop {
         context.status("Waiting for the next chest");
-        if let Some(left) = time_to_chest(context)?
-            && context.rest(left)
-        {
-            return Ok(false);
-        }
-        if context.wait_until(can_enter, LOOK_AGAIN)?
-            && context.confirm(|frame| Ok(!is_chest_next(frame)?))?
-        {
-            return Ok(true);
+        match look_for_chest(context)? {
+            Some(Chest::Here) => return Ok(true),
+            Some(Chest::Next(left)) if context.rest(left) => return Ok(false),
+            _ => {}
         }
         if awake.elapsed() > STAY_AWAKE {
             context.respawn()?;
@@ -100,6 +108,19 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
             awake = Instant::now();
         }
     }
+}
+
+// For a feature that is in the range anyway while this one rests.
+pub fn shoot_if_due(context: &Context, first: &Image) -> Outcome<bool> {
+    if !context.is_due(FEATURE.id) {
+        return Ok(false);
+    }
+    let eye = context.eye()?;
+    if eye.chest(first).map_err(Halt::Unreadable)?.is_none() {
+        return Ok(false);
+    }
+    context.wait_until(|frame| Ok(is_scope_open(frame)), SCOPE_OPENS)?;
+    shoot(context, eye)
 }
 
 fn is_aimed(chest: &Area) -> bool {
@@ -148,33 +169,38 @@ fn shoot(context: &Context, eye: &Eye) -> Outcome<bool> {
     Ok(false)
 }
 
-fn wait_for_room(context: &Context) -> Outcome<bool> {
+// The view is set while the picture still fades in. Only a cutscene of an animal can be skipped.
+fn go_in(context: &Context, eye: &Eye) -> Outcome<bool> {
     context.status("Going in");
-    let seen = context.wait_for(
+    let has_ended = context.wait_for(
         |frame| {
             if shows_bars(frame) {
                 return Ok((prompt(frame)? == Some(Prompt::Skip)).then_some(false));
             }
-            if in_room(frame)? {
-                return Ok(Some(true));
-            }
-            Ok(on_plot(frame)?.then_some(false))
+            Ok(Some(!on_plot(frame)?))
         },
         ROOM_TIMEOUT,
     )?;
-    Ok(seen.unwrap_or(false))
+    if has_ended != Some(true) {
+        return Ok(false);
+    }
+    Ok(look_from_above(context, eye)? || in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
 }
 
+// The piles keep their size once the camera is as far away as it goes.
 fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
-    context.status("Looking from above");
-    for _ in 0..VIEWS {
-        context.look_from_above()?;
-        let is_above = |frame: &Image| Ok(eye.room(frame)?.piles_from_above() >= PILES_IN_VIEW);
-        if context.wait_until(is_above, VIEW_TIMEOUT)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let (mut last, mut same) = (0.0_f64, 0);
+    context.look_from_above(
+        |frame| {
+            let room = eye.room(frame)?;
+            let size = room.usual_pile();
+            let is_same = size > 0.0 && (size - last).abs() < SAME_SIZE * size;
+            same = if is_same { same + 1 } else { 0 };
+            last = size;
+            Ok(same >= STILL_LOOKS && room.piles_from_above() >= PILES_IN_VIEW)
+        },
+        VIEW_TIMEOUT,
+    )
 }
 
 fn presses(step: Step) -> Vec<Press> {
@@ -251,14 +277,18 @@ fn hatch(context: &Context) -> Outcome {
     context.status("Hatching the egg");
     let is_back = |frame: &Image| Ok(!shows_bars(frame) && on_plot(frame)?);
     if context.wait_until(is_back, BACK_TIMEOUT)? {
-        context.look_through_own_eyes()?;
-        for _ in 0..HATCH_TRIES {
+        context.zoom_into_own_eyes()?;
+        for attempt in 0..HATCH_TRIES {
             let sees_circle = |frame: &Image| Ok(shows_circle(frame));
             if context.wait_until(sees_circle, CIRCLE_TIMEOUT)? && context.confirm(sees_circle)? {
                 context.click_here()?;
                 if context.wait_until(|frame| Ok(shows_bars(frame)), HATCH_STARTS)? {
                     break;
                 }
+                continue;
+            }
+            if attempt == 0 {
+                context.look_through_own_eyes()?;
                 continue;
             }
             hold(context, Key::W, || {
@@ -279,16 +309,14 @@ fn hatch(context: &Context) -> Outcome {
             }
         }
     }
-    context.respawn()?;
-    context.wait_for_spawn()?;
-    context.look_as_usual()
+    context.zoom_out_of_own_eyes()
 }
 
 fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
     for _ in 0..TRIES {
         context.respawn()?;
         context.enter_range()?;
-        if shoot(context, eye)? && wait_for_room(context)? {
+        if shoot(context, eye)? && go_in(context, eye)? {
             return Ok(true);
         }
         context.retry(NO_ROOM);
@@ -300,23 +328,27 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
     Ok(false)
 }
 
+fn is_inside(frame: &Image) -> wda_core::Result<bool> {
+    Ok(shows_bars(frame) || in_room(frame)?)
+}
+
+// Another feature may have shot the chest already, or the run was interrupted inside.
 fn run(context: &Context) -> Outcome {
-    let eye = Eye::load()?;
-    context.go_to_plot()?;
-    context.look_as_usual()?;
+    let eye = context.eye()?;
+    let mut has_shot = is_inside(&*context.grab()?).map_err(Halt::Unreadable)?;
     loop {
-        if !wait_for_chest(context)? {
+        let is_in = if std::mem::take(&mut has_shot) {
+            go_in(context, eye)?
+        } else if wait_for_chest(context)? {
+            enter(context, eye)?
+        } else {
             return Ok(());
+        };
+        if is_in {
+            play(context, eye)?;
+            context.record();
+            hatch(context)?;
         }
-        if !enter(context, &eye)? {
-            continue;
-        }
-        if !look_from_above(context, &eye)? {
-            context.status("The view from above looks different");
-        }
-        play(context, &eye)?;
-        context.record();
-        hatch(context)?;
     }
 }
 
@@ -325,6 +357,7 @@ pub const FEATURE: Feature = Feature {
     name: "Chest farm",
     hotkey: Hotkey::F9,
     ends: Some(EVENT_END),
+    hands_over: false,
     targets: &[Target {
         id: "chest-farm",
         name: "",

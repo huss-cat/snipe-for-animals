@@ -116,6 +116,12 @@ impl Room {
         self.piles.iter().filter(fits).count()
     }
 
+    pub fn usual_pile(&self) -> f64 {
+        let mut sizes: Vec<f64> = self.piles.iter().map(|pile| pile.long).collect();
+        sizes.sort_by(f64::total_cmp);
+        sizes.get(sizes.len() / 2).copied().unwrap_or(0.0)
+    }
+
     pub fn nearest_pile(&self) -> Option<&Area> {
         let away = |pile: &Area| pile.middle_gap((0.0, 0.0));
         self.piles

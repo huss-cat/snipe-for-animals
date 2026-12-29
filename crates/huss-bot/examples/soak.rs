@@ -59,6 +59,7 @@ const ZONES: &[Feature] = &[Feature {
     name: "Zone check",
     hotkey: Hotkey::F7,
     ends: None,
+    hands_over: false,
     targets: &[Target {
         id: "zones",
         name: "",

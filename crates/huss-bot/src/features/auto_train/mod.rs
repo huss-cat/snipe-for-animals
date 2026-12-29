@@ -142,6 +142,7 @@ pub const FEATURE: Feature = Feature {
     name: "Auto x2",
     hotkey: Hotkey::F6,
     ends: None,
+    hands_over: false,
     targets: &[Target {
         id: "auto-train",
         name: "",
