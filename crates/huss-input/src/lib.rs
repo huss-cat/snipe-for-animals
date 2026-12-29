@@ -1,9 +1,10 @@
 use rand::RngExt;
 use std::fmt;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use wda_core::win::input::{self as native, MouseButton};
+use wda_core::win::input as native;
+pub use wda_core::win::input::MouseButton;
 use wda_core::{Error, Result};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
@@ -17,6 +18,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 )]
 pub enum Key {
     A = 0x41,
+    D = 0x44,
     E = 0x45,
     Q = 0x51,
     R = 0x52,
@@ -24,12 +26,14 @@ pub enum Key {
     W = 0x57,
     Enter = 0x0d,
     Escape = 0x1b,
+    Space = 0x20,
     F11 = 0x7a,
 }
 
 impl Key {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::A,
+        Self::D,
         Self::E,
         Self::Q,
         Self::R,
@@ -37,6 +41,7 @@ impl Key {
         Self::W,
         Self::Enter,
         Self::Escape,
+        Self::Space,
         Self::F11,
     ];
 
@@ -47,7 +52,65 @@ impl Key {
 
 const KEY_DELAY: Duration = Duration::from_millis(10);
 
-static HELD: AtomicU16 = AtomicU16::new(0);
+static HELD: Mutex<Vec<Press>> = Mutex::new(Vec::new());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Key(Key),
+    Button(MouseButton),
+}
+
+impl Press {
+    fn down(self) -> Result<()> {
+        match self {
+            // Roblox ignores a key-down for a key it still counts as held, and the last key-up
+            // may have gone to another window if Roblox lost focus while the key was held.
+            Self::Key(key) => {
+                native::key(key.vk(), false, false)?;
+                native::key(key.vk(), false, true)
+            }
+            Self::Button(button) => native::button(button, true),
+        }
+    }
+
+    fn up(self) -> Result<()> {
+        match self {
+            Self::Key(key) => native::key(key.vk(), false, false),
+            Self::Button(button) => native::button(button, false),
+        }
+    }
+}
+
+fn held() -> MutexGuard<'static, Vec<Press>> {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn release_all_but(wanted: &[Press]) -> Result<bool> {
+    let mut held = held();
+    let before = held.len();
+    let mut released = Ok(());
+    held.retain(|press| {
+        wanted.contains(press) || press.up().map_err(|error| released = Err(error)).is_err()
+    });
+    released.map(|()| held.len() < before)
+}
+
+// What is held already stays down, and everything else goes up.
+#[track_caller]
+pub fn hold_only<G: Gate>(gate: &G, wanted: &[Press]) -> std::result::Result<(), G::Error> {
+    if release_all_but(wanted)? {
+        gate.released();
+    }
+    for &press in wanted {
+        if !held().contains(&press) {
+            gate.send(|| {
+                held().push(press);
+                press.down()
+            })?;
+        }
+    }
+    Ok(())
+}
 
 pub trait Gate {
     type Error: From<wda_core::Error>;
@@ -70,16 +133,10 @@ pub fn hold<G: Gate, T>(
     body: impl FnOnce() -> std::result::Result<T, G::Error>,
 ) -> std::result::Result<T, G::Error> {
     release_held()?;
-    gate.send(|| {
-        // Roblox ignores a key-down for a key it still counts as held, and the last key-up
-        // may have gone to another window if Roblox lost focus while the key was held.
-        native::key(key.vk(), false, false)?;
-        native::key(key.vk(), false, true)
-    })?;
-    HELD.store(key.vk(), Ordering::Relaxed);
+    hold_only(gate, &[Press::Key(key)])?;
     sleep(KEY_DELAY);
     let result = body();
-    let released = release(key.vk());
+    let released = release_held();
     gate.released();
     let value = result?;
     released?;
@@ -87,17 +144,8 @@ pub fn hold<G: Gate, T>(
     Ok(value)
 }
 
-fn release(vk: u16) -> Result<()> {
-    native::key(vk, false, false)?;
-    HELD.store(0, Ordering::Relaxed);
-    Ok(())
-}
-
 pub fn release_held() -> Result<()> {
-    match HELD.load(Ordering::Relaxed) {
-        0 => Ok(()),
-        vk => release(vk),
-    }
+    release_all_but(&[]).map(|_| ())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

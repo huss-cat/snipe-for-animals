@@ -21,9 +21,11 @@ use wda_core::win::stream::{Frame, StreamOptions, WindowStream};
 use wda_core::win::window;
 use wda_core::{Error, Image, Rect, Result};
 
-const USAGE: &str = "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|zones>
+const USAGE: &str =
+    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|zones>
   minutes=60    how long to run (zones runs until every zone is done)
   zone=Subzero  the zone or lowest rarity to pick
+  with=animal-farm  another feature to turn on as well
   equip=0       step of Equip best every
   rejoin=0      step of Rejoin every
   spawn=Divine:Subzero  go for rare spawns, and announce one of this rarity and zone
@@ -56,6 +58,8 @@ const ZONES: &[Feature] = &[Feature {
     id: "zones",
     name: "Zone check",
     hotkey: Hotkey::F7,
+    ends: None,
+    hands_over: false,
     targets: &[Target {
         id: "zones",
         name: "",
@@ -485,6 +489,9 @@ fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<(Arc<Share
     if let Some(spawn) = args.text("spawn") {
         announce(&shared, spawn)?;
     }
+    if let Some(other) = args.text("with") {
+        shared.toggle(other);
+    }
     shared.toggle(feature.id);
     Ok((shared, feature.id))
 }
@@ -549,7 +556,7 @@ fn run(args: &Args) -> Result<bool> {
     }));
     record_frames(&log);
     let (shared, feature) = start(args, &folder, &log)?;
-    let is_open_ended = args.target == "index-hunt";
+    let is_open_ended = ["index-hunt", "chest-farm"].contains(&args.target.as_str());
     let is_watching = args.target == "zones" && CATCHES.load(Ordering::Relaxed) == 0;
     let length = Duration::from_mins(minutes as u64);
     let mut reported = None;
@@ -582,6 +589,9 @@ fn run(args: &Args) -> Result<bool> {
             reported = Some(log.tally);
             log.problem("Nothing caught for two minutes");
         }
+    }
+    if let Some(other) = args.text("with") {
+        shared.toggle(other);
     }
     shared.toggle(feature);
     sleep(Duration::from_secs(1));

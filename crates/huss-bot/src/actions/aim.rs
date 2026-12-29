@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const DEGREES_PER_SENSITIVITY: f64 = 0.22;
+const PLOT_TILT_OVER_RANGE: f64 = 1.75;
 const DEFAULT_SENSITIVITY: f64 = 0.3;
 const SENSITIVITY_TAG: &str = "<float name=\"MouseSensitivity\">";
+const INVERTED_TAG: &str = "<bool name=\"CameraYInverted\">true";
 const SETTINGS_PREFIX: &str = "GlobalBasicSettings_";
 pub const FLOOR_AIM: f64 = 9.25;
 const HALF_VIEW_DEGREES: f64 = 35.0;
@@ -19,21 +21,34 @@ pub type Place = (f64, f64);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Turn {
     degrees_per_unit: f64,
+    is_inverted: bool,
 }
 
 impl Turn {
     fn at_sensitivity(sensitivity: f64) -> Self {
         Self {
             degrees_per_unit: DEGREES_PER_SENSITIVITY * sensitivity,
+            is_inverted: false,
         }
     }
 
     pub fn from_settings() -> Self {
-        Self::at_sensitivity(settings_sensitivity().unwrap_or(DEFAULT_SENSITIVITY))
+        let settings = newest_settings().unwrap_or_default();
+        Self {
+            is_inverted: settings.contains(INVERTED_TAG),
+            ..Self::at_sensitivity(sensitivity(&settings).unwrap_or(DEFAULT_SENSITIVITY))
+        }
     }
 
     pub fn units(self, degrees: f64) -> i32 {
         (degrees / self.degrees_per_unit).round() as i32
+    }
+
+    // The range ignores the setting that turns the camera's up and down around. The plot obeys it,
+    // and there the same movement tilts the camera further.
+    pub fn tilt_units(self, degrees: f64) -> i32 {
+        let degrees = degrees / PLOT_TILT_OVER_RANGE;
+        self.units(if self.is_inverted { -degrees } else { degrees })
     }
 
     pub fn degrees(self, units: i32) -> f64 {
@@ -86,7 +101,7 @@ pub fn focal(height: u32) -> f64 {
     f64::from(height) / 2.0 / HALF_VIEW_DEGREES.to_radians().tan()
 }
 
-fn settings_sensitivity() -> Option<f64> {
+fn newest_settings() -> Option<String> {
     let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Roblox");
     let newest = fs::read_dir(folder)
         .ok()?
@@ -101,7 +116,7 @@ fn settings_sensitivity() -> Option<f64> {
                 })
         })
         .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())?;
-    sensitivity(&fs::read_to_string(newest.path()).ok()?)
+    fs::read_to_string(newest.path()).ok()
 }
 
 fn sensitivity(settings: &str) -> Option<f64> {
@@ -129,6 +144,23 @@ mod tests {
             assert_eq!(setting(broken), None, "{broken}");
         }
         assert_eq!(sensitivity("<Item></Item>"), None);
+    }
+
+    #[test]
+    fn an_inverted_camera_only_turns_the_tilt_around() {
+        let usual = Turn::at_sensitivity(0.3);
+        let inverted = Turn {
+            is_inverted: true,
+            ..usual
+        };
+        assert_eq!(inverted.units(9.25), usual.units(9.25));
+        assert_eq!(inverted.tilt_units(9.25), -usual.tilt_units(9.25));
+    }
+
+    #[test]
+    fn the_plot_tilts_from_one_end_to_the_other_with_the_measured_movement() {
+        let units = Turn::at_sensitivity(0.3).tilt_units(160.0);
+        assert!((1325..=1445).contains(&units), "{units}");
     }
 
     #[test]
