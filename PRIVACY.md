@@ -60,7 +60,7 @@ The app gives up on a report 15 seconds after it read the pop-up, because an old
   - What the card said.
   - The bot's own input, with the line of code that sent it.
   - The rare spawn pop-ups Huss read, and how each report ended.
-  - Your mouse and keys while Roblox was in front. Of your keys, it holds only the ones the bot also uses: W, A, S, E, Q, R, Enter, Esc and F11.
+  - Your mouse and keys while Roblox was in front. Of your keys, it holds only the ones the bot also uses: W, A, S, D, E, Q, R, Space, Enter, Esc and F11.
 - The Huss and Windows versions, the display scale, the size of the Roblox window, the text recognition languages installed, whether Huss and Roblox run as administrator, and your Huss settings.
 
 Huss keeps an error report in `%APPDATA%\com.huss.overlay\outbox` until the server has taken it or turned it down, and then deletes it. While the server can't be reached, Huss tries again every 5 minutes.
