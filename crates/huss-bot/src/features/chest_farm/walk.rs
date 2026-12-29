@@ -145,6 +145,16 @@ fn from_dragon(room: &Room, place: Place) -> f64 {
     nearest(room.dragon.iter().map(|one| one.gap_round(place)))
 }
 
+// The dragon dives onto a circle and bites whoever stands on its way there.
+fn dive(from: Place, circle: Place, wide: f64) -> Area {
+    let (across, down) = (circle.0 - from.0, circle.1 - from.1);
+    let middle = (
+        f64::midpoint(from.0, circle.0),
+        f64::midpoint(from.1, circle.1),
+    );
+    Area::new(middle, down.atan2(across), across.hypot(down) + wide, wide)
+}
+
 fn from_piles(room: &Room, place: Place) -> f64 {
     nearest(room.piles.iter().map(|one| one.gap(place)))
 }
@@ -452,6 +462,9 @@ mod tests {
     const DRAGON: Place = (0.18, 0.14);
     const FLIGHT: f64 = 0.3;
     const BUMPS_EVERY: f64 = 2.4;
+    // Measured in 71 circles of 13 rounds.
+    const DIVES_FOR: f64 = 0.8;
+    const BITES: f64 = 0.07;
     const KNOCKED: f64 = 1.6;
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
@@ -515,6 +528,7 @@ mod tests {
         rings: bool,
         has_hit: bool,
         hits: u32,
+        dives_from: Option<Place>,
     }
 
     fn attack(at: f64, here: Place, dice: &mut Dice) -> Attack {
@@ -550,6 +564,7 @@ mod tests {
             rings,
             has_hit: false,
             hits: 0,
+            dives_from: None,
         }
     }
 
@@ -658,7 +673,9 @@ mod tests {
                 };
             }
             let after_touch = self.bumped.map_or(f64::INFINITY, |at| self.now - at);
-            if self.dragon.gap_round(self.here) < 0.0 && after_touch > BUMPS_EVERY {
+            // Flying past, it did no harm in the recordings.
+            let is_resting = left <= 0.01;
+            if is_resting && self.dragon.gap_round(self.here) < 0.0 && after_touch > BUMPS_EVERY {
                 self.bumped = Some(self.now);
                 self.bumps += 1;
             }
@@ -696,6 +713,20 @@ mod tests {
             let is_high = (0.05..0.46).contains(&since_jump);
             for attack in &mut self.attacks {
                 let since = self.now - attack.at;
+                let is_circle = attack.shapes.len() == 1 && attack.shapes[0].long < 0.2;
+                if is_circle && attack.dives_from.is_none() && since > attack.lands.0 - DIVES_FOR {
+                    attack.dives_from = Some(self.dragon.middle);
+                }
+                if let Some(from) = attack.dives_from
+                    && (attack.lands.0..attack.lands.0 + LOOK).contains(&since)
+                {
+                    let circle = attack.shapes[0].middle;
+                    self.flies_to = circle;
+                    if dive(from, circle, 2.0 * BITES).gap_round(self.here) < 0.0 {
+                        self.bumped = Some(self.now);
+                        self.bumps += 1;
+                    }
+                }
                 let is_landing = (attack.lands.0..attack.lands.1).contains(&since);
                 let is_inside = attack
                     .shapes
@@ -801,6 +832,23 @@ mod tests {
         walker.next(&room(-0.01), LOOK);
         let looks = (KNOCKED / LOOK) as usize;
         assert!((0..looks).all(|_| walker.next(&room(0.01), LOOK).way == (1, 0)));
+    }
+
+    #[test]
+    fn it_stays_out_of_the_way_of_the_diving_dragon() {
+        let mut walker = Walker::default();
+        let circle = Area::new((0.0, 0.0), 0.0, 0.14, 0.14);
+        let toward_dragon = Area::new((0.17, 0.0), 0.0, PILE.0, PILE.1);
+        let behind = Area::new((-0.27, 0.0), 0.0, PILE.0, PILE.1);
+        let room = |dragon| Room {
+            piles: vec![toward_dragon, behind],
+            warnings: vec![circle],
+            dragon,
+            ..Room::default()
+        };
+        let dragon = Area::new((0.32, 0.0), 0.0, DRAGON.0, DRAGON.1);
+        assert!(walker.next(&room(Some(dragon)), LOOK).way.0 <= 0);
+        assert!(walker.next(&room(None), LOOK).way.0 <= 0, "see-through");
     }
 
     #[test]
