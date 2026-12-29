@@ -771,7 +771,7 @@ mod tests {
         }
     }
 
-    fn play(seed: u64) -> (usize, usize, u32, u32) {
+    fn play(seed: u64) -> (usize, usize, u32, u32, u32) {
         let mut game = Game {
             now: 0.0,
             here: (0.0, 0.0),
@@ -789,6 +789,7 @@ mod tests {
             bumps: 0,
         };
         let mut walker = Walker::default();
+        let mut blind = 0;
         let mut late = vec![Step::default(); LATE];
         while game.now < ROUND {
             // The dragon starts with the first hit.
@@ -805,6 +806,7 @@ mod tests {
                 game.attacks.push(attack);
             }
             let room = if game.here.1 > BLIND_FROM || game.here.0.abs() > BLIND_BESIDE {
+                blind += 1;
                 Room::default()
             } else {
                 game.seen()
@@ -814,7 +816,7 @@ mod tests {
             game.act(step);
         }
         let hurt = game.attacks.iter().filter(|one| one.hits > 0).count();
-        (game.attacks.len(), hurt, game.broke, game.bumps)
+        (game.attacks.len(), hurt, game.broke, game.bumps, blind)
     }
 
     #[test]
@@ -840,6 +842,44 @@ mod tests {
         };
         walker.next(&room, LOOK);
         assert!(!walker.is_lost());
+    }
+
+    // The camera slides along the wall and shows some piles for a moment, much closer than usual.
+    #[test]
+    fn it_still_knows_the_way_back_after_a_glimpse_through_the_wall() {
+        let mut walker = Walker {
+            beside_start: -0.63,
+            ..Walker::default()
+        };
+        let glimpse = |across: f64| Room {
+            piles: [(0.3, -0.3), (0.5, 0.1), (0.6, -0.1)]
+                .map(|(x, y)| Area::new((x + across, y), 0.0, PILE.0, PILE.1))
+                .to_vec(),
+            ..Room::default()
+        };
+        for number in 0..8 {
+            walker.next(&glimpse(-0.03 * f64::from(number)), LOOK);
+        }
+        let looks = (1.0 / LOOK) as usize;
+        let step = (0..looks)
+            .map(|_| walker.next(&Room::default(), LOOK))
+            .last();
+        assert_eq!(step.expect("a look").way, (1, 0));
+    }
+
+    #[test]
+    fn it_never_walks_to_where_a_side_wall_hides_everything() {
+        for side in [-1.0, 1.0] {
+            let mut walker = Walker {
+                beside_start: side * 0.56,
+                ..Walker::default()
+            };
+            let room = Room {
+                piles: vec![Area::new((side * 0.2, 0.0), 0.0, PILE.0, PILE.1)],
+                ..Room::default()
+            };
+            assert_eq!(walker.next(&room, LOOK).way, (0, 0));
+        }
     }
 
     #[test]
@@ -887,6 +927,8 @@ mod tests {
         let hurt: usize = rounds.iter().map(|round| round.1).sum();
         let broke: u32 = rounds.iter().map(|round| round.2).sum();
         let bumps: u32 = rounds.iter().map(|round| round.3).sum();
+        let blind: u32 = rounds.iter().map(|round| round.4).sum();
+        assert_eq!(blind, 0, "looks behind a wall");
         assert!(bumps <= 4 * rounds.len() as u32, "{bumps} bumps");
         assert!(hurt * 10 <= attacks, "{hurt} of {attacks} attacks hit");
         assert!(broke >= 20 * rounds.len() as u32, "only {broke} piles");
