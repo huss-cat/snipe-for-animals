@@ -1,5 +1,5 @@
 use super::{Feature, Stats, Target};
-use crate::actions::aim::{Facing, Turn};
+use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
 use crate::actions::cutscene::shows_bars;
 use crate::actions::plot::on_plot;
@@ -9,7 +9,7 @@ use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
 use crate::text::{Ink, Region, find_any_word, find_word};
-use huss_input::{Key, MouseButton, Press, glide_by, hold, hold_only, scroll};
+use huss_input::{Key, MouseButton, Press, hold, hold_only};
 use room::{Area, Eye};
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
@@ -28,12 +28,7 @@ const ON_TARGET: f64 = 0.02;
 // The word over an animal shows only a moment after the crosshair gets there.
 const CLEAR_LOOKS: u32 = 4;
 const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
-const VIEWS: u32 = 4;
-const WHOLE_TILT: f64 = 170.0;
-const TILT_TIME: Duration = Duration::from_millis(250);
-const WHOLE_ZOOM: i32 = 30;
-const USUAL_ZOOM: i32 = 6;
-const NOTCH: i32 = 120;
+const VIEWS: u32 = 3;
 const VIEW_TIMEOUT: Duration = Duration::from_millis(700);
 const PILES_IN_VIEW: usize = 6;
 const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
@@ -179,23 +174,12 @@ fn is_from_above(piles: &[Area]) -> bool {
     piles.iter().filter(fits).count() >= PILES_IN_VIEW
 }
 
-// The game starts right behind the character. Both the tilt and the distance have an end, so going
-// all the way always gives the same view. Players can turn the direction of the tilt around.
 fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
     context.status("Looking from above");
-    let frame = context.grab()?;
-    context.hover(empty_ground(&frame))?;
-    let tilt = Turn::from_settings().units(WHOLE_TILT);
-    for view in 0..VIEWS {
-        let down = if view % 2 == 0 { tilt } else { -tilt };
-        hold_only(context, &[Press::Button(MouseButton::Right)])?;
-        glide_by(context, 0, down, TILT_TIME)?;
-        hold_only(context, &[])?;
-        zoom_view(context, -WHOLE_ZOOM)?;
-        if context.wait_until(
-            |frame| Ok(is_from_above(&eye.room(frame)?.piles)),
-            VIEW_TIMEOUT,
-        )? {
+    for _ in 0..VIEWS {
+        context.look_from_above()?;
+        let is_above = |frame: &Image| Ok(is_from_above(&eye.room(frame)?.piles));
+        if context.wait_until(is_above, VIEW_TIMEOUT)? {
             return Ok(true);
         }
     }
@@ -244,13 +228,6 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     hold_only(context, &[])
 }
 
-fn zoom_view(context: &Context, notches: i32) -> Outcome {
-    for _ in 0..notches.abs() {
-        scroll(context, NOTCH * notches.signum())?;
-    }
-    Ok(())
-}
-
 // The game puts the player in front of the pen with the egg in the hand. Seen through the eyes of the
 // character, a click places it right ahead, but only in the pen, so a click that does nothing was too
 // far away.
@@ -260,7 +237,7 @@ fn hatch(context: &Context) -> Outcome {
     if context.wait_until(is_back, BACK_TIMEOUT)? {
         let frame = context.grab()?;
         context.hover(empty_ground(&frame))?;
-        zoom_view(context, WHOLE_ZOOM)?;
+        context.look_through_own_eyes()?;
         for _ in 0..HATCH_TRIES {
             context.next_grab()?;
             context.click_here()?;
@@ -287,8 +264,7 @@ fn hatch(context: &Context) -> Outcome {
     }
     context.respawn()?;
     context.wait_for_spawn()?;
-    zoom_view(context, WHOLE_ZOOM)?;
-    zoom_view(context, -USUAL_ZOOM)
+    context.look_as_usual()
 }
 
 fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
@@ -309,6 +285,8 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
 
 fn run(context: &Context) -> Outcome {
     let eye = Eye::load()?;
+    context.go_to_plot()?;
+    context.look_as_usual()?;
     loop {
         wait_for_chest(context)?;
         if !enter(context, &eye)? {

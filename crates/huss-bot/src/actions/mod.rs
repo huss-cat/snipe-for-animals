@@ -23,6 +23,7 @@ pub mod plot;
 mod range;
 pub mod reconnect;
 mod respawn;
+mod view;
 mod zoom;
 
 pub use catches::Banner;
