@@ -405,6 +405,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "this tests the click itself")]
     fn no_button_goes_down_on_another_window() {
         let gate = Covered(RefCell::default());
         for button in [MouseButton::Left, MouseButton::Right] {
