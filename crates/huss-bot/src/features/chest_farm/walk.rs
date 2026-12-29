@@ -27,6 +27,8 @@ const IN_TIME: f64 = 0.17;
 // Whoever touches the dragon loses a fifth of the health and is knocked away.
 const TOUCHES_DRAGON: f64 = -0.02;
 const THROUGH_DRAGON: u32 = 40;
+// After its touch the character can't move for 1.6 s, just like at a wall.
+const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
 // Walking changes how fast a ring comes closer, and with that when to jump.
 const STAND_FOR_RING: f64 = 0.15;
@@ -87,6 +89,7 @@ pub struct Walker {
     pushed_for: f64,
     skipped: Option<(Place, f64)>,
     in_danger_for: f64,
+    stunned_for: f64,
     blind_for: f64,
     below_start: f64,
     beside_start: f64,
@@ -185,11 +188,15 @@ impl Walker {
             }
             let way = if number == 0 { self.way.0 } else { self.way.1 };
             let push = &mut self.pushes[number];
-            if way != push.way {
+            let is_stunned = self.stunned_for > 0.0;
+            if is_stunned || way != push.way {
                 *push = Push {
                     way,
                     ..Push::default()
                 };
+            }
+            if is_stunned {
+                continue;
             }
             push.seconds += seconds;
             // Until the game has drawn the turn, the character still goes where it went before.
@@ -371,6 +378,11 @@ impl Walker {
             self.blind_for + seconds
         } else {
             0.0
+        };
+        self.stunned_for = if from_dragon(room, (0.0, 0.0)) <= 0.0 {
+            STUNNED
+        } else {
+            self.stunned_for - seconds
         };
         self.feel_walls(room, seconds);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
