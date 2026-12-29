@@ -7,7 +7,6 @@ use wda_core::Image;
 const WHOLE_TILT: f64 = 170.0;
 const USUAL_TILT: f64 = 62.0;
 const TILT_TIME: Duration = Duration::from_millis(250);
-const TILT_PARTS: i32 = 4;
 const NOTCH: i32 = 120;
 const WHOLE_ZOOM: i32 = 30;
 const USUAL_ZOOM: i32 = 10;
@@ -16,6 +15,12 @@ const FRAMES_PER_NOTCH: u32 = 2;
 // The game holds the pointer here in first person, where moving it would turn the camera.
 fn middle(frame: &Image) -> (i32, i32) {
     (frame.width as i32 / 2, frame.height as i32 / 2)
+}
+
+// From the middle, half the height would reach the edge.
+fn inside_window(units: i32, height: u32) -> i32 {
+    let most = height as i32 / 3;
+    units.clamp(-most, most)
 }
 
 // Nothing on the screen says how the camera stands. But its tilt and its distance both have an end, so
@@ -50,24 +55,31 @@ impl Context {
         Ok(())
     }
 
-    // Turns and zooms at the same time, and only until the caller sees what it needs.
+    // Turns and zooms at the same time, and only until the caller sees what it needs. The game holds the
+    // pointer only once it shows the character. Until then a turn really moves the pointer, so each one
+    // starts in the middle again.
     pub fn look_from_above(
         &self,
         mut is_there: impl FnMut(&Image) -> wda_core::Result<bool>,
         timeout: Duration,
     ) -> Outcome<bool> {
-        self.hover(middle(&*self.grab()?))?;
-        hold_only(self, &[Press::Button(MouseButton::Right)])?;
-        let part = Turn::from_settings().tilt_units(WHOLE_TILT) / TILT_PARTS;
+        let tilt = Turn::from_settings().tilt_units(WHOLE_TILT);
         let deadline = Instant::now() + timeout;
-        let mut has_seen = false;
-        while !has_seen && Instant::now() < deadline {
-            move_by(self, 0, part)?;
+        while Instant::now() < deadline {
+            let frame = self.grab()?;
+            self.hover(middle(&frame))?;
+            hold_only(self, &[Press::Button(MouseButton::Right)])?;
             scroll(self, -NOTCH)?;
-            has_seen = is_there(&*self.grab()?).map_err(Halt::Unreadable)?;
+            self.grab()?;
+            move_by(self, 0, inside_window(tilt, frame.height))?;
+            scroll(self, -NOTCH)?;
+            let frame = self.grab()?;
+            hold_only(self, &[])?;
+            if is_there(&frame).map_err(Halt::Unreadable)? {
+                return Ok(true);
+            }
         }
-        hold_only(self, &[])?;
-        Ok(has_seen)
+        Ok(false)
     }
 
     // All the way in has an end, so notches that the game merges don't matter.
@@ -93,5 +105,21 @@ impl Context {
         self.zoom_view(WHOLE_ZOOM)?;
         self.zoom_view(-USUAL_ZOOM)?;
         self.tilt_as_usual()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_never_takes_the_pointer_out_of_the_window() {
+        for height in [480, 786, 2000] {
+            for units in [-1472, -90, 90, 1472] {
+                let moved = inside_window(units, height);
+                assert!(moved.unsigned_abs() < height / 2, "{units} at {height}px");
+                assert_eq!(moved.signum(), units.signum());
+            }
+        }
     }
 }
