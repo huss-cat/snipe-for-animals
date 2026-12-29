@@ -115,10 +115,10 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
     loop {
         context.status("Walking into range");
         let turn = Turn::from_settings();
-        let Some(first) = reach_range(context)? else {
+        let Some(mut first) = reach_range(context)? else {
             return Ok(End::Failed(NEVER_IN_RANGE));
         };
-        if chest_farm::shoot_if_due(context, &first)? {
+        if chest_farm::shoot_if_due(context, &mut first)? {
             return Ok(End::ChestHit);
         }
         if !shoot(context, turn, first)? {

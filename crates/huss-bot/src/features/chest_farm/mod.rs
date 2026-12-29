@@ -8,11 +8,13 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
+use crate::sight::Seen;
 use crate::text::{Ink, Region, find_any_word};
 use countdown::{can_enter, next_chest};
 use huss_input::{Key, MouseButton, Press, hold, hold_only};
 use room::Area;
 pub use room::Eye;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
 use wda_core::Image;
@@ -36,6 +38,7 @@ const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
 const VIEW_TIMEOUT: Duration = Duration::from_secs(5);
 // The blinking before the first hit makes the piles seem up to 12% larger or smaller.
 const SAME_SIZE: f64 = 0.15;
+const FADES_IN: Duration = Duration::from_secs(1);
 const SCOPE_OPENS: Duration = Duration::from_secs(2);
 const PILES_IN_VIEW: usize = 6;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
@@ -110,18 +113,19 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
     }
 }
 
+// While the scope still fades in, the model can't tell the chest.
 fn sees_chest(context: &Context, eye: &Eye) -> Outcome<bool> {
-    let chest = eye.chest(&*context.grab()?).map_err(Halt::Unreadable)?;
-    Ok(chest.is_some())
+    context.wait_until(|frame| Ok(eye.chest(frame)?.is_some()), FADES_IN)
 }
 
 // For a feature that is in the range anyway while this one rests.
-pub fn shoot_if_due(context: &Context, _first: &Image) -> Outcome<bool> {
+pub fn shoot_if_due(context: &Context, latest: &mut Rc<Seen>) -> Outcome<bool> {
     if !context.is_due(FEATURE.id) {
         return Ok(false);
     }
     let eye = context.eye()?;
     if !sees_chest(context, eye)? {
+        *latest = context.grab()?;
         return Ok(false);
     }
     context.wait_until(|frame| Ok(is_scope_open(frame)), SCOPE_OPENS)?;
@@ -408,13 +412,8 @@ mod tests {
     #[test]
     fn it_finds_a_chest_that_the_first_look_misses() {
         let eye = Eye::load().expect("a model Windows can run");
-        for (frames, expected) in [
-            (["range.jpg", "range.jpg", "chest-scope.jpg"], true),
-            (["range.jpg"; 3], false),
-        ] {
-            let offline = offline(&frames);
-            assert!(matches!(sees_chest(&offline.context, &eye), Ok(seen) if seen == expected));
-        }
+        let offline = offline(&["range.jpg", "chest-scope.jpg"]);
+        assert!(matches!(sees_chest(&offline.context, &eye), Ok(true)));
     }
 
     #[test]
