@@ -42,7 +42,7 @@ const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
 const BACK_TIMEOUT: Duration = Duration::from_secs(20);
 const HATCH_TRIES: u32 = 6;
-const CIRCLE_TIMEOUT: Duration = Duration::from_secs(2);
+const CLICK_AGAIN: Duration = Duration::from_millis(150);
 const HATCH_STARTS: Duration = Duration::from_millis(1200);
 const WALK_IN: Duration = Duration::from_millis(500);
 const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -253,22 +253,15 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     hold_only(context, &[])
 }
 
-// Where the egg would go, a white circle lies on the ground of the pen.
-fn shows_circle(frame: &Image) -> bool {
-    let around = |side: u32, share: f64| {
-        let reach = (f64::from(frame.height) * share) as u32;
-        side / 2 - reach..side / 2 + reach
-    };
-    let (mut white, mut total) = (0, 0);
-    for row in around(frame.height, 0.012) {
-        for column in around(frame.width, 0.07) {
-            let [blue, green, red, _] = frame.pixel(column, row);
-            let darkest = blue.min(green).min(red);
-            total += 1;
-            white += u32::from(darkest > 190 && blue.max(green).max(red) - darkest < 45);
+fn click_until_it_hatches(context: &Context) -> Outcome<bool> {
+    let started = Instant::now();
+    while started.elapsed() < HATCH_STARTS {
+        context.click_here()?;
+        if context.wait_until(|frame| Ok(shows_bars(frame)), CLICK_AGAIN)? {
+            return Ok(true);
         }
     }
-    white * 10 >= total * 9
+    Ok(false)
 }
 
 // The game puts the player in front of the pen with the egg in the hand. It goes where the pointer is,
@@ -279,13 +272,8 @@ fn hatch(context: &Context) -> Outcome {
     if context.wait_until(is_back, BACK_TIMEOUT)? {
         context.zoom_into_own_eyes()?;
         for attempt in 0..HATCH_TRIES {
-            let sees_circle = |frame: &Image| Ok(shows_circle(frame));
-            if context.wait_until(sees_circle, CIRCLE_TIMEOUT)? && context.confirm(sees_circle)? {
-                context.click_here()?;
-                if context.wait_until(|frame| Ok(shows_bars(frame)), HATCH_STARTS)? {
-                    break;
-                }
-                continue;
+            if click_until_it_hatches(context)? {
+                break;
             }
             if attempt == 0 {
                 context.look_through_own_eyes()?;
@@ -294,7 +282,7 @@ fn hatch(context: &Context) -> Outcome {
             hold(context, Key::W, || {
                 #[expect(
                     clippy::disallowed_methods,
-                    reason = "The circle shows whether it was far enough"
+                    reason = "The next clicks show whether it was far enough"
                 )]
                 context.signal.sleep(WALK_IN)
             })?;
@@ -376,24 +364,6 @@ pub const FEATURE: Feature = Feature {
 mod tests {
     use super::*;
     use huss_fixtures::at_sizes;
-
-    #[test]
-    fn the_white_circle_shows_where_the_egg_can_go() {
-        for (name, expected) in [
-            ("chest-egg-circle.jpg", true),
-            ("plot.jpg", false),
-            ("chest-room-lane.jpg", false),
-        ] {
-            for frame in at_sizes(name) {
-                assert_eq!(
-                    shows_circle(&frame),
-                    expected,
-                    "{name} at {}px",
-                    frame.width
-                );
-            }
-        }
-    }
 
     #[test]
     fn only_the_room_shows_the_best_egg() {
