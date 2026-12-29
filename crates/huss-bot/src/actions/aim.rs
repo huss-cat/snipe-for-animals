@@ -155,6 +155,12 @@ mod tests {
     }
 
     #[test]
+    fn the_plot_tilts_from_one_end_to_the_other_with_the_measured_movement() {
+        let units = Turn::at_sensitivity(0.3).tilt_units(160.0);
+        assert!((1325..=1445).contains(&units), "{units}");
+    }
+
+    #[test]
     fn higher_sensitivity_turns_the_same_angle_with_fewer_units() {
         assert_eq!(Turn::at_sensitivity(0.3).units(9.25), 140);
         assert_eq!(Turn::at_sensitivity(1.0).units(9.25), 42);
