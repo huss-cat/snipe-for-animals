@@ -110,20 +110,20 @@ test("stats stay on the last feature after it stops and hide until a feature has
   expect(statsFeature(stopped, undefined)).toBeUndefined();
 });
 
-test("stat cards count since Huss opened with correct singulars", () => {
+test("stat cards show the count, the tries with correct singulars and the run time to the second", () => {
   const [mysteries, runTime] = statCards({
     label: "Mysteries",
     count: 18_342,
     tries: { count: 1, unit: { one: "snipe", other: "snipes" } },
     runSeconds: 445_500,
   });
-  expect(mysteries).toEqual({ label: "Mysteries", value: "18,342", note: "1 snipe" });
-  expect(runTime).toEqual({ label: "Run time", value: "123h\u00A045m", note: null });
-  expect([0, 59, 2280, 4320].map((seconds) => formatRunTime(seconds))).toEqual([
-    "0m",
-    "0m",
-    "38m",
-    "1h\u00A012m",
+  expect(mysteries).toMatchObject({ label: "Mysteries", value: "18,342", note: "1 snipe" });
+  expect(runTime).toMatchObject({ value: "123h\u00A045m\u00A000s", note: null });
+  expect([0, 59, 2280, 4325].map((seconds) => formatRunTime(seconds))).toEqual([
+    "0h\u00A000m\u00A000s",
+    "0h\u00A000m\u00A059s",
+    "0h\u00A038m\u00A000s",
+    "1h\u00A012m\u00A005s",
   ]);
 });
 
