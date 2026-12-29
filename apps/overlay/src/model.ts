@@ -91,6 +91,8 @@ export interface BottomLine {
 export interface StatCard {
   readonly label: string;
   readonly value: string;
+  readonly amount: number;
+  readonly showsGain: boolean;
   readonly note: string | null;
 }
 
@@ -103,10 +105,11 @@ export const formatCount = (count: number) => numbers.format(count);
 const counted = (count: number, unit: Unit) =>
   `${(count < 100_000 ? numbers : shortNumbers).format(count)} ${plural.select(count) === "one" ? unit.one : unit.other}`;
 
+const twoDigits = (count: number) => String(count % 60).padStart(2, "0");
+
 export function formatRunTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  return hours > 0 ? `${formatCount(hours)}h\u00A0${minutes % 60}m` : `${minutes}m`;
+  return `${formatCount(Math.floor(minutes / 60))}h\u00A0${twoDigits(minutes)}m\u00A0${twoDigits(seconds)}s`;
 }
 
 export function statCards({ label, count, tries, runSeconds }: Stats): readonly StatCard[] {
@@ -114,9 +117,17 @@ export function statCards({ label, count, tries, runSeconds }: Stats): readonly 
     {
       label,
       value: formatCount(count),
+      amount: count,
+      showsGain: true,
       note: tries ? counted(tries.count, tries.unit) : null,
     },
-    { label: "Run time", value: formatRunTime(runSeconds), note: null },
+    {
+      label: "Run time",
+      value: formatRunTime(runSeconds),
+      amount: runSeconds,
+      showsGain: false,
+      note: null,
+    },
   ];
 }
 
@@ -180,6 +191,8 @@ export function bottomLine(snapshot: Snapshot): BottomLine | undefined {
   if (snapshot.watch === "watching") return { dot: "on", text: "Watching for rare spawns" };
   if (snapshot.watch === "cantWatch") return { dot: "warn", text: "Can't watch for rare spawns" };
 }
+
+export const statsKey = ({ id, target }: FeatureSnapshot) => `${id}-${target}`;
 
 export function statsFeature(snapshot: Snapshot, lastId: string | undefined) {
   const { features } = snapshot;

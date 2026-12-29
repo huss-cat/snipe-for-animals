@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { Figure } from "./figure";
 import {
   BoltIcon,
   BookIcon,
@@ -16,6 +17,7 @@ import {
   type FeatureSnapshot,
   formatCount,
   isBusy,
+  type Line,
   rowLine,
   rowState,
   type Snapshot,
@@ -23,6 +25,7 @@ import {
   statCards,
   zoneOf,
 } from "./model";
+import { useSwap } from "./swap";
 import { Installing, UpdateControl } from "./update";
 import { Picture, ZoneGrid } from "./zones";
 
@@ -39,9 +42,12 @@ const icons: Record<string, Icon> = {
   "index-hunt": BookIcon,
 };
 
-function Shortcut({ keys }: { keys: string }) {
+function Shortcut({ keys, isOn, failed }: { keys: string; isOn: boolean; failed: boolean }) {
+  const [shown, setShown] = useState({ isOn, presses: 0 });
+  // A feature that fails turns itself off, so nobody pressed its key.
+  if (shown.isOn !== isOn) setShown({ isOn, presses: shown.presses + (failed ? 0 : 1) });
   return (
-    <kbd className="hot">
+    <kbd key={shown.presses} className="hot" data-pressed={shown.presses > 0 || undefined}>
       {keys.split(/(?<=\+)/u).map((part) => (
         <Fragment key={part}>
           {part.replaceAll(" ", "\u00A0")}
@@ -49,6 +55,39 @@ function Shortcut({ keys }: { keys: string }) {
         </Fragment>
       ))}
     </kbd>
+  );
+}
+
+const isSameLine = (one: Line, other: Line) =>
+  one.text === other.text && one.failed === other.failed;
+
+function Detail({ line }: { line: Line | undefined }) {
+  const { value, last, turn, isGone } = useSwap(line, isSameLine);
+  return (
+    <span className="detail" data-open={!isGone || undefined} aria-live="polite">
+      <span className="lines">
+        {last && (
+          <span
+            key={`last-${turn}`}
+            className="text last"
+            data-failed={last.failed || undefined}
+            aria-hidden
+          >
+            {last.text}
+          </span>
+        )}
+        {value && (
+          <span
+            key={turn}
+            className={turn > 0 ? "text next" : "text"}
+            data-failed={value.failed || undefined}
+            aria-hidden={isGone}
+          >
+            {value.text}
+          </span>
+        )}
+      </span>
+    </span>
   );
 }
 
@@ -65,9 +104,7 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
       </span>
       <span className="name">
         <span className="title">{feature.name}</span>
-        <span className="detail" aria-live="polite">
-          {line?.text}
-        </span>
+        <Detail line={line} />
       </span>
     </>
   );
@@ -89,7 +126,11 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
       ) : (
         label
       )}
-      <Shortcut keys={feature.hotkey} />
+      <Shortcut
+        keys={feature.hotkey}
+        isOn={feature.state !== "off"}
+        failed={feature.error !== null}
+      />
     </div>
   );
 }
@@ -145,16 +186,18 @@ function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boole
   );
 }
 
-function StatList({ stats }: { stats: Stats | null }) {
+function StatList({ stats, statsKey }: { stats: Stats | null; statsKey: string | undefined }) {
+  const [shown, setShown] = useState({ stats, statsKey });
+  if (stats && stats !== shown.stats) setShown({ stats, statsKey });
   return (
-    <div className="fold" data-open={stats !== null || undefined}>
+    <div className="fold stats-fold" data-open={stats !== null || undefined} inert={stats === null}>
       <div>
-        {stats && (
-          <dl className="stats">
-            {statCards(stats).map((card) => (
+        {shown.stats && (
+          <dl key={shown.statsKey} className="stats">
+            {statCards(shown.stats).map((card) => (
               <div key={card.label}>
                 <dt>{card.label}</dt>
-                <dd className="figure">{card.value}</dd>
+                <Figure card={card} />
                 {card.note !== null && <dd className="note">{card.note}</dd>}
               </div>
             ))}
@@ -181,10 +224,12 @@ function Bottom({ snapshot }: { snapshot: Snapshot }) {
 export function Card({
   snapshot,
   stats,
+  statsKey,
   version,
 }: {
   snapshot: Snapshot;
   stats: Stats | null;
+  statsKey: string | undefined;
   version: string;
 }) {
   const busy = isBusy(snapshot);
@@ -225,7 +270,7 @@ export function Card({
             ))}
           </div>
           {aimed && <TargetPicker feature={aimed} open={snapshot.settings.open === "targets"} />}
-          <StatList stats={stats} />
+          <StatList stats={stats} statsKey={statsKey} />
           <Bottom snapshot={snapshot} />
         </>
       )}
