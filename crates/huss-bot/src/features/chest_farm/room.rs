@@ -1,3 +1,4 @@
+use crate::actions::walk::Place;
 use crate::model::{Model, Part};
 use wda_core::{Image, Result};
 
@@ -20,10 +21,6 @@ const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
 const BLINKING: usize = 3;
-
-// Every length here is a share of the window's height. Places are seen from the character, which
-// always stands in the middle, with the first number to the right and the second one down.
-pub type Place = (f64, f64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {

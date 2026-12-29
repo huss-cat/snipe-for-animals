@@ -4,6 +4,7 @@ use crate::actions::catch_screen::{Prompt, prompt};
 use crate::actions::cutscene::shows_bars;
 use crate::actions::is_scope_open;
 use crate::actions::plot::on_plot;
+use crate::actions::walk::keys;
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
@@ -213,17 +214,10 @@ fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
 
 fn presses(step: Step) -> Vec<Press> {
     let mut held = vec![Press::Button(MouseButton::Left)];
-    let keys = [
-        (step.way.0 < 0, Key::A),
-        (step.way.0 > 0, Key::D),
-        (step.way.1 < 0, Key::W),
-        (step.way.1 > 0, Key::S),
-        (step.jumps, Key::Space),
-    ];
-    held.extend(
-        keys.into_iter()
-            .filter_map(|(is_held, key)| is_held.then_some(Press::Key(key))),
-    );
+    held.extend(keys(step.way));
+    if step.jumps {
+        held.push(Press::Key(Key::Space));
+    }
     held
 }
 
