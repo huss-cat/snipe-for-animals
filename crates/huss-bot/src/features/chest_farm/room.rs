@@ -74,7 +74,7 @@ impl Area {
         )
     }
 
-    pub fn from_middle(&self, place: Place) -> f64 {
+    pub fn middle_gap(&self, place: Place) -> f64 {
         (self.middle.0 - place.0).hypot(self.middle.1 - place.1)
     }
 
@@ -105,7 +105,7 @@ pub struct Room {
 
 impl Room {
     pub fn nearest_pile(&self) -> Option<&Area> {
-        let away = |pile: &Area| pile.from_middle((0.0, 0.0));
+        let away = |pile: &Area| pile.middle_gap((0.0, 0.0));
         self.piles
             .iter()
             .min_by(|one, other| away(one).total_cmp(&away(other)))

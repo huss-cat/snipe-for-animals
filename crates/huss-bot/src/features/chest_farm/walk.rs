@@ -243,7 +243,7 @@ impl Walker {
     // against the pile.
     fn push(&mut self, room: &Room, seconds: f64) -> Option<Way> {
         let pile = *room.nearest_pile()?;
-        let away = pile.from_middle((0.0, 0.0));
+        let away = pile.middle_gap((0.0, 0.0));
         if self.is_skipped(&pile) || away > STILL_CLOSE {
             self.pushed_for = 0.0;
             return None;
@@ -279,7 +279,7 @@ impl Walker {
                 room.piles
                     .iter()
                     .filter(|pile| !self.is_skipped(pile))
-                    .map(|pile| pile.from_middle(place)),
+                    .map(|pile| pile.middle_gap(place)),
             )
         };
         self.way_to(
@@ -540,10 +540,10 @@ mod tests {
             let near = (0..PILES.len())
                 .filter(|&one| self.stands(one))
                 .min_by(|&one, &other| {
-                    let gap = |number| pile(number, PILE).from_middle(self.here);
+                    let gap = |number| pile(number, PILE).middle_gap(self.here);
                     gap(one).total_cmp(&gap(other))
                 });
-            if let Some(near) = near.filter(|&one| pile(one, PILE).from_middle(self.here) <= GUN) {
+            if let Some(near) = near.filter(|&one| pile(one, PILE).middle_gap(self.here) <= GUN) {
                 self.flashes = self.hit_for[near] % 0.267 < FLASH;
                 self.hit_for[near] += LOOK;
                 self.first_hit.get_or_insert(self.now);
