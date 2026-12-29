@@ -209,11 +209,9 @@ mod tests {
     #[test]
     fn a_walk_back_under_a_black_screen_still_ends_the_catch() {
         let asked = ["menu-main.jpg", "menu-respawn.jpg", "respawn-red.jpg"];
-        let frames = ["luck-roll.png"; 40]
-            .into_iter()
-            .chain(asked)
-            .chain(["roll-ends-after-respawn.jpg"; 10]);
-        let offline = playing(frames.map(Cue::Show), true);
+        let after = asked.into_iter().chain(["roll-ends-after-respawn.jpg"; 10]);
+        let roll = Cue::ShowUntil(Key::Escape, "luck-roll.png");
+        let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
         let ended = skip_catch(&offline.context);
         assert!(matches!(ended, Ok(true)), "{}", offline.status());
     }

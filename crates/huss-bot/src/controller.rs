@@ -2540,6 +2540,7 @@ pub(crate) mod tests {
 
     pub(crate) enum Cue {
         Show(&'static str),
+        ShowUntil(Key, &'static str),
         Read(&'static [Read]),
         Toggle(usize),
     }
@@ -2587,16 +2588,33 @@ pub(crate) mod tests {
             loop {
                 let cue = {
                     let mut cues = hold(&self.cues);
-                    if matches!(cues.front(), None | Some(Cue::Show(_))) {
-                        return;
+                    match cues.front() {
+                        None | Some(Cue::Show(_)) => return,
+                        Some(&Cue::ShowUntil(key, _)) if !self.has_pressed(key) => return,
+                        _ => cues.pop_front(),
                     }
-                    cues.pop_front()
                 };
                 match cue {
                     Some(Cue::Read(reads)) => scripted::reads(reads),
                     Some(Cue::Toggle(index)) => hold(&self.toggles).push(index),
-                    Some(Cue::Show(_)) | None => {}
+                    Some(Cue::Show(_) | Cue::ShowUntil(..)) | None => {}
                 }
+            }
+        }
+
+        fn has_pressed(&self, key: Key) -> bool {
+            hold(&self.keys).iter().any(|&(pressed, _)| pressed == key)
+        }
+
+        fn next_frame(&self) -> Option<&'static str> {
+            self.follow_cues();
+            let mut cues = hold(&self.cues);
+            if let Some(&Cue::ShowUntil(_, name)) = cues.front() {
+                return Some(name);
+            }
+            match cues.pop_front() {
+                Some(Cue::Show(name)) => Some(name),
+                _ => None,
             }
         }
 
@@ -2625,8 +2643,7 @@ pub(crate) mod tests {
         fn camera(&self) -> Camera {
             let script = Arc::clone(self);
             Box::new(move |image| {
-                script.follow_cues();
-                let Some(Cue::Show(name)) = hold(&script.cues).pop_front() else {
+                let Some(name) = script.next_frame() else {
                     return Err(wda_core::Error::new("the script ran out of frames"));
                 };
                 *hold(&script.shown) = name;
