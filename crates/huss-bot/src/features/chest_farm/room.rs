@@ -16,6 +16,7 @@ const SURE_OF_RING: f32 = 0.2;
 const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
+const BLINKING: usize = 3;
 
 // Every length here is a share of the window's height. Places are seen from the character, which
 // always stands in the middle, with the first number to the right and the second one down.
@@ -73,6 +74,10 @@ impl Area {
         )
     }
 
+    pub fn from_middle(&self, place: Place) -> f64 {
+        (self.middle.0 - place.0).hypot(self.middle.1 - place.1)
+    }
+
     pub fn gap(&self, place: Place) -> f64 {
         let (along, beside) = self.seen_from(place);
         (along - self.long / 2.0)
@@ -100,10 +105,10 @@ pub struct Room {
 
 impl Room {
     pub fn nearest_pile(&self) -> Option<&Area> {
-        let gap = |pile: &Area| pile.gap((0.0, 0.0));
+        let away = |pile: &Area| pile.from_middle((0.0, 0.0));
         self.piles
             .iter()
-            .min_by(|one, other| gap(one).total_cmp(&gap(other)))
+            .min_by(|one, other| away(one).total_cmp(&away(other)))
     }
 }
 
@@ -136,9 +141,7 @@ impl Eye {
                 Kind::Chest => {}
             }
         }
-        room.is_hitting = room
-            .nearest_pile()
-            .is_some_and(|pile| is_flashing(frame, pile));
+        room.is_hitting = shows_hit(frame, &room);
         Ok(room)
     }
 
@@ -149,6 +152,16 @@ impl Eye {
             .find(|(kind, _)| *kind == Kind::Chest)
             .map(|&(_, area)| area))
     }
+}
+
+// Until the first hit of the round, all piles blink together, and the dragon doesn't attack. A hit makes
+// only one pile flash.
+fn shows_hit(frame: &Image, room: &Room) -> bool {
+    let Some(nearest) = room.nearest_pile() else {
+        return false;
+    };
+    let others = room.piles.iter().filter(|pile| *pile != nearest);
+    is_flashing(frame, nearest) && others.filter(|pile| is_flashing(frame, pile)).count() < BLINKING
 }
 
 // Gold has hardly any blue in it. A pile turns almost white with every hit, and fades within 0.2 s.

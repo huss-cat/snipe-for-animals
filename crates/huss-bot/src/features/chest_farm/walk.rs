@@ -9,11 +9,14 @@ const REACH: i32 = 50;
 const SIDE: i32 = 2 * REACH + 1;
 const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
-const BESIDE_PILE: f64 = 0.012;
+// How far the gun reaches depends on the way to the middle of a pile. In the recordings 9 of 10 hits
+// landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
+const CLOSE_ENOUGH: f64 = 0.075;
+const STILL_CLOSE: f64 = 0.1;
 const BODY: f64 = 0.004;
 // A hit lands every 0.27 s.
 const HITTING_FOR: f64 = 0.6;
-const IN_REACH: f64 = 0.03;
+const AHEAD: f64 = 0.03;
 const PUSH_FOR: f64 = 2.5;
 const SKIP_FOR: f64 = 10.0;
 const THROUGH_PILE: u32 = 12;
@@ -240,7 +243,8 @@ impl Walker {
     // against the pile.
     fn push(&mut self, room: &Room, seconds: f64) -> Option<Way> {
         let pile = *room.nearest_pile()?;
-        if self.is_skipped(&pile) || pile.gap((0.0, 0.0)) > IN_REACH {
+        let away = pile.from_middle((0.0, 0.0));
+        if self.is_skipped(&pile) || away > STILL_CLOSE {
             self.pushed_for = 0.0;
             return None;
         }
@@ -248,7 +252,7 @@ impl Walker {
             self.pushed_for = 0.0;
             return Some((0, 0));
         }
-        if pile.gap((0.0, 0.0)) > BESIDE_PILE {
+        if away > CLOSE_ENOUGH {
             return None;
         }
         self.pushed_for += seconds;
@@ -261,7 +265,7 @@ impl Walker {
         let far = across.hypot(down).max(f64::EPSILON);
         let toward = |along: f64| (along / far * 1.3).round() as i32;
         let way = (toward(across), toward(down));
-        let ahead = (f64::from(way.0) * IN_REACH, f64::from(way.1) * IN_REACH);
+        let ahead = (f64::from(way.0) * AHEAD, f64::from(way.1) * AHEAD);
         Some(if from_warnings(room, ahead) <= IN_DANGER {
             (0, 0)
         } else {
@@ -275,7 +279,7 @@ impl Walker {
                 room.piles
                     .iter()
                     .filter(|pile| !self.is_skipped(pile))
-                    .map(|pile| pile.gap(place)),
+                    .map(|pile| pile.from_middle(place)),
             )
         };
         self.way_to(
@@ -288,7 +292,7 @@ impl Walker {
                     Some(1)
                 }
             },
-            |place| from_wanted(place) <= BESIDE_PILE,
+            |place| from_wanted(place) <= CLOSE_ENOUGH,
         )
     }
 
@@ -344,8 +348,7 @@ mod tests {
     const PILE_BODY: Place = (0.11, 0.08);
     const PILE_BACK: f64 = 18.1;
     const HITS: f64 = 11.0 * 0.267;
-    // Beside a pile isn't close enough. The character has to stand right against it.
-    const GUN: f64 = 0.006;
+    const GUN: f64 = 0.084;
     const FLASH: f64 = 0.13;
     const AIRBORNE: f64 = 0.51;
     const RING_SPEED: f64 = 0.25;
@@ -455,6 +458,7 @@ mod tests {
         dice: Dice,
         broke: u32,
         flashes: bool,
+        first_hit: Option<f64>,
     }
 
     fn pile(number: usize, size: Place) -> Area {
@@ -536,12 +540,13 @@ mod tests {
             let near = (0..PILES.len())
                 .filter(|&one| self.stands(one))
                 .min_by(|&one, &other| {
-                    let gap = |number| pile(number, PILE_BODY).gap(self.here);
+                    let gap = |number| pile(number, PILE).from_middle(self.here);
                     gap(one).total_cmp(&gap(other))
                 });
-            if let Some(near) = near.filter(|&one| pile(one, PILE_BODY).gap(self.here) <= GUN) {
+            if let Some(near) = near.filter(|&one| pile(one, PILE).from_middle(self.here) <= GUN) {
                 self.flashes = self.hit_for[near] % 0.267 < FLASH;
                 self.hit_for[near] += LOOK;
+                self.first_hit.get_or_insert(self.now);
                 if self.hit_for[near] >= HITS {
                     self.hit_for[near] = 0.0;
                     self.broken[near] = self.now;
@@ -584,11 +589,16 @@ mod tests {
             dice: Dice(seed),
             broke: 0,
             flashes: false,
+            first_hit: None,
         };
         let mut walker = Walker::default();
         let mut late = vec![Step::default(); LATE];
         while game.now < ROUND {
-            if game.now > 6.0 + 7.4 * game.attacks.len() as f64 {
+            // The dragon starts with the first hit.
+            if game
+                .first_hit
+                .is_some_and(|hit| game.now > hit + 4.0 + 7.4 * game.attacks.len() as f64)
+            {
                 let attack = attack(game.now, game.here, &mut game.dice);
                 game.attacks.push(attack);
             }
