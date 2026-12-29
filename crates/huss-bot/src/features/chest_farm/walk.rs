@@ -22,6 +22,8 @@ const SKIP_FOR: f64 = 10.0;
 const THROUGH_PILE: u32 = 12;
 const IN_DANGER: f64 = 0.02;
 const CLEAR: f64 = 0.035;
+// An attack lands 2 s after its warning shows. The character walks this far in 1.3 s.
+const IN_TIME: f64 = 0.17;
 const RING_CLOSE: f64 = 0.08;
 const SAME_THING: f64 = 0.05;
 const TURNED_AFTER: f64 = 0.15;
@@ -182,7 +184,9 @@ impl Walker {
         &self,
         cost: impl Fn(Place) -> Option<u32>,
         is_goal: impl Fn(Place) -> bool,
+        farthest: f64,
     ) -> Option<Way> {
+        let limit = (farthest / STEP * f64::from(STRAIGHT)).round() as u32;
         let index = |(x, y): Way| ((y + REACH) * SIDE + x + REACH) as usize;
         let place = |(x, y): Way| (f64::from(x) * STEP, f64::from(y) * STEP);
         let mut best = vec![u32::MAX; (SIDE * SIDE) as usize];
@@ -191,6 +195,9 @@ impl Walker {
         while let Some(Reverse((spent, at, first))) = open.pop() {
             if spent > best[index(at)] {
                 continue;
+            }
+            if spent > limit {
+                return None;
             }
             if is_goal(place(at)) {
                 return Some(first);
@@ -221,16 +228,23 @@ impl Walker {
     }
 
     fn leave(&self, room: &Room) -> Option<Way> {
-        self.way_to(
-            |place| {
-                Some(if from_piles(room, place) < BODY {
-                    THROUGH_PILE
-                } else {
-                    1
-                })
-            },
-            |place| from_warnings(room, place) > CLEAR && from_piles(room, place) >= BODY,
-        )
+        let cost = |place: Place| {
+            Some(if from_piles(room, place) < BODY {
+                THROUGH_PILE
+            } else {
+                1
+            })
+        };
+        let is_safe =
+            |place: Place| from_warnings(room, place) > CLEAR && from_piles(room, place) >= BODY;
+        let is_beside_pile = |place: Place| {
+            room.piles
+                .iter()
+                .any(|pile| !self.is_skipped(pile) && pile.middle_gap(place) <= CLOSE_ENOUGH)
+        };
+        let is_best = |place: Place| is_safe(place) && is_beside_pile(place);
+        self.way_to(cost, is_best, IN_TIME)
+            .or_else(|| self.way_to(cost, is_safe, f64::INFINITY))
     }
 
     fn is_skipped(&self, pile: &Area) -> bool {
@@ -293,6 +307,7 @@ impl Walker {
                 }
             },
             |place| from_wanted(place) <= CLOSE_ENOUGH,
+            f64::INFINITY,
         )
     }
 
@@ -618,6 +633,6 @@ mod tests {
         let hurt: usize = rounds.iter().map(|round| round.1).sum();
         let broke: u32 = rounds.iter().map(|round| round.2).sum();
         assert!(hurt * 10 <= attacks, "{hurt} of {attacks} attacks hit");
-        assert!(broke >= 15 * rounds.len() as u32, "only {broke} piles");
+        assert!(broke >= 20 * rounds.len() as u32, "only {broke} piles");
     }
 }
