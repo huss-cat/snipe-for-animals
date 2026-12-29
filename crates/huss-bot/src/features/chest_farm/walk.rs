@@ -27,6 +27,9 @@ const IN_TIME: f64 = 0.17;
 // Whoever touches the dragon loses a fifth of the health and is knocked away.
 const TOUCHES_DRAGON: f64 = -0.02;
 const THROUGH_DRAGON: u32 = 40;
+// Every bite in 13 rounds landed within 0.07 of the way to the circle.
+const DIVE_WIDE: f64 = 0.1;
+const CIRCLE_MOST: f64 = 0.2;
 // After its touch the character can't move for 1.6 s, just like at a wall.
 const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
@@ -90,6 +93,8 @@ pub struct Walker {
     skipped: Option<(Place, f64)>,
     in_danger_for: f64,
     stunned_for: f64,
+    // On top of the character it turns see-through, and the model loses it.
+    dragon_at: Option<Place>,
     blind_for: f64,
     below_start: f64,
     beside_start: f64,
@@ -180,8 +185,24 @@ impl Walker {
         })
     }
 
+    fn with_dive(&mut self, room: &Room) -> Room {
+        let mut room = room.clone();
+        if let Some(dragon) = room.dragon {
+            self.dragon_at = Some(dragon.middle);
+        }
+        if let (&[circle], Some(from)) = (room.warnings.as_slice(), self.dragon_at)
+            && circle.long < CIRCLE_MOST
+        {
+            room.warnings.push(dive(from, circle.middle, DIVE_WIDE));
+        }
+        room
+    }
+
     fn feel_walls(&mut self, room: &Room, seconds: f64) {
         let moved = moved(&self.last, room);
+        self.dragon_at = self
+            .dragon_at
+            .map(|place| (place.0 - moved.0, place.1 - moved.1));
         self.below_start += moved.1;
         self.beside_start += moved.0;
         self.skipped = self
@@ -395,6 +416,8 @@ impl Walker {
             self.stunned_for - seconds
         };
         self.feel_walls(room, seconds);
+        let seen = room;
+        let room = &self.with_dive(seen);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
         let coming = room.ring.filter(|&ring| is_closer(ring));
         let jumps = coming.is_some_and(|ring| ring <= RING_CLOSE);
@@ -434,7 +457,7 @@ impl Walker {
         if self.blind_for > BLIND_AFTER && !is_in_danger {
             way = Some(self.to_the_middle());
         }
-        self.last = room.clone();
+        self.last = seen.clone();
         self.way = way.unwrap_or_default();
         Step {
             way: self.way,
