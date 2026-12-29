@@ -35,7 +35,8 @@ const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
 const BACK_TIMEOUT: Duration = Duration::from_secs(20);
-const HATCH_TRIES: u32 = 5;
+const HATCH_TRIES: u32 = 6;
+const CIRCLE_TIMEOUT: Duration = Duration::from_secs(2);
 const HATCH_STARTS: Duration = Duration::from_millis(1200);
 const WALK_IN: Duration = Duration::from_millis(500);
 const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -228,9 +229,26 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     hold_only(context, &[])
 }
 
-// The game puts the player in front of the pen with the egg in the hand. Seen through the eyes of the
-// character, a click places it right ahead, but only in the pen, so a click that does nothing was too
-// far away.
+// Where the egg would go, a white circle lies on the ground of the pen.
+fn shows_circle(frame: &Image) -> bool {
+    let around = |side: u32, share: f64| {
+        let reach = (f64::from(frame.height) * share) as u32;
+        side / 2 - reach..side / 2 + reach
+    };
+    let (mut white, mut total) = (0, 0);
+    for row in around(frame.height, 0.012) {
+        for column in around(frame.width, 0.07) {
+            let [blue, green, red, _] = frame.pixel(column, row);
+            let darkest = blue.min(green).min(red);
+            total += 1;
+            white += u32::from(darkest > 190 && blue.max(green).max(red) - darkest < 45);
+        }
+    }
+    white * 10 >= total * 9
+}
+
+// The game puts the player in front of the pen with the egg in the hand. It goes where the pointer is,
+// and through the eyes of the character that is right ahead, in the pen, without a step.
 fn hatch(context: &Context) -> Outcome {
     context.status("Hatching the egg");
     let is_back = |frame: &Image| Ok(!shows_bars(frame) && on_plot(frame)?);
@@ -239,15 +257,18 @@ fn hatch(context: &Context) -> Outcome {
         context.hover(empty_ground(&frame))?;
         context.look_through_own_eyes()?;
         for _ in 0..HATCH_TRIES {
-            context.next_grab()?;
-            context.click_here()?;
-            if context.wait_until(|frame| Ok(shows_bars(frame)), HATCH_STARTS)? {
-                break;
+            let sees_circle = |frame: &Image| Ok(shows_circle(frame));
+            if context.wait_until(sees_circle, CIRCLE_TIMEOUT)? && context.confirm(sees_circle)? {
+                context.click_here()?;
+                if context.wait_until(|frame| Ok(shows_bars(frame)), HATCH_STARTS)? {
+                    break;
+                }
+                continue;
             }
             hold(context, Key::W, || {
                 #[expect(
                     clippy::disallowed_methods,
-                    reason = "The click after it shows whether it was far enough"
+                    reason = "The circle shows whether it was far enough"
                 )]
                 context.signal.sleep(WALK_IN)
             })?;
@@ -331,6 +352,24 @@ mod tests {
             for frame in at_sizes(name) {
                 let seen = can_enter(&frame).expect("a clean read");
                 assert_eq!(seen, expected, "{name} at {}px", frame.width);
+            }
+        }
+    }
+
+    #[test]
+    fn the_white_circle_shows_where_the_egg_can_go() {
+        for (name, expected) in [
+            ("chest-egg-circle.jpg", true),
+            ("plot.jpg", false),
+            ("chest-room-lane.jpg", false),
+        ] {
+            for frame in at_sizes(name) {
+                assert_eq!(
+                    shows_circle(&frame),
+                    expected,
+                    "{name} at {}px",
+                    frame.width
+                );
             }
         }
     }
