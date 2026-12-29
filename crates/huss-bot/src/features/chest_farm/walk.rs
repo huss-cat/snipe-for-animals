@@ -13,7 +13,6 @@ const DIAGONAL: u32 = 14;
 // landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
 const CLOSE_ENOUGH: f64 = 0.075;
 const STILL_CLOSE: f64 = 0.1;
-const BODY: f64 = 0.004;
 // A hit lands every 0.27 s.
 const HITTING_FOR: f64 = 0.6;
 const AHEAD: f64 = 0.03;
@@ -30,6 +29,9 @@ const THROUGH_DRAGON: u32 = 40;
 // Every bite in 13 rounds landed within 0.07 of the way to the circle.
 const DIVE_WIDE: f64 = 0.1;
 const CIRCLE_MOST: f64 = 0.2;
+// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s.
+const DRAGON_LEAPS: f64 = 0.06;
+const LEAP_LASTS: f64 = 0.12;
 // After its touch the character can't move for 1.6 s, just like at a wall.
 const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
@@ -95,6 +97,8 @@ pub struct Walker {
     skipped: Option<(Place, f64)>,
     in_danger_for: f64,
     stunned_for: f64,
+    dragon: Option<Area>,
+    leaping_for: f64,
     // On top of the character it turns see-through, and the model loses it.
     dragon_at: Option<Place>,
     blind_for: f64,
@@ -170,10 +174,14 @@ fn from_piles(room: &Room, place: Place) -> f64 {
     nearest(room.piles.iter().map(|one| one.gap(place)))
 }
 
+fn is_in_pile(room: &Room, place: Place) -> bool {
+    room.piles.iter().any(|one| one.is_in_pile(place))
+}
+
 fn effort(room: &Room, place: Place) -> u32 {
     if from_dragon(room, place) <= 0.0 {
         THROUGH_DRAGON
-    } else if from_piles(room, place) < BODY {
+    } else if is_in_pile(room, place) {
         THROUGH_PILE
     } else {
         1
@@ -192,6 +200,23 @@ impl Walker {
             let at = axis(place, number);
             self.walls[number][side(at.signum() as i32)].is_some_and(|wall| at.abs() > wall)
         })
+    }
+
+    fn steady_dragon(&mut self, seen: Option<Area>, seconds: f64) -> Option<Area> {
+        let leaps = self
+            .dragon
+            .zip(seen)
+            .is_some_and(|(last, now)| last.middle_gap(now.middle) > DRAGON_LEAPS);
+        self.leaping_for = if leaps {
+            self.leaping_for + seconds
+        } else {
+            0.0
+        };
+        if !leaps || self.leaping_for > LEAP_LASTS {
+            self.leaping_for = 0.0;
+            self.dragon = seen;
+        }
+        self.dragon
     }
 
     fn with_dive(&mut self, room: &Room) -> Room {
@@ -319,7 +344,7 @@ impl Walker {
         let is_safe = |place: Place| {
             from_warnings(room, place) > CLEAR
                 && from_dragon(room, place) > 0.0
-                && from_piles(room, place) >= BODY
+                && !is_in_pile(room, place)
         };
         let cost = |place: Place| Some(effort(room, place));
         let is_beside_pile = |place: Place| {
@@ -348,7 +373,7 @@ impl Walker {
             self.pushed_for = 0.0;
             return None;
         }
-        if self.since_hit < HITTING_FOR {
+        if self.since_hit < HITTING_FOR && away <= CLOSE_ENOUGH {
             self.pushed_for = 0.0;
             return Some((0, 0));
         }
@@ -420,6 +445,10 @@ impl Walker {
     }
 
     pub fn next(&mut self, room: &Room, seconds: f64) -> Step {
+        let room = &Room {
+            dragon: self.steady_dragon(room.dragon, seconds),
+            ..room.clone()
+        };
         self.blind_for = if room.piles_from_above() < PILES_ANYWHERE {
             self.blind_for + seconds
         } else {
