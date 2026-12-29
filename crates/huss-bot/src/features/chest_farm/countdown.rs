@@ -5,6 +5,8 @@ use wda_core::{Image, Rect, Result};
 const LEFT: f64 = 0.78;
 const TOP: f64 = 0.87;
 const OCR_HEIGHTS: &[f64] = &[180.0, 260.0];
+// Digits need to be larger than words to be told apart.
+const DIGIT_HEIGHTS: [f64; 5] = [110.0, 180.0, 220.0, 320.0, 400.0];
 const BETWEEN_CHESTS: u64 = 30 * 60;
 
 const fn countdowns(ink: Ink) -> Region {
@@ -70,14 +72,14 @@ pub fn next_chest(frame: &Image) -> Result<Option<Duration>> {
         (width * (1.0 - LEFT)) as i32,
         (height * (1.0 - TOP)) as i32,
     );
+    let mut longest = None;
     for ink in CHEST_INKS {
-        let scales = OCR_HEIGHTS.iter().map(|tall| tall / f64::from(area.height));
+        let scales = DIGIT_HEIGHTS.map(|tall| tall / f64::from(area.height));
         let lines = read_area(frame, area, ink, scales)?;
-        if let Some(left) = lines.iter().find_map(|line| time_in(line)) {
-            return Ok(Some(left));
-        }
+        // A digit that isn't read makes the time shorter.
+        longest = longest.max(lines.iter().filter_map(|line| time_in(line)).max());
     }
-    Ok(None)
+    Ok(longest)
 }
 
 #[cfg(test)]
