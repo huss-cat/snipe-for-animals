@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const DEGREES_PER_SENSITIVITY: f64 = 0.22;
+const PLOT_TILT_OVER_RANGE: f64 = 1.75;
 const DEFAULT_SENSITIVITY: f64 = 0.3;
 const SENSITIVITY_TAG: &str = "<float name=\"MouseSensitivity\">";
 const INVERTED_TAG: &str = "<bool name=\"CameraYInverted\">true";
@@ -43,8 +44,10 @@ impl Turn {
         (degrees / self.degrees_per_unit).round() as i32
     }
 
-    // The range ignores the setting that turns the camera's up and down around. The plot obeys it.
+    // The range ignores the setting that turns the camera's up and down around. The plot obeys it,
+    // and there the same movement tilts the camera further.
     pub fn tilt_units(self, degrees: f64) -> i32 {
+        let degrees = degrees / PLOT_TILT_OVER_RANGE;
         self.units(if self.is_inverted { -degrees } else { degrees })
     }
 
