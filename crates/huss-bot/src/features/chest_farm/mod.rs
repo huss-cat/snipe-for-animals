@@ -2,8 +2,8 @@ use super::{Feature, Stats, Target};
 use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
 use crate::actions::cutscene::shows_bars;
+use crate::actions::is_scope_open;
 use crate::actions::plot::on_plot;
-use crate::actions::{empty_ground, is_scope_open};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
@@ -253,8 +253,6 @@ fn hatch(context: &Context) -> Outcome {
     context.status("Hatching the egg");
     let is_back = |frame: &Image| Ok(!shows_bars(frame) && on_plot(frame)?);
     if context.wait_until(is_back, BACK_TIMEOUT)? {
-        let frame = context.grab()?;
-        context.hover(empty_ground(&frame))?;
         context.look_through_own_eyes()?;
         for _ in 0..HATCH_TRIES {
             let sees_circle = |frame: &Image| Ok(shows_circle(frame));
