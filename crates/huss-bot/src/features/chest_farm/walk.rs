@@ -491,13 +491,19 @@ mod tests {
     const ROUND: f64 = 120.0;
     const SEEN: Place = (0.8, 0.5);
     const WALLS: (Place, Place) = ((-0.8, -0.93), (0.82, 0.62));
-    const PILE: Place = (0.13, 0.1);
-    const PILE_BODY: Place = (0.11, 0.08);
+    // Measured in five rounds: the box the model draws, and how near its middle the character gets, along
+    // the pile and beside it. The corners are round.
+    const PILE: Place = (0.152, 0.11);
+    const PILE_BODY: Place = (0.07, 0.042);
     const PILE_BACK: f64 = 18.1;
     const HITS: f64 = 11.0 * 0.267;
     const GUN: f64 = 0.084;
     const FLASH: f64 = 0.13;
     const DRAGON: Place = (0.18, 0.14);
+    // About 20 times a round, a flash beside the dragon made the model draw one box around both.
+    const LIT_UP: f64 = 0.35;
+    const LIT_FOR: f64 = 0.07;
+    const LIT_SHARE: f64 = 0.2;
     const FLIGHT: f64 = 0.3;
     const BUMPS_EVERY: f64 = 2.4;
     // Measured in 71 circles of 13 rounds.
@@ -616,6 +622,7 @@ mod tests {
         dice: Dice,
         broke: u32,
         flashes: bool,
+        lit_until: f64,
         first_hit: Option<f64>,
         dragon: Area,
         flies_to: Place,
@@ -627,6 +634,16 @@ mod tests {
         Area::new(PILES[number], 0.0, size.0, size.1)
     }
 
+    fn is_in_body(middle: Place, place: Place) -> bool {
+        ((place.0 - middle.0) / PILE_BODY.0).hypot((place.1 - middle.1) / PILE_BODY.1) < 1.0
+    }
+
+    fn lit_up_with(dragon: Place) -> Area {
+        let (across, down) = dragon;
+        let long = across.hypot(down) + DRAGON.0;
+        Area::new((across / 2.0, down / 2.0), down.atan2(across), long, 0.2)
+    }
+
     impl Game {
         fn stands(&self, number: usize) -> bool {
             self.now - self.broken[number] > PILE_BACK
@@ -636,8 +653,7 @@ mod tests {
             let ((left, top), (right, bottom)) = WALLS;
             (left..=right).contains(&place.0)
                 && (top..=bottom).contains(&place.1)
-                && (0..PILES.len())
-                    .all(|one| !self.stands(one) || pile(one, PILE_BODY).gap(place) > 0.0)
+                && (0..PILES.len()).all(|one| !self.stands(one) || !is_in_body(PILES[one], place))
         }
 
         fn rings(attack: &Attack, now: f64) -> impl Iterator<Item = f64> {
@@ -668,6 +684,10 @@ mod tests {
                 }),
                 ..Room::default()
             };
+            if now < self.lit_until {
+                let (x, y) = self.dragon.middle;
+                room.dragon = Some(lit_up_with((x - here.0, y - here.1)));
+            }
             for (number, broken) in self.broken.iter().enumerate() {
                 if now - broken > PILE_BACK {
                     room.piles.extend(noise(pile(number, PILE)));
@@ -730,7 +750,7 @@ mod tests {
                     self.here = place;
                 }
             }
-            self.flashes = false;
+            let was_flashing = std::mem::take(&mut self.flashes);
             let near = (0..PILES.len())
                 .filter(|&one| self.stands(one))
                 .min_by(|&one, &other| {
@@ -739,6 +759,10 @@ mod tests {
                 });
             if let Some(near) = near.filter(|&one| pile(one, PILE).middle_gap(self.here) <= GUN) {
                 self.flashes = self.hit_for[near] % 0.267 < FLASH;
+                let is_near = self.dragon.middle_gap(self.here) < LIT_UP;
+                if self.flashes && !was_flashing && is_near && self.dice.roll() < LIT_SHARE {
+                    self.lit_until = self.now + LIT_FOR;
+                }
                 self.hit_for[near] += LOOK;
                 self.first_hit.get_or_insert(self.now);
                 if self.hit_for[near] >= HITS {
@@ -797,6 +821,7 @@ mod tests {
             dice: Dice(seed),
             broke: 0,
             flashes: false,
+            lit_until: 0.0,
             first_hit: None,
             dragon: Area::new((0.0, -0.5), 1.5, DRAGON.0, DRAGON.1),
             flies_to: (0.0, -0.5),
@@ -895,6 +920,49 @@ mod tests {
             };
             assert_eq!(walker.next(&room, LOOK).way, (0, 0));
         }
+    }
+
+    #[test]
+    fn it_keeps_hitting_when_a_flash_lights_up_the_dragon() {
+        let mut walker = Walker::default();
+        let room = |dragon: Area, is_hitting: bool| Room {
+            piles: vec![Area::new((0.0, 0.065), 0.0, PILE.0, PILE.1)],
+            dragon: Some(dragon),
+            is_hitting,
+            ..Room::default()
+        };
+        let beside = (0.25, 0.05);
+        let dragon = Area::new(beside, 0.0, DRAGON.0, DRAGON.1);
+        assert_eq!(walker.next(&room(dragon, true), LOOK).way, (0, 0));
+        for _ in 0..2 {
+            let step = walker.next(&room(lit_up_with(beside), true), LOOK);
+            assert_eq!(step.way, (0, 0));
+        }
+        let near = Area::new((0.05, 0.0), 0.0, DRAGON.0, DRAGON.1);
+        let ways = (0..8).map(|_| walker.next(&room(near, true), LOOK).way);
+        assert_ne!(ways.last(), Some((0, 0)), "a dragon that stays is real");
+    }
+
+    #[test]
+    fn it_steps_back_into_reach_right_after_a_hit() {
+        let mut walker = Walker::default();
+        let room = |down: f64, is_hitting: bool| Room {
+            piles: vec![Area::new((0.0, down), 0.0, PILE.0, PILE.1)],
+            is_hitting,
+            ..Room::default()
+        };
+        assert_eq!(walker.next(&room(0.07, true), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(0.09, false), LOOK).way, (0, 1));
+    }
+
+    #[test]
+    fn it_hits_a_pile_from_its_corner() {
+        let mut walker = Walker::default();
+        let room = Room {
+            piles: vec![Area::new((-0.075, -0.045), 0.0, PILE.0, PILE.1)],
+            ..Room::default()
+        };
+        assert_eq!(walker.next(&room, LOOK).way, (-1, -1));
     }
 
     #[test]
