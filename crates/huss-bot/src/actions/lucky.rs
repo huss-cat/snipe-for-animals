@@ -224,7 +224,7 @@ impl Span {
 }
 
 impl Context {
-    fn guards_lucky(&self) -> bool {
+    fn needs_lucky_shown(&self) -> bool {
         let spawns = self.rare_spawns();
         let is_chosen = LUCKY_RARITIES
             .iter()
@@ -232,11 +232,11 @@ impl Context {
         spawns.left_on || (spawns.hunt && is_chosen)
     }
 
-    // A Lucky Snipe stays on for the next shot after it was used. So while one may be on, nothing
-    // aims before two frames in a row showed it off or that none is owned. Q goes out once, after on
-    // showed twice.
+    // A Lucky Snipe stays on for the next shot after it was used, and the player can turn one on too.
+    // Q goes out once, after on showed twice. Some guns and skins never show it, so a view that shows
+    // neither only stops the feature when Huss itself may have left one on, or after Q.
     pub fn see_lucky_off(&self) -> Outcome {
-        if !self.guards_lucky() || self.lucky.get() != Lucky::Unknown {
+        if self.lucky.get() != Lucky::Unknown {
             return Ok(());
         }
         let deadline = Instant::now() + UNSURE_FOR;
@@ -249,6 +249,9 @@ impl Context {
                 return Ok(());
             }
             let seen = lucky(&frame).map_err(Halt::Unreadable)?;
+            if seen == Lucky::Unknown && !pressed && !self.needs_lucky_shown() {
+                return Ok(());
+            }
             times = if seen == last { times + 1 } else { 1 };
             last = seen;
             if matches!(seen, Lucky::Off | Lucky::NotOwned) && times == TWICE {
@@ -317,15 +320,19 @@ impl Context {
     }
 
     pub fn shoot(&self, frame: &Image) -> Outcome<bool> {
-        if self.guards_lucky() {
-            let meant = self.lucky.replace(Lucky::Unknown);
-            if meant == Lucky::Unknown || lucky(frame).map_err(Halt::Unreadable)? != meant {
-                self.status(NOT_AS_MEANT);
-                return Ok(false);
-            }
-            if meant != Lucky::On {
-                self.lucky.set(meant);
-            }
+        let meant = self.lucky.replace(Lucky::Unknown);
+        let seen = lucky(frame).map_err(Halt::Unreadable)?;
+        let is_as_meant = if meant == Lucky::Unknown {
+            seen != Lucky::On && !self.needs_lucky_shown()
+        } else {
+            seen == meant
+        };
+        if !is_as_meant {
+            self.status(NOT_AS_MEANT);
+            return Ok(false);
+        }
+        if meant != Lucky::On {
+            self.lucky.set(meant);
         }
         self.click_here()?;
         Ok(true)
