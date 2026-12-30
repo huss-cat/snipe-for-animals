@@ -96,7 +96,7 @@ impl Context {
         timeout: Duration,
     ) -> Outcome<Option<(i32, i32)>> {
         let mut last = None;
-        self.wait_for(
+        let still = self.wait_for(
             |frame| {
                 let now = find(frame)?;
                 let still = holds_still(last, now, frame.height);
@@ -104,7 +104,14 @@ impl Context {
                 Ok(still)
             },
             timeout,
-        )
+        )?;
+        if still.is_some() || last.is_none() {
+            return Ok(still);
+        }
+        // On a slow PC, one look can take longer than the timeout.
+        let frame = self.next_grab()?;
+        let now = find(&frame).map_err(Halt::Unreadable)?;
+        Ok(holds_still(last, now, frame.height))
     }
 
     pub fn hover(&self, (x, y): (i32, i32)) -> Outcome {
