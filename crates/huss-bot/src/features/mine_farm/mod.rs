@@ -32,7 +32,23 @@ const READS_TIME_EVERY: Duration = Duration::from_secs(1);
 // The walk to the press takes up to 15 seconds, and its scene 6.
 const LAST_PRESS: u64 = 35;
 const NOT_IN_MINE: &str = "Walk into the Goblin Mine first";
-const CLOSED: &str = "The mine closed. Walk in again when the next rift opens";
+const NOTHING: &str = "Nothing";
+// What can start when the mine closes, each with its name on the card.
+const NEXT: [(&str, &str); 4] = [
+    ("auto-train", "Auto x2"),
+    ("auto-catch", "Auto catch"),
+    ("animal-farm", "Animal farm"),
+    ("chest-farm", "Chest farm"),
+];
+const CHOICES: [&str; NEXT.len() + 1] = {
+    let mut choices = [NOTHING; NEXT.len() + 1];
+    let mut next = 0;
+    while next < NEXT.len() {
+        choices[next + 1] = NEXT[next].1;
+        next += 1;
+    }
+    choices
+};
 
 fn look_down(context: &Context, eye: &Eye) -> Outcome<bool> {
     let mut last = 0.0_f64;
@@ -187,7 +203,9 @@ fn run(context: &Context) -> Outcome {
     context.status("Looking around the mine");
     look_down(context, eye)?;
     play(context, eye)?;
-    failed(CLOSED)
+    let next = context.choice().checked_sub(1).map(|next| NEXT[next].0);
+    context.hand_on(next);
+    Ok(())
 }
 
 pub const FEATURE: Feature = Feature {
@@ -204,8 +222,24 @@ pub const FEATURE: Feature = Feature {
             label: "Tanks",
             tries: None,
         },
-        choice_name: "",
-        choices: &[],
+        choice_name: "When finished",
+        choices: &CHOICES,
         run,
     }],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::ALL;
+
+    #[test]
+    fn every_other_feature_can_start_when_the_mine_closes() {
+        let others: Vec<(&str, &str)> = ALL
+            .iter()
+            .filter(|feature| feature.id != FEATURE.id)
+            .map(|feature| (feature.id, feature.name))
+            .collect();
+        assert_eq!(others, NEXT);
+    }
+}

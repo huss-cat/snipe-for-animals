@@ -115,6 +115,8 @@ pub enum RobloxState {
 #[serde(rename_all = "lowercase")]
 pub enum Menu {
     Targets,
+    // What starts when a feature is finished.
+    Next,
     Settings,
 }
 
@@ -568,7 +570,7 @@ impl State {
             && choice < self.features[feature].targets[target].choices.len()
         {
             self.slots[feature].targets[target].choice = choice;
-            self.menu.take_if(|menu| *menu == Menu::Targets);
+            self.menu.take_if(|menu| *menu != Menu::Settings);
         }
     }
 
@@ -643,6 +645,16 @@ impl State {
             for progress in &mut slot.targets {
                 progress.start_over(Instant::now());
             }
+        }
+    }
+
+    fn hand_on(&mut self, feature: usize, next: Option<&str>) {
+        self.slots[feature].enabled = false;
+        if let Some(next) = next.and_then(|id| self.feature(id))
+            && !self.slots[next].enabled
+            && !self.features[next].is_over()
+        {
+            self.toggle(next);
         }
     }
 
@@ -1436,6 +1448,12 @@ impl Context {
         let until = Instant::now() + duration;
         self.shared
             .update(|state| state.rest(self.run.feature, until))
+    }
+
+    // Turns this feature off, because it is finished, and another one on. The run has to end after this.
+    pub fn hand_on(&self, next: Option<&str>) {
+        self.shared
+            .update(|state| state.hand_on(self.run.feature, next));
     }
 
     pub fn choice(&self) -> usize {
@@ -2616,6 +2634,35 @@ pub(crate) mod tests {
         assert_eq!(state.menu, None);
         assert_eq!(state.snapshot().features[0].targets[0].choice, 1);
         assert_eq!(state.claim(), Some(FIRST));
+    }
+
+    #[test]
+    fn a_finished_feature_turns_itself_off_and_the_next_one_on() {
+        const NEXT: Feature = Feature {
+            id: "next",
+            hotkey: Hotkey::F8,
+            ..FARM
+        };
+        const NEXT_RUN: Run = Run {
+            feature: 1,
+            target: 0,
+        };
+        let on = |state: &State| [state.slots[0].enabled, state.slots[1].enabled];
+        let mut state = State::new(&[FARM, NEXT], &Saved::default());
+        state.roblox = RobloxState::Focused;
+        state.toggle(0);
+        assert_eq!(state.claim(), Some(FIRST));
+        state.hand_on(0, Some("next"));
+        state.finish(FIRST, None);
+        assert_eq!(on(&state), [false, true]);
+        assert_eq!(state.slots[0].error, None);
+        assert_eq!(state.claim(), Some(NEXT_RUN));
+        // One that is on already stays on.
+        state.toggle(0);
+        state.hand_on(0, Some("next"));
+        assert_eq!(on(&state), [false, true]);
+        state.hand_on(1, None);
+        assert_eq!(on(&state), [false, false]);
     }
 
     #[test]
