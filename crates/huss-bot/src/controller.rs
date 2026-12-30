@@ -3012,6 +3012,39 @@ pub(crate) mod tests {
             .collect()
     }
 
+    pub(crate) fn card_and_reports_after(
+        test: &str,
+        run: fn(&Context) -> Outcome,
+    ) -> (Option<String>, Vec<String>) {
+        let reports = Reports::new(test);
+        let targets = Box::leak(Box::new([Target { run, ..CATCH }]));
+        let features = Box::leak(Box::new([Feature { targets, ..FARM }]));
+        let shared = reconnecting(features, &reports, &[0]);
+        let script = Script::new(1, [Cue::Show(RANGE)]);
+        drive(&shared, &script);
+        // The run saves its report after the card shows that it ended.
+        while Arc::strong_count(&shared) > 1 {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let (_abort, receiver) = mpsc::channel();
+        let after = Context::new(
+            Signal(receiver),
+            Box::new(script),
+            Arc::clone(&shared),
+            FIRST,
+        );
+        after.save_report(Trigger::TurnedOff);
+        let is_last = |name: &String| name.ends_with("-turned-off.zip");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !reports.names().iter().any(is_last) {
+            assert!(Instant::now() < deadline, "the last report was never saved");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let mut saved = reports.names();
+        saved.retain(|name| !is_last(name));
+        (errors(&shared).remove(0), saved)
+    }
+
     #[test]
     fn a_feature_sends_no_input_when_roblox_has_a_higher_integrity_level() {
         const BLOCKED: &str = "Windows is blocking Huss from controlling Roblox. Restart both.";

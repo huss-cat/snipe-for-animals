@@ -152,7 +152,7 @@ pub const TARGET: Target = Target {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::tests::{card_and_reports_after, offline};
     use crate::text::scripted::FAILURE;
 
     fn unreadable() -> Halt {
@@ -190,6 +190,27 @@ mod tests {
             failure(missing_zone(&index, 18)),
             "Your Mystery index is finished"
         );
+    }
+
+    #[test]
+    fn a_finished_index_shows_on_the_card_without_a_report() {
+        let (card, reports) = card_and_reports_after("finished", |_| {
+            let index = Mysteries {
+                missing: vec![],
+                unlocked: None,
+            };
+            missing_zone(&index, 0).map(drop)
+        });
+        assert_eq!(card.as_deref(), Some("Your Mystery index is finished"));
+        assert_eq!(reports, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_feature_that_could_not_go_on_still_saves_a_report() {
+        let (card, reports) = card_and_reports_after("broken", |_| failed("Never saw the range"));
+        assert_eq!(card.as_deref(), Some("Never saw the range"));
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].ends_with("-failed.zip"), "{reports:?}");
     }
 
     #[test]
