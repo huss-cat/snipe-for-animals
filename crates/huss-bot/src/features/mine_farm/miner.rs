@@ -1334,6 +1334,41 @@ mod tests {
         assert_eq!(world.tanks.len(), 1);
     }
 
+    // Looks around from there until it knows its place.
+    fn miner_at(world: &mut World, at: Spot) -> Miner {
+        world.at = at;
+        let mut miner = Miner::new();
+        while miner.share < SURE || miner.now < 1.0 {
+            miner.next(&world.seen(), LOOK);
+            assert!(miner.now < 10.0, "it doesn't find its place");
+        }
+        miner
+    }
+
+    #[test]
+    fn it_walks_on_where_there_is_nothing_to_see() {
+        let mut world = World::new(1);
+        let mut miner = miner_at(&mut world, (-0.3, 0.2));
+        miner.burn = None;
+        let start = miner.pose.expect("a place").at;
+        for _ in 0..(2.5 / LOOK) as usize {
+            miner.next(&Look::default(), LOOK);
+        }
+        let end = miner.pose.expect("a place").at;
+        assert!(apart(start, end) > 9.0 * TILE, "{start:?} to {end:?}");
+    }
+
+    #[test]
+    fn it_leaves_a_crystal_for_the_next_tank_when_this_one_is_full() {
+        let mut world = World::new(1);
+        let mut miner = miner_at(&mut world, (0.3, 0.55));
+        let mut look = world.seen();
+        assert!(miner.next(&look, LOOK).burns.is_some());
+        look.tank = 0.96;
+        let act = miner.next(&look, LOOK);
+        assert!(act.burns.is_none() && act.way != (0, 0));
+    }
+
     // From there the flame only takes the outside off, and then the crystal grows back.
     #[test]
     fn it_does_not_burn_what_is_too_far_to_break() {
