@@ -266,14 +266,14 @@ struct Travel {
 
 impl Travel {
     fn follow(&mut self, frame: &Image) {
-        if !is_scope_open(frame) {
-            self.is_open = false;
-            return;
-        }
         let Some(level) = zoom_level(frame) else {
+            self.is_open = false;
             return;
         };
         if !self.is_open {
+            if !is_scope_open(frame) {
+                return;
+            }
             self.is_open = true;
             self.direction = 0.0;
             self.farthest = level;
