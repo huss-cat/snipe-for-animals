@@ -7,7 +7,6 @@ const SPEED: f64 = 0.127;
 // landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
 const CLOSE_ENOUGH: f64 = 0.075;
 const STILL_CLOSE: f64 = 0.1;
-const BODY: f64 = 0.004;
 // A hit lands every 0.27 s.
 const HITTING_FOR: f64 = 0.6;
 const AHEAD: f64 = 0.03;
@@ -24,6 +23,9 @@ const THROUGH_DRAGON: u32 = 40;
 // Every bite in 13 rounds landed within 0.07 of the way to the circle.
 const DIVE_WIDE: f64 = 0.1;
 const CIRCLE_MOST: f64 = 0.2;
+// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s.
+const DRAGON_LEAPS: f64 = 0.06;
+const LEAP_LASTS: f64 = 0.12;
 // After its touch the character can't move for 1.6 s, just like at a wall.
 const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
@@ -36,8 +38,10 @@ const SAME_THING: f64 = 0.05;
 const UP: Way = (0, -1);
 const NEAR_SIDE: f64 = 0.45;
 const NEAR_BOTTOM: f64 = 0.25;
-// In the recordings that began 0.43 below the entrance, where every round starts.
-const LOWEST: f64 = 0.36;
+// In the recordings that began 0.39 below the entrance, where every round starts.
+const LOWEST: f64 = 0.33;
+// To the sides it began at 0.67.
+const WIDEST: f64 = 0.6;
 const PILES_ANYWHERE: usize = 2;
 const BLIND_AFTER: f64 = 0.4;
 const LOST_AFTER: f64 = 2.5;
@@ -58,6 +62,8 @@ pub struct Walker {
     skipped: Option<(Place, f64)>,
     in_danger_for: f64,
     stunned_for: f64,
+    dragon: Option<Area>,
+    leaping_for: f64,
     // On top of the character it turns see-through, and the model loses it.
     dragon_at: Option<Place>,
     blind_for: f64,
@@ -95,10 +101,14 @@ fn from_piles(room: &Room, place: Place) -> f64 {
     nearest(room.piles.iter().map(|one| one.gap(place)))
 }
 
+fn is_in_pile(room: &Room, place: Place) -> bool {
+    room.piles.iter().any(|one| one.is_in_pile(place))
+}
+
 fn effort(room: &Room, place: Place) -> u32 {
     if from_dragon(room, place) <= 0.0 {
         THROUGH_DRAGON
-    } else if from_piles(room, place) < BODY {
+    } else if is_in_pile(room, place) {
         THROUGH_PILE
     } else {
         1
@@ -106,8 +116,26 @@ fn effort(room: &Room, place: Place) -> u32 {
 }
 
 impl Walker {
-    fn is_below_room(&self, place: Place) -> bool {
+    fn is_outside_room(&self, place: Place) -> bool {
         place.1 > 0.0 && self.below_start + place.1 > LOWEST
+            || place.0 * self.beside_start > 0.0 && (self.beside_start + place.0).abs() > WIDEST
+    }
+
+    fn steady_dragon(&mut self, seen: Option<Area>, seconds: f64) -> Option<Area> {
+        let leaps = self
+            .dragon
+            .zip(seen)
+            .is_some_and(|(last, now)| last.middle_gap(now.middle) > DRAGON_LEAPS);
+        self.leaping_for = if leaps {
+            self.leaping_for + seconds
+        } else {
+            0.0
+        };
+        if !leaps || self.leaping_for > LEAP_LASTS {
+            self.leaping_for = 0.0;
+            self.dragon = seen;
+        }
+        self.dragon
     }
 
     fn with_dive(&mut self, room: &Room) -> Room {
@@ -131,8 +159,10 @@ impl Walker {
         self.dragon_at = self
             .dragon_at
             .map(|place| (place.0 - moved.0, place.1 - moved.1));
-        self.below_start += moved.1;
-        self.beside_start += moved.0;
+        // Behind a wall the camera moves by itself, and faster than the character ever does.
+        let most = 2.0 * SPEED * seconds;
+        self.below_start += moved.1.clamp(-most, most);
+        self.beside_start += moved.0.clamp(-most, most);
         self.skipped = self
             .skipped
             .map(|(place, left)| ((place.0 - moved.0, place.1 - moved.1), left - seconds))
@@ -157,9 +187,9 @@ impl Walker {
         let is_safe = |place: Place| {
             from_warnings(room, place) > CLEAR
                 && from_dragon(room, place) > 0.0
-                && from_piles(room, place) >= BODY
+                && !is_in_pile(room, place)
         };
-        let cost = |place: Place| (!self.is_below_room(place)).then(|| effort(room, place));
+        let cost = |place: Place| (!self.is_outside_room(place)).then(|| effort(room, place));
         let is_beside_pile = |place: Place| {
             room.piles
                 .iter()
@@ -187,7 +217,7 @@ impl Walker {
             self.pushed_for = 0.0;
             return None;
         }
-        if self.since_hit < HITTING_FOR {
+        if self.since_hit < HITTING_FOR && away <= CLOSE_ENOUGH {
             self.pushed_for = 0.0;
             return Some((0, 0));
         }
@@ -226,7 +256,8 @@ impl Walker {
         };
         self.path.way_to(
             |place| {
-                let is_free = !self.is_below_room(place) && from_warnings(room, place) > IN_DANGER;
+                let is_free =
+                    !self.is_outside_room(place) && from_warnings(room, place) > IN_DANGER;
                 is_free.then(|| effort(room, place))
             },
             |place| from_wanted(place) <= CLOSE_ENOUGH && from_dragon(room, place) > 0.0,
@@ -254,7 +285,15 @@ impl Walker {
         self.blind_for > LOST_AFTER
     }
 
+    pub fn walk_on(&mut self) {
+        self.blind_for = 0.0;
+    }
+
     pub fn next(&mut self, room: &Room, seconds: f64) -> Step {
+        let room = &Room {
+            dragon: self.steady_dragon(room.dragon, seconds),
+            ..room.clone()
+        };
         self.blind_for = if room.piles_from_above() < PILES_ANYWHERE {
             self.blind_for + seconds
         } else {
@@ -325,13 +364,19 @@ mod tests {
     const ROUND: f64 = 120.0;
     const SEEN: Place = (0.8, 0.5);
     const WALLS: (Place, Place) = ((-0.8, -0.93), (0.82, 0.62));
-    const PILE: Place = (0.13, 0.1);
-    const PILE_BODY: Place = (0.11, 0.08);
+    // Measured in five rounds: the box the model draws, and how near its middle the character gets, along
+    // the pile and beside it. The corners are round.
+    const PILE: Place = (0.152, 0.11);
+    const PILE_BODY: Place = (0.07, 0.042);
     const PILE_BACK: f64 = 18.1;
     const HITS: f64 = 11.0 * 0.267;
     const GUN: f64 = 0.084;
     const FLASH: f64 = 0.13;
     const DRAGON: Place = (0.18, 0.14);
+    // About 20 times a round, a flash beside the dragon made the model draw one box around both.
+    const LIT_UP: f64 = 0.35;
+    const LIT_FOR: f64 = 0.07;
+    const LIT_SHARE: f64 = 0.2;
     const FLIGHT: f64 = 0.3;
     const BUMPS_EVERY: f64 = 2.4;
     // Measured in 71 circles of 13 rounds.
@@ -450,6 +495,7 @@ mod tests {
         dice: Dice,
         broke: u32,
         flashes: bool,
+        lit_until: f64,
         first_hit: Option<f64>,
         dragon: Area,
         flies_to: Place,
@@ -461,6 +507,16 @@ mod tests {
         Area::new(PILES[number], 0.0, size.0, size.1)
     }
 
+    fn is_in_body(middle: Place, place: Place) -> bool {
+        ((place.0 - middle.0) / PILE_BODY.0).hypot((place.1 - middle.1) / PILE_BODY.1) < 1.0
+    }
+
+    fn lit_up_with(dragon: Place) -> Area {
+        let (across, down) = dragon;
+        let long = across.hypot(down) + DRAGON.0;
+        Area::new((across / 2.0, down / 2.0), down.atan2(across), long, 0.2)
+    }
+
     impl Game {
         fn stands(&self, number: usize) -> bool {
             self.now - self.broken[number] > PILE_BACK
@@ -470,8 +526,7 @@ mod tests {
             let ((left, top), (right, bottom)) = WALLS;
             (left..=right).contains(&place.0)
                 && (top..=bottom).contains(&place.1)
-                && (0..PILES.len())
-                    .all(|one| !self.stands(one) || pile(one, PILE_BODY).gap(place) > 0.0)
+                && (0..PILES.len()).all(|one| !self.stands(one) || !is_in_body(PILES[one], place))
         }
 
         fn rings(attack: &Attack, now: f64) -> impl Iterator<Item = f64> {
@@ -502,6 +557,10 @@ mod tests {
                 }),
                 ..Room::default()
             };
+            if now < self.lit_until {
+                let (x, y) = self.dragon.middle;
+                room.dragon = Some(lit_up_with((x - here.0, y - here.1)));
+            }
             for (number, broken) in self.broken.iter().enumerate() {
                 if now - broken > PILE_BACK {
                     room.piles.extend(noise(pile(number, PILE)));
@@ -564,7 +623,7 @@ mod tests {
                     self.here = place;
                 }
             }
-            self.flashes = false;
+            let was_flashing = std::mem::take(&mut self.flashes);
             let near = (0..PILES.len())
                 .filter(|&one| self.stands(one))
                 .min_by(|&one, &other| {
@@ -573,6 +632,10 @@ mod tests {
                 });
             if let Some(near) = near.filter(|&one| pile(one, PILE).middle_gap(self.here) <= GUN) {
                 self.flashes = self.hit_for[near] % 0.267 < FLASH;
+                let is_near = self.dragon.middle_gap(self.here) < LIT_UP;
+                if self.flashes && !was_flashing && is_near && self.dice.roll() < LIT_SHARE {
+                    self.lit_until = self.now + LIT_FOR;
+                }
                 self.hit_for[near] += LOOK;
                 self.first_hit.get_or_insert(self.now);
                 if self.hit_for[near] >= HITS {
@@ -620,7 +683,7 @@ mod tests {
         }
     }
 
-    fn play(seed: u64) -> (usize, usize, u32, u32) {
+    fn play(seed: u64) -> (usize, usize, u32, u32, u32) {
         let mut game = Game {
             now: 0.0,
             here: (0.0, 0.0),
@@ -631,6 +694,7 @@ mod tests {
             dice: Dice(seed),
             broke: 0,
             flashes: false,
+            lit_until: 0.0,
             first_hit: None,
             dragon: Area::new((0.0, -0.5), 1.5, DRAGON.0, DRAGON.1),
             flies_to: (0.0, -0.5),
@@ -638,6 +702,7 @@ mod tests {
             bumps: 0,
         };
         let mut walker = Walker::default();
+        let mut blind = 0;
         let mut late = vec![Step::default(); LATE];
         while game.now < ROUND {
             // The dragon starts with the first hit.
@@ -654,6 +719,7 @@ mod tests {
                 game.attacks.push(attack);
             }
             let room = if game.here.1 > BLIND_FROM || game.here.0.abs() > BLIND_BESIDE {
+                blind += 1;
                 Room::default()
             } else {
                 game.seen()
@@ -663,7 +729,7 @@ mod tests {
             game.act(step);
         }
         let hurt = game.attacks.iter().filter(|one| one.hits > 0).count();
-        (game.attacks.len(), hurt, game.broke, game.bumps)
+        (game.attacks.len(), hurt, game.broke, game.bumps, blind)
     }
 
     #[test]
@@ -689,6 +755,87 @@ mod tests {
         };
         walker.next(&room, LOOK);
         assert!(!walker.is_lost());
+    }
+
+    // The camera slides along the wall and shows some piles for a moment, much closer than usual.
+    #[test]
+    fn it_still_knows_the_way_back_after_a_glimpse_through_the_wall() {
+        let mut walker = Walker {
+            beside_start: -0.63,
+            ..Walker::default()
+        };
+        let glimpse = |across: f64| Room {
+            piles: [(0.3, -0.3), (0.5, 0.1), (0.6, -0.1)]
+                .map(|(x, y)| Area::new((x + across, y), 0.0, PILE.0, PILE.1))
+                .to_vec(),
+            ..Room::default()
+        };
+        for number in 0..8 {
+            walker.next(&glimpse(-0.03 * f64::from(number)), LOOK);
+        }
+        let looks = (1.0 / LOOK) as usize;
+        let step = (0..looks)
+            .map(|_| walker.next(&Room::default(), LOOK))
+            .last();
+        assert_eq!(step.expect("a look").way, (1, 0));
+    }
+
+    #[test]
+    fn it_never_walks_to_where_a_side_wall_hides_everything() {
+        for side in [-1.0, 1.0] {
+            let mut walker = Walker {
+                beside_start: side * 0.59,
+                ..Walker::default()
+            };
+            let room = Room {
+                piles: vec![Area::new((side * 0.2, 0.0), 0.0, PILE.0, PILE.1)],
+                ..Room::default()
+            };
+            assert_eq!(walker.next(&room, LOOK).way, (0, 0));
+        }
+    }
+
+    #[test]
+    fn it_keeps_hitting_when_a_flash_lights_up_the_dragon() {
+        let mut walker = Walker::default();
+        let room = |dragon: Area, is_hitting: bool| Room {
+            piles: vec![Area::new((0.0, 0.065), 0.0, PILE.0, PILE.1)],
+            dragon: Some(dragon),
+            is_hitting,
+            ..Room::default()
+        };
+        let beside = (0.25, 0.05);
+        let dragon = Area::new(beside, 0.0, DRAGON.0, DRAGON.1);
+        assert_eq!(walker.next(&room(dragon, true), LOOK).way, (0, 0));
+        for _ in 0..2 {
+            let step = walker.next(&room(lit_up_with(beside), true), LOOK);
+            assert_eq!(step.way, (0, 0));
+        }
+        let near = Area::new((0.05, 0.0), 0.0, DRAGON.0, DRAGON.1);
+        let ways = (0..8).map(|_| walker.next(&room(near, true), LOOK).way);
+        assert_ne!(ways.last(), Some((0, 0)), "a dragon that stays is real");
+    }
+
+    #[test]
+    fn it_steps_back_into_reach_right_after_a_hit() {
+        let mut walker = Walker::default();
+        let room = |down: f64, is_hitting: bool| Room {
+            piles: vec![Area::new((0.0, down), 0.0, PILE.0, PILE.1)],
+            is_hitting,
+            ..Room::default()
+        };
+        assert_eq!(walker.next(&room(0.07, true), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(0.09, false), LOOK).way, (0, 1));
+    }
+
+    #[test]
+    fn it_hits_a_pile_from_its_corner() {
+        let mut walker = Walker::default();
+        let room = Room {
+            piles: vec![Area::new((-0.075, -0.045), 0.0, PILE.0, PILE.1)],
+            ..Room::default()
+        };
+        assert_eq!(walker.next(&room, LOOK).way, (-1, -1));
     }
 
     #[test]
@@ -736,6 +883,8 @@ mod tests {
         let hurt: usize = rounds.iter().map(|round| round.1).sum();
         let broke: u32 = rounds.iter().map(|round| round.2).sum();
         let bumps: u32 = rounds.iter().map(|round| round.3).sum();
+        let blind: u32 = rounds.iter().map(|round| round.4).sum();
+        assert_eq!(blind, 0, "looks behind a wall");
         assert!(bumps <= 4 * rounds.len() as u32, "{bumps} bumps");
         assert!(hurt * 10 <= attacks, "{hurt} of {attacks} attacks hit");
         assert!(broke >= 20 * rounds.len() as u32, "only {broke} piles");

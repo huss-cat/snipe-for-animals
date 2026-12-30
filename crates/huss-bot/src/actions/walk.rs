@@ -73,8 +73,12 @@ fn side(way: i32) -> usize {
 }
 
 fn middle_of(mut moves: Vec<f64>) -> f64 {
+    if moves.is_empty() {
+        return 0.0;
+    }
     moves.sort_by(f64::total_cmp);
-    moves.get(moves.len() / 2).copied().unwrap_or(0.0)
+    // The upper one of two in the middle would add up to a walk that never happened.
+    f64::midpoint(moves[(moves.len() - 1) / 2], moves[moves.len() / 2])
 }
 
 // Everything lies still, so the character moved the other way. Each pair is one kind of thing, before
