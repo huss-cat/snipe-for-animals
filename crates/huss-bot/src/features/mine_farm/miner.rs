@@ -1,7 +1,7 @@
 // The choice of the next crystal, and walking on while one still burns, follow the Snipe For Animals Macro
 // by Jackappleteam, https://github.com/jackappleteam/snipe-for-animals-macro, under the GPL-3.0 in LICENSE
 // beside this file.
-use super::map::{CRYSTALS, Field, Mine, PRESS, Spot, TILE, along, apart};
+use super::map::{CRYSTALS, Field, HARD_TO_SEE, Mine, PRESS, Spot, TILE, along, apart};
 use super::place::{Kind, Pose};
 use super::tracker::Tracker;
 use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
@@ -25,16 +25,21 @@ const AIM_BOTTOM: f64 = 0.33;
 const STANDS_INSIDE: f64 = 0.06;
 const STARTS_INSIDE: f64 = 0.03;
 const STARTS_CLEAR: f64 = 1.15;
+const CLEAR_AT_GOAL: f64 = 0.8;
 // The pointer takes a moment to get there.
 const POINTER_ARRIVES: f64 = 0.5;
 const CAMERA_ROOM: [f64; 3] = [1.0 * TILE, 2.0 * TILE, 3.0 * TILE];
 const IN_THE_DARK: u32 = 4;
 const SAME_CRYSTAL: f64 = 2.0 * TILE;
+const NEAR_CRYSTAL: f64 = 3.0 * TILE;
 const LOOKS_GONE: u32 = 4;
 const CLEAR_ROOM: f64 = 1.2;
 const MELTS_IN: f64 = 1.8;
 const SHRINKS: f64 = 0.94;
 const NO_SHRINKING: f64 = 0.8;
+const BURNS_UNSEEN: f64 = 2.1;
+const USUAL_SIZE: f64 = 0.11;
+const SURE_WITHOUT_SEEING: f64 = 0.7;
 const LONGEST_BURN: f64 = 3.5;
 const UNSEEN_FOR: f64 = 0.17;
 // From the picture to the pointer. Until then the character has walked on.
@@ -156,6 +161,7 @@ struct Burn {
     best: f64,
     best_at: f64,
     seen_at: f64,
+    is_seen: bool,
 }
 
 pub struct Miner {
@@ -433,11 +439,12 @@ impl Miner {
             if !is_aimable(place) || burning == Some(number) {
                 continue;
             }
-            let is_seen = look
+            let nearest = look
                 .crystals
                 .iter()
-                .any(|one| apart(pose.spot(one.middle), CRYSTALS[number]) < SAME_CRYSTAL);
-            if is_seen {
+                .map(|one| apart(pose.spot(one.middle), CRYSTALS[number]))
+                .fold(f64::INFINITY, f64::min);
+            if nearest < SAME_CRYSTAL {
                 known.looks_gone = 0;
                 known.seen_at = self.now;
                 known.there = There::Yes;
@@ -448,7 +455,9 @@ impl Miner {
                 .burn
                 .as_ref()
                 .is_some_and(|burn| (burn.place.0 - place.0).hypot(burn.place.1 - place.1) < 0.15);
-            if is_hidden || sees_nothing {
+            // Its own place can be a bit off for a moment.
+            let is_beside = nearest < NEAR_CRYSTAL;
+            if is_hidden || is_beside || sees_nothing || HARD_TO_SEE.contains(&number) {
                 continue;
             }
             known.looks_gone += 1;
@@ -464,7 +473,7 @@ impl Miner {
     // How likely a crystal is there in so many seconds.
     fn chance(&self, number: usize, seconds: f64) -> f64 {
         let known = &self.crystals[number];
-        match known.there {
+        let chance = match known.there {
             _ if known.skip_until > self.now + seconds => 0.0,
             There::Yes => 1.0,
             There::Unknown => 0.8,
@@ -472,7 +481,11 @@ impl Miner {
                 let empty = regrown(known.empty_at.max(since) - since);
                 ((regrown(self.now - since + seconds) - empty) / (1.0 - empty)).max(0.0)
             }
+        };
+        if HARD_TO_SEE.contains(&number) && chance < SURE_WITHOUT_SEEING {
+            return 0.0;
         }
+        chance
     }
 
     fn needed(&self) -> f64 {
@@ -547,28 +560,33 @@ impl Miner {
         for one in &look.crystals {
             let view = pose.unwrap_or_else(|| Pose::level((0.0, 0.0), 0.0));
             let at = view.spot(one.middle);
-            let far = apart(at, view.at);
-            if far > REACH || !is_well_inside(one.middle, STARTS_INSIDE) {
-                continue;
-            }
             let known = pose.and_then(|_| {
                 (0..CRYSTALS.len()).find(|&number| apart(CRYSTALS[number], at) < SAME_CRYSTAL)
             });
+            let far = apart(known.map_or(at, |number| CRYSTALS[number]), view.at);
+            if far > REACH || !is_well_inside(one.middle, STARTS_INSIDE) {
+                continue;
+            }
+            let is_goal = known.is_some() && known == self.goal;
             // Without a place on the table, everything in reach is worth a try.
             if pose.is_some() {
                 let Some(number) = known else { continue };
                 let crystal = &self.crystals[number];
+                let room = if is_goal && self.way == (0, 0) {
+                    CLEAR_AT_GOAL
+                } else {
+                    STARTS_CLEAR
+                };
                 if crystal.skip_until > self.now
                     || crystal
                         .bad
                         .iter()
                         .any(|&bad| apart(bad, view.at) < BAD_SPOT)
-                    || !self.mine.is_clear(view.at, CRYSTALS[number], STARTS_CLEAR)
+                    || !self.mine.is_clear(view.at, CRYSTALS[number], room)
                 {
                     continue;
                 }
             }
-            let is_goal = known.is_some() && known == self.goal;
             let cost = far / TILE - if is_goal { 3.0 } else { 0.0 };
             if best.as_ref().is_none_or(|other| cost < other.0) {
                 best = Some((
@@ -583,16 +601,51 @@ impl Miner {
                         best: one.size,
                         best_at: self.now,
                         seen_at: self.now,
+                        is_seen: true,
                     },
                 ));
             }
         }
-        self.burn = best.map(|one| one.1);
+        self.burn = best
+            .map(|one| one.1)
+            .or_else(|| pose.and_then(|pose| self.burn_unseen(pose)));
+    }
+
+    // The table says that it stands there, and the model is known to miss it.
+    fn burn_unseen(&self, pose: Pose) -> Option<Burn> {
+        let number = self.goal.filter(|goal| HARD_TO_SEE.contains(goal))?;
+        let (at, crystal) = (CRYSTALS[number], &self.crystals[number]);
+        let place = pose.place(at);
+        let is_in_reach = apart(at, pose.at) < STANDS_WITHIN
+            && is_well_inside(place, STARTS_INSIDE)
+            && self.mine.is_clear(pose.at, at, STARTS_CLEAR);
+        let is_bad = crystal
+            .bad
+            .iter()
+            .any(|&bad| apart(bad, pose.at) < BAD_SPOT);
+        if !is_in_reach || is_bad || self.share < SURE || self.chance(number, 0.0) <= 0.0 {
+            return None;
+        }
+        Some(Burn {
+            known: Some(number),
+            at,
+            place,
+            since: self.now,
+            first: USUAL_SIZE,
+            size: USUAL_SIZE,
+            best: USUAL_SIZE,
+            best_at: self.now,
+            seen_at: self.now,
+            is_seen: false,
+        })
     }
 
     fn keep_burning(&mut self, look: &Look, walked: Place) {
         let Some(burn) = &mut self.burn else { return };
         burn.place = (burn.place.0 - walked.0, burn.place.1 - walked.1);
+        if let (false, Some(pose)) = (burn.is_seen, self.pose) {
+            burn.place = pose.place(burn.at);
+        }
         let away = |one: &Crystal| (one.middle.0 - burn.place.0).hypot(one.middle.1 - burn.place.1);
         let seen = look
             .crystals
@@ -600,6 +653,10 @@ impl Miner {
             .min_by(|one, other| away(one).total_cmp(&away(other)))
             .filter(|one| away(one) < 0.07);
         if let Some(one) = seen {
+            if !burn.is_seen {
+                (burn.first, burn.best, burn.best_at) = (one.size, one.size, self.now);
+            }
+            burn.is_seen = true;
             burn.place = one.middle;
             burn.seen_at = self.now;
             burn.size = one.size;
@@ -612,7 +669,12 @@ impl Miner {
         let unseen_for = self.now - burn.seen_at;
         // The smoke hides it for a while too, so it is only gone once the flame had the time for the rest.
         let rest = (burn.size / burn.first - BREAKS_AT).max(0.0) * WHOLE_MELTS_IN;
-        let is_gone = unseen_for > UNSEEN_FOR.max(rest);
+        let is_hard = burn.known.is_some_and(|known| HARD_TO_SEE.contains(&known));
+        let is_gone = if is_hard {
+            unseen_for > UNSEEN_FOR && time > BURNS_UNSEEN
+        } else {
+            unseen_for > UNSEEN_FOR.max(rest)
+        };
         let patience = if burn.best < burn.first {
             0.0
         } else {
@@ -624,8 +686,9 @@ impl Miner {
             return;
         }
         let (known, here) = (burn.known, self.pose.map(|pose| pose.at));
+        let was_seen = burn.is_seen;
         self.burn = None;
-        if is_gone {
+        if is_gone && was_seen {
             self.flying.push(self.now);
         }
         let (Some(number), Some(here)) = (known, here) else {
