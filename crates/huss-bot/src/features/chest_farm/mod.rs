@@ -68,10 +68,16 @@ fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
 }
 
-// In the room, a respawn leads back to its entrance.
-fn leaves_room(context: &Context) -> Outcome<bool> {
+// In the room, a respawn leads back to its entrance. The piles show the room also where the words can't
+// be read.
+fn leaves_room(context: &Context, eye: &Eye) -> Outcome<bool> {
     match context.go_to_plot() {
-        Err(Halt::Failed(_)) if in_room(&*context.grab()?).map_err(Halt::Unreadable)? => Ok(false),
+        Err(Halt::Failed(_))
+            if in_room(&*context.grab()?).map_err(Halt::Unreadable)?
+                || look_from_above(context, eye)? =>
+        {
+            Ok(false)
+        }
         outcome => outcome.map(|()| true),
     }
 }
@@ -322,7 +328,7 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
             return Ok(true);
         }
         context.retry(NO_ROOM);
-        match leaves_room(context) {
+        match leaves_room(context, eye) {
             Ok(true) => {}
             Ok(false) => return go_in(context, eye),
             Err(Halt::Failed(_)) => return failed(NO_ROOM),
@@ -344,7 +350,7 @@ fn run(context: &Context) -> Outcome {
     let eye = context.eye()?;
     let mut has_shot = is_inside(&*context.grab()?).map_err(Halt::Unreadable)?;
     loop {
-        let is_in = if std::mem::take(&mut has_shot) || !leaves_room(context)? {
+        let is_in = if std::mem::take(&mut has_shot) || !leaves_room(context, eye)? {
             go_in(context, eye)?
         } else if wait_for_chest(context)? {
             enter(context, eye)?
@@ -423,7 +429,8 @@ mod tests {
             Cue::ShowUntil(Key::S, room),
         ];
         let offline = playing(stays, true);
-        assert!(matches!(leaves_room(&offline.context), Ok(false)));
+        let eye = Eye::load().expect("a model Windows can run");
+        assert!(matches!(leaves_room(&offline.context, &eye), Ok(false)));
     }
 
     #[test]
