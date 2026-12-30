@@ -1735,6 +1735,91 @@ mod tests {
         assert!(matches!(miner.crystals[23].there, There::Gone(_)));
     }
 
+    // Burns at crystal 23 and shows it in these sizes, in hundredths of the window height. 0 is a look without it.
+    fn burn_through(miner: &mut Miner, sizes: &[f64]) {
+        let (_, pose) = miner_before(23, (1.45, 0.6));
+        let middle = pose.place(CRYSTALS[23]);
+        miner.pose = Some(pose);
+        for size in sizes.iter().map(|size| size / 100.0) {
+            let crystals = (size > 0.0).then_some(Crystal { middle, size });
+            let look = Look {
+                crystals: crystals.into_iter().collect(),
+                ..Look::default()
+            };
+            miner.now += 0.055;
+            miner.keep_burning(&look, (0.0, 0.0));
+            if miner.burn.is_none() {
+                miner.start_burning(&look, miner.pose);
+            }
+        }
+    }
+
+    // Two burns from a live test. Something covered half of the crystal in one look, and in the first ones.
+    #[test]
+    fn a_crystal_that_was_half_covered_still_melts() {
+        let in_one_look = [
+            13.2, 13.2, 13.1, 13.0, 13.0, 13.0, 12.8, 12.4, 12.1, 8.1, 0.0, 0.0, 11.9, 11.6, 11.4,
+            11.3, 10.7, 10.2, 10.0, 9.5, 9.4, 9.1, 8.6, 8.7, 8.2, 7.7,
+        ];
+        let at_first = [
+            7.0, 13.1, 16.8, 18.5, 18.0, 17.1, 16.1, 15.8, 15.5, 15.3, 14.9, 14.6, 14.2, 13.7,
+            13.3, 13.0, 12.6, 12.8, 12.3, 11.6, 11.3, 10.9, 10.0, 9.8, 9.5,
+        ];
+        for sizes in [&in_one_look[..], &at_first] {
+            let mut miner = Miner::new();
+            burn_through(&mut miner, sizes);
+            assert_eq!(miner.crystals[23].misses, 0, "it gave up on {sizes:?}");
+        }
+    }
+
+    // Something low hid the last bit of it from the flame.
+    #[test]
+    fn it_soon_leaves_a_crystal_that_no_longer_melts() {
+        let sizes = [
+            13.3, 13.3, 13.3, 13.3, 13.1, 12.9, 12.7, 12.3, 12.0, 11.9, 11.6, 11.3, 11.1, 10.8,
+            10.8, 10.3, 10.3, 10.4, 10.2, 10.1, 9.8, 9.3, 8.9, 8.5, 8.3, 7.9, 7.7, 7.2, 7.0, 6.5,
+            6.3, 6.1, 6.0, 6.0, 6.1, 6.1, 6.1, 6.0, 6.1, 6.1, 6.2, 6.2, 6.1, 5.8, 5.7, 5.7,
+        ];
+        let mut miner = Miner::new();
+        burn_through(&mut miner, &sizes);
+        assert_eq!(miner.crystals[23].misses, 1);
+    }
+
+    // It takes no longer than the rest of it, because it doesn't grow back.
+    #[test]
+    fn it_does_not_wait_long_for_a_crystal_that_was_half_melted() {
+        let mut miner = Miner::new();
+        burn_through(
+            &mut miner,
+            &[13.2, 13.2, 13.1, 13.0, 13.0, 12.8, 12.4, 12.1],
+        );
+        miner.burn = None;
+        burn_through(
+            &mut miner,
+            &[6.9, 6.9, 6.8, 6.7, 6.8, 6.6, 6.4, 5.9, 5.7, 5.4],
+        );
+        assert!(!matches!(miner.crystals[23].there, There::Gone(_)));
+        burn_through(&mut miner, &[0.0; 6]);
+        assert!(matches!(miner.crystals[23].there, There::Gone(_)));
+    }
+
+    // The table has the foot of a crystal, and it sees the middle of it higher up.
+    #[test]
+    fn it_does_not_walk_until_the_crystal_is_out_of_sight() {
+        let (mut miner, pose) = miner_before(23, (1.57, 0.43));
+        let place = pose.place(CRYSTALS[23]);
+        let middle = (place.0, AIM_TOP + 0.05);
+        assert!(place.1 > middle.1 + 0.01, "{place:?}");
+        let look = Look {
+            crystals: vec![Crystal { middle, size: 0.12 }],
+            ..Look::default()
+        };
+        miner.start_burning(&look, Some(pose));
+        assert!(miner.burn.is_some());
+        assert!(!miner.keeps(pose, (0, 1)), "it walks away from it");
+        assert!(miner.keeps(pose, (0, -1)));
+    }
+
     // 243 crystals in our recordings.
     #[test]
     fn it_does_not_expect_a_crystal_too_early() {
