@@ -1039,7 +1039,7 @@ fn beside(way: Way) -> Vec<Way> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::map::{ENTRANCE, HIGH_CRYSTALS, LIGHTS};
+    use super::super::map::{ENTRANCE, HARD_TO_SEE, HIGH_CRYSTALS, LIGHTS};
     use super::*;
 
     const LOOK: f64 = 1.0 / 30.0;
@@ -1236,7 +1236,10 @@ mod tests {
             };
             for (number, &spot) in self.true_crystals.iter().enumerate() {
                 let size = self.crystals[number].0;
-                if size > 0.0 {
+                // It misses these for seconds at a time.
+                let phase = (self.now * 0.7 + number as f64 * 0.37).sin();
+                let is_missed = HARD_TO_SEE.contains(&number) && phase < 0.6;
+                if size > 0.0 && !is_missed {
                     look.crystals.extend(see(spot, 0.08).map(|middle| Crystal {
                         middle,
                         size: size * 0.11,
@@ -1401,6 +1404,9 @@ mod tests {
             ((0.85, 0.36), (0.636, 0.671)),
             ((-0.64, -0.38), (-0.811, -0.726)),
             ((1.92, -0.05), (1.606, -0.149)),
+            // The row of carts, and the lamp of a statue.
+            ((1.92, 0.7), (1.57, 0.864)),
+            ((1.98, 0.78), (2.463, 0.897)),
         ];
         for (from, crystal) in stopped {
             assert!(
@@ -1409,6 +1415,64 @@ mod tests {
             );
         }
         assert!(mine.is_clear((1.1, -0.28), (1.153, 0.018), 1.0));
+    }
+
+    fn miner_before(number: usize, at: Spot) -> (Miner, Pose) {
+        let mut miner = Miner::new();
+        let pose = Pose::level(at, Pose::usual().yaw);
+        miner.pose = Some(pose);
+        miner.share = 1.0;
+        miner.goal = Some(number);
+        (miner, pose)
+    }
+
+    #[test]
+    fn it_fires_when_it_stands_in_front_of_its_goal() {
+        let (mut miner, pose) = miner_before(17, (1.37, 2.58));
+        let look = Look {
+            crystals: vec![Crystal {
+                middle: pose.place(CRYSTALS[17]),
+                size: 0.1,
+            }],
+            ..Look::default()
+        };
+        miner.start_burning(&look, miner.pose);
+        assert_eq!(miner.burn.and_then(|burn| burn.known), Some(17));
+    }
+
+    #[test]
+    fn it_melts_a_crystal_that_the_model_misses() {
+        let (mut miner, _) = miner_before(20, (2.08, 1.4));
+        miner.start_burning(&Look::default(), miner.pose);
+        assert_eq!(miner.burn.as_ref().and_then(|burn| burn.known), Some(20));
+        for _ in 0..(1.8 / LOOK) as usize {
+            miner.now += LOOK;
+            miner.keep_burning(&Look::default(), (0.0, 0.0));
+        }
+        assert!(miner.burn.is_some(), "it left it half melted");
+        for _ in 0..(0.6 / LOOK) as usize {
+            miner.now += LOOK;
+            miner.keep_burning(&Look::default(), (0.0, 0.0));
+        }
+        assert!(matches!(miner.crystals[20].there, There::Gone(_)));
+    }
+
+    #[test]
+    fn a_crystal_beside_its_place_is_not_gone() {
+        let (mut miner, pose) = miner_before(4, (-1.3, 0.2));
+        let spot = CRYSTALS[4];
+        let look = Look {
+            crystals: vec![Crystal {
+                middle: pose.place((spot.0 + 2.4 * TILE, spot.1)),
+                size: 0.1,
+            }],
+            ..Look::default()
+        };
+        for _ in 0..20 {
+            miner.now += LOOK;
+            miner.see_crystals(&look, pose);
+        }
+        assert!(!matches!(miner.crystals[4].there, There::Gone(_)));
     }
 
     // Only number 26 stands behind a statue.

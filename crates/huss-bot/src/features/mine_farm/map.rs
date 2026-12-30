@@ -192,6 +192,9 @@ const TALL: [(f64, f64, f64); 30] = [
     (-0.71, 1.98, 0.08),
 ];
 
+// The model misses these in a third to nearly all of the looks, most of them pale in front of the green wall.
+pub const HARD_TO_SEE: [usize; 5] = [5, 19, 20, 25, 28];
+
 pub const PRESS: Spot = (-0.79, 1.06);
 // Where the top of it shows from above.
 pub const PRESS_MIDDLE: Spot = (-0.837, 1.264);
