@@ -1494,18 +1494,40 @@ mod tests {
     }
 
     fn play(world: &mut World, seconds: f64) {
+        play_late(world, seconds, LATE);
+    }
+
+    // Returns how often it jumped.
+    fn play_late(world: &mut World, seconds: f64, late: usize) -> usize {
         let mut miner = Miner::new();
-        let mut late = vec![Act::default(); LATE];
+        let mut late = vec![Act::default(); late];
+        let mut jumps = 0;
         while world.now < seconds {
             let look = world.seen();
             late.push(miner.next(&look, LOOK));
             let act = late.remove(0);
+            jumps += usize::from(act.jumps);
             world.act(act);
         }
+        jumps
     }
 
     fn setting(name: &str, usual: u32) -> u32 {
         std::env::var(name).map_or(usual, |value| value.parse().expect("a whole number"))
+    }
+
+    // On a busy computer the picture shows what the keys did a quarter of a second ago.
+    #[test]
+    fn it_feels_no_walls_where_there_are_none() {
+        let jumps: usize = [1, 3, 5]
+            .into_iter()
+            .map(|seed| {
+                let mut world = World::new(seed);
+                world.things.clear();
+                play_late(&mut world, 120.0, 2 * LATE)
+            })
+            .sum();
+        assert!(jumps < 10, "it jumped {jumps} times");
     }
 
     #[test]
