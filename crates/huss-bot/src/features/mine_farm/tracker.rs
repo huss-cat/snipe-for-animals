@@ -17,7 +17,8 @@ const LOOKS_FITTING: f64 = 0.8 * TILE;
 const STRAY: f64 = 0.12;
 const IN_WALL: f64 = 0.3;
 const MISSING: f64 = 0.6;
-const WELL_IN_SIGHT: f64 = 0.06;
+// A light is well in sight up to there, in window heights from the middle.
+const SIGHT: (f64, f64) = (0.7, 0.36);
 // From the same place it sees the same again, which proves nothing new. Most of it counts by how far
 // it walked, in window heights.
 const LOOKS_A_SECOND: f64 = 1.0;
@@ -130,9 +131,9 @@ impl Dice {
 }
 
 // A light that should be well in sight there, but isn't.
-fn is_missing(place: Place, seen: &[(Kind, Place)]) -> bool {
-    place.0.abs() < 0.76 - WELL_IN_SIGHT
-        && place.1.abs() < 0.42 - WELL_IN_SIGHT
+fn is_missing(place: Place, seen: &[(Kind, Place)], side: f64) -> bool {
+    place.0.abs() < side.min(SIGHT.0)
+        && place.1.abs() < SIGHT.1
         && !seen
             .iter()
             .any(|&(kind, other)| kind == Kind::Light && apart(other, place) < 0.1)
@@ -143,7 +144,7 @@ fn is_near(one: Pose, other: Pose) -> bool {
 }
 
 // The only place in the whole mine that explains this look, whatever it believed before.
-fn only_place(mine: &Mine, seen: &[(Kind, Place)]) -> Option<Pose> {
+fn only_place(mine: &Mine, seen: &[(Kind, Place)], side: f64) -> Option<Pose> {
     let least = POOR_THING * seen.len() as f64;
     let mut places: Vec<(f64, Pose)> = Vec::new();
     for way in 0..WAYS {
@@ -162,7 +163,7 @@ fn only_place(mine: &Mine, seen: &[(Kind, Place)]) -> Option<Pose> {
                 let fits: f64 = offs.iter().map(fit).sum();
                 if fits > least && mine.is_open(at) {
                     let pose = Pose { at, ..from };
-                    places.push((fits + missing_lights(pose, seen), pose));
+                    places.push((fits + missing_lights(pose, seen, side), pose));
                 }
             }
         }
@@ -175,9 +176,10 @@ fn only_place(mine: &Mine, seen: &[(Kind, Place)]) -> Option<Pose> {
     (best.0 - second > CLEARLY).then_some(best.1)
 }
 
-fn missing_lights(pose: Pose, seen: &[(Kind, Place)]) -> f64 {
-    let is_missed =
-        |&light: &Spot| apart(light, pose.at) < pose.high && is_missing(pose.place(light), seen);
+fn missing_lights(pose: Pose, seen: &[(Kind, Place)], side: f64) -> f64 {
+    let is_missed = |&light: &Spot| {
+        apart(light, pose.at) < pose.high && is_missing(pose.place(light), seen, side)
+    };
     MISSING.ln() * Kind::Light.known().filter(is_missed).count() as f64
 }
 
@@ -193,6 +195,8 @@ pub struct Tracker {
     anchor: Option<Anchor>,
     searched: f64,
     elsewhere: Option<Pose>,
+    // How far to the side nothing covers the picture, in window heights.
+    pub side: f64,
 }
 
 impl Tracker {
@@ -208,6 +212,7 @@ impl Tracker {
             anchor: None,
             searched: 0.0,
             elsewhere: None,
+            side: f64::INFINITY,
         };
         let even = 1.0 / GUESSES as f64;
         for _ in 0..GUESSES {
@@ -353,7 +358,7 @@ impl Tracker {
                 fits += one;
             }
             if !seen.is_empty() {
-                fits += missing_lights(*pose, seen);
+                fits += missing_lights(*pose, seen, self.side);
             }
             guess.weight *= (fits * count).exp();
         }
@@ -372,7 +377,7 @@ impl Tracker {
             return;
         }
         self.searched = 0.0;
-        let Some(pose) = only_place(mine, seen) else {
+        let Some(pose) = only_place(mine, seen, self.side) else {
             return;
         };
         if is_near(pose, self.best().0) {

@@ -117,6 +117,25 @@ const SAME_PLACE: f64 = 0.02;
 const BREAKS_AT: f64 = 0.42;
 const WHOLE_MELTS_IN: f64 = 3.0;
 
+// How far from the middle no button covers the picture, in window heights.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Free {
+    pub side: f64,
+    pub top: f64,
+}
+
+impl Free {
+    pub const USUAL: Self = Self {
+        side: f64::INFINITY,
+        top: f64::NEG_INFINITY,
+    };
+
+    pub fn holds(self, place: Place, edge: f64) -> bool {
+        let (side, top) = (self.side.min(AIM_SIDE), self.top.max(AIM_TOP));
+        place.0.abs() < side - edge && (top + edge..AIM_BOTTOM - edge).contains(&place.1)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Crystal {
     pub middle: Place,
@@ -209,6 +228,7 @@ pub struct Miner {
     // What a step costs on every square.
     costs: Vec<u32>,
     made_for: (u32, i32),
+    free: Free,
     path: Pathfinder,
     // The ways it held, and since when.
     held: VecDeque<(f64, Way)>,
@@ -262,14 +282,6 @@ fn regrown(seconds: f64) -> f64 {
     })
 }
 
-fn is_aimable(place: Place) -> bool {
-    is_well_inside(place, 0.0)
-}
-
-fn is_well_inside(place: Place, edge: f64) -> bool {
-    place.0.abs() < AIM_SIDE - edge && (AIM_TOP + edge..AIM_BOTTOM - edge).contains(&place.1)
-}
-
 fn seen_things(look: &Look) -> Vec<(Kind, Place)> {
     let crystals = look.crystals.iter().map(|one| (Kind::Crystal, one.middle));
     let lights = look.lights.iter().map(|&place| (Kind::Light, place));
@@ -309,6 +321,7 @@ impl Miner {
             to_press: Vec::new(),
             costs: vec![1; mine.count()],
             made_for: (u32::MAX, 0),
+            free: Free::USUAL,
             path: Pathfinder::default(),
             held: VecDeque::new(),
             now: 0.0,
@@ -356,7 +369,7 @@ impl Miner {
                             && !self.mine.is_tight(at)
                             && !is_dark(&self.mine, at, yaw)
                             && self.mine.is_clear(at, crystal, room)
-                            && is_well_inside(view(at).place(crystal), STANDS_INSIDE)
+                            && self.free.holds(view(at).place(crystal), STANDS_INSIDE)
                             && known.bad.iter().all(|&bad| apart(bad, at) > BAD_SPOT)
                     })
                     .collect();
@@ -380,7 +393,8 @@ impl Miner {
         let is_lit = || {
             LIGHTS.iter().any(|&light| {
                 let place = pose.place(light);
-                place.0.abs() < LIGHT_IN_SIGHT.0 && place.1.abs() < LIGHT_IN_SIGHT.1
+                place.0.abs() < LIGHT_IN_SIGHT.0.min(self.free.side)
+                    && place.1.abs() < LIGHT_IN_SIGHT.1
             })
         };
         if is_dark(&self.mine, at, yaw) {
@@ -502,9 +516,10 @@ impl Miner {
         let sees_nothing = look.lights.is_empty()
             && look.crystals.is_empty()
             && (self.share < SURE || is_dark(&self.mine, pose.at, pose.yaw));
+        let free = self.free;
         for (number, known) in self.crystals.iter_mut().enumerate() {
             let place = pose.place(CRYSTALS[number]);
-            if !is_aimable(place) || burning == Some(number) {
+            if !free.holds(place, 0.0) || burning == Some(number) {
                 continue;
             }
             let nearest = look
@@ -633,7 +648,7 @@ impl Miner {
                 (0..CRYSTALS.len()).find(|&number| apart(CRYSTALS[number], at) < SAME_CRYSTAL)
             });
             let far = apart(known.map_or(at, |number| CRYSTALS[number]), view.at);
-            if far > REACH || !is_well_inside(one.middle, STARTS_INSIDE) {
+            if far > REACH || !self.free.holds(one.middle, STARTS_INSIDE) {
                 continue;
             }
             let is_goal = known.is_some() && known == self.goal;
@@ -683,7 +698,7 @@ impl Miner {
         let (at, crystal) = (CRYSTALS[number], &self.crystals[number]);
         let place = pose.place(at);
         let is_in_reach = apart(at, pose.at) < STANDS_WITHIN
-            && is_well_inside(place, STARTS_INSIDE)
+            && self.free.holds(place, STARTS_INSIDE)
             && self.mine.is_clear(pose.at, at, STARTS_CLEAR);
         let is_bad = crystal
             .bad
@@ -745,7 +760,7 @@ impl Miner {
         };
         let is_stuck =
             time > POINTER_ARRIVES + NO_SHRINKING && unseen_for < UNSEEN_FOR && !burn.is_melting();
-        let is_out = !is_aimable(burn.place);
+        let is_out = !self.free.holds(burn.place, 0.0);
         if !is_gone && !is_stuck && !is_out && time < LONGEST_BURN {
             return;
         }
@@ -790,7 +805,7 @@ impl Miner {
         let place = (burn.place.0 + to.0 - from.0, burn.place.1 + to.1 - from.1);
         (far < REACH || far < apart(pose.at, crystal))
             && self.mine.is_clear(next.at, crystal, STARTS_CLEAR)
-            && is_well_inside(place, STARTS_INSIDE)
+            && self.free.holds(place, STARTS_INSIDE)
     }
 
     fn way_along(&self, field: &Field, pose: Pose) -> Option<Way> {
@@ -1015,6 +1030,15 @@ impl Miner {
             tank: self.last.tank,
             ..Look::default()
         };
+    }
+
+    // The window can get another shape while it plays.
+    pub fn sees_through(&mut self, free: Free) {
+        if free != self.free {
+            self.free = free;
+            self.tracker.side = free.side;
+            self.made_for = (u32::MAX, 0);
+        }
     }
 
     pub fn is_at_press(&self) -> bool {
@@ -1915,7 +1939,7 @@ mod tests {
             let pose = Pose::level(beside(crystal, tiles), 0.0);
             miner.pose = Some(pose);
             let middle = pose.place(crystal);
-            assert!(is_well_inside(middle, STARTS_INSIDE));
+            assert!(miner.free.holds(middle, STARTS_INSIDE));
             let look = Look {
                 crystals: vec![Crystal { middle, size: 0.11 }],
                 ..Look::default()

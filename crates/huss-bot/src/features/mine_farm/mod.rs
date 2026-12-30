@@ -189,6 +189,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             take_flamethrower(context)?;
             continue;
         }
+        miner.sees_through(screen::free(&frame));
         let view = eye.look(&frame).map_err(Halt::Unreadable)?;
         let look = Look {
             crystals: view.crystals,

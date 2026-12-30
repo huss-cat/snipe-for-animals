@@ -1,3 +1,4 @@
+use super::miner::Free;
 use crate::actions::equip::paw_button;
 use crate::text::{Ink, letters, read_area};
 use wda_core::{Image, Rect, Result};
@@ -26,7 +27,7 @@ const PROMPT_SCALES: [f64; 2] = [2.0, 3.0];
 const CLOSING: [f64; 4] = [0.35, 0.0, 0.35, 0.12];
 const WORD_HEIGHTS: [f64; 2] = [60.0, 90.0];
 const COUNTDOWN_HEIGHTS: [f64; 4] = [180.0, 220.0, 260.0, 320.0];
-// The game draws the bar with the items in pixels. From this width on it has its full size.
+// The game draws the shop button and the bar with the items in pixels. From this width on they have their full size.
 const FULL_SIZE_FROM: f64 = 1280.0;
 // Other sizes to try, in twentieths.
 const ITEM_SIZES: std::ops::RangeInclusive<u32> = 10..=40;
@@ -157,11 +158,18 @@ fn has_press(frame: &Image, column: u32) -> bool {
     (0..PRESS_LOOKS).filter(is_golden).count() as f64 >= IS_PRESS * f64::from(PRESS_LOOKS)
 }
 
+pub fn free(_: &Image) -> Free {
+    Free::USUAL
+}
+
+fn bar_size(frame: &Image) -> f64 {
+    (f64::from(frame.width) / FULL_SIZE_FROM).min(1.0)
+}
+
 // The game puts a white frame around the item in hand.
 pub fn has_item_in_hand(frame: &Image) -> bool {
-    let usual = (f64::from(frame.width) / FULL_SIZE_FROM).min(1.0);
     let others = ITEM_SIZES.map(|size| f64::from(size) / 20.0);
-    std::iter::once(usual)
+    std::iter::once(bar_size(frame))
         .chain(others)
         .any(|size| has_item_frame(frame, size))
 }
@@ -288,6 +296,23 @@ mod tests {
             assert!(in_mine(&frame), "{name}");
             assert!(has_item_in_hand(&frame), "{name}");
             assert_eq!(closes_in(&frame).expect("a frame"), left, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_stays_off_the_buttons() {
+        // The inner corners of the shop and of the last button at the top, in pixels.
+        for (name, shop, top) in [
+            ("mine-916x616.jpg", (91.0, 270.0), (364.0, 56.0)),
+            ("mine-1038x775.jpg", (100.0, 340.0), (364.0, 56.0)),
+            ("mine-1294x727.jpg", (119.0, 305.0), (364.0, 56.0)),
+        ] {
+            let frame = load(name);
+            let (width, height) = (f64::from(frame.width), f64::from(frame.height));
+            for button in [shop, top] {
+                let place = ((button.0 - width / 2.0) / height, button.1 / height - 0.5);
+                assert!(!free(&frame).holds(place, 0.0), "{name}: {button:?}");
+            }
         }
     }
 
