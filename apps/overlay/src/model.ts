@@ -32,7 +32,7 @@ export interface FeatureSnapshot {
   readonly hotkeyTaken: boolean;
 }
 
-export type Menu = "targets" | "settings";
+export type Menu = "targets" | "next" | "settings";
 export type Size = "small" | "medium" | "large";
 export type Watch = "watching" | "robloxClosed" | "cantWatch";
 
@@ -152,9 +152,19 @@ export const zoneOf = (target: TargetSnapshot | undefined) =>
 
 const notInIndex = "Not in index";
 
+export const picksNext = (target: TargetSnapshot | undefined) =>
+  target?.choiceName === "When finished";
+
 function goalLine(feature: FeatureSnapshot): Line | undefined {
   const target = feature.targets[feature.target];
   if (!target?.goal) return;
+  if (picksNext(target)) {
+    const next = target.choice > 0 ? target.choices[target.choice] : undefined;
+    return {
+      text: next === undefined ? target.goal : `${target.goal}. Then ${next}`,
+      failed: false,
+    };
+  }
   const zone = zoneOf(target);
   if (zone === undefined) {
     const rarity = target.choice > 0 ? target.choices[target.choice] : undefined;
@@ -169,6 +179,9 @@ export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | un
   const { error } = feature;
   if (error !== null) return { text: `Stopped. ${sentence(error)}`, failed: true };
   if (feature.state === "running") return { text: feature.status || "Starting", failed: false };
+  if (snapshot.settings.open === "next" && picksNext(feature.targets[feature.target])) {
+    return { text: "Pick what starts when the mine closes", failed: false };
+  }
   if (feature.state !== "paused") return goalLine(feature);
   if (isBusy(snapshot)) return { text: "Waiting", failed: false };
   if (snapshot.roblox === "missing" || snapshot.roblox === "reopening") {

@@ -19,6 +19,7 @@ import {
   formatCount,
   isBusy,
   type Line,
+  picksNext,
   rowLine,
   rowState,
   type Snapshot,
@@ -97,8 +98,10 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
   const RowIcon = icons[feature.id] ?? BoltIcon;
   const line = rowLine(feature, snapshot);
   const locked = isBusy(snapshot);
-  const open = snapshot.settings.open === "targets";
-  const zone = zoneOf(feature.targets[feature.target]);
+  const target = feature.targets[feature.target];
+  const menu = picksNext(target) ? "next" : "targets";
+  const open = snapshot.settings.open === menu;
+  const zone = zoneOf(target);
   const label = (
     <>
       <span className="icon">
@@ -112,14 +115,14 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
   );
   return (
     <div className="item" data-state={rowState(feature, snapshot)} data-failed={line?.failed}>
-      {feature.targets.length > 1 ? (
+      {feature.targets.length > 1 || menu === "next" ? (
         <button
           type="button"
           className="aim"
           aria-expanded={open}
           disabled={locked}
           data-clickable={locked ? undefined : true}
-          onClick={() => void invoke("show", { menu: open ? null : "targets" })}
+          onClick={() => void invoke("show", { menu: open ? null : menu })}
         >
           {label}
           {zone !== undefined && <Picture zone={zone} />}
@@ -188,6 +191,20 @@ function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boole
   );
 }
 
+function NextPicker({ feature, open }: { feature: FeatureSnapshot; open: boolean }) {
+  const target = feature.targets[feature.target];
+  return target ? (
+    <ZoneGrid
+      name={`card-${target.id}`}
+      label={target.choiceName}
+      zones={target.choices}
+      chosen={target.choice}
+      open={open}
+      onChoose={(choice) => void invoke("choose", { id: target.id, choice })}
+    />
+  ) : null;
+}
+
 function StatList({ stats, statsKey }: { stats: Stats | null; statsKey: string | undefined }) {
   const [shown, setShown] = useState({ stats, statsKey });
   if (stats && stats !== shown.stats) setShown({ stats, statsKey });
@@ -236,6 +253,7 @@ export function Card({
 }) {
   const busy = isBusy(snapshot);
   const aimed = snapshot.features.find((feature) => feature.targets.length > 1);
+  const ending = snapshot.features.find((feature) => picksNext(feature.targets[feature.target]));
   const { update } = snapshot;
   const installing = update.state === "installing";
   return (
@@ -272,6 +290,7 @@ export function Card({
             ))}
           </div>
           {aimed && <TargetPicker feature={aimed} open={snapshot.settings.open === "targets"} />}
+          {ending && <NextPicker feature={ending} open={snapshot.settings.open === "next"} />}
           <StatList stats={stats} statsKey={statsKey} />
           <Bottom snapshot={snapshot} />
         </>

@@ -83,5 +83,13 @@ export const mineFarm: FeatureSnapshot = {
   id: "mine-farm",
   name: "Mine farm",
   hotkey: "F4",
-  targets: [only("mine-farm")],
+  targets: [
+    {
+      ...only("mine-farm"),
+      goal: "Needs Low graphics",
+      choiceName: "When finished",
+      choices: ["Nothing", "Auto x2", "Auto catch", "Animal farm", "Chest farm"],
+      choice: 3,
+    },
+  ],
 };

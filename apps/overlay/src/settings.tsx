@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useState } from "react";
 import { MinusIcon, PlusIcon } from "./icons";
-import type { FeatureSnapshot, Size, Snapshot } from "./model";
+import { type FeatureSnapshot, picksNext, type Size, type Snapshot } from "./model";
 import { ZoneChip, ZoneGrid } from "./zones";
 
 const sizes: readonly (readonly [Size, string])[] = [
@@ -129,7 +129,7 @@ export function Settings({ snapshot }: { snapshot: Snapshot }) {
   const [openChoices, setOpenChoices] = useState<string>();
   const choosable = features
     .flatMap((feature) => feature.targets)
-    .filter((target) => target.choices.length > 0);
+    .filter((target) => target.choices.length > 0 && !picksNext(target));
   return (
     <>
       <div className="head">

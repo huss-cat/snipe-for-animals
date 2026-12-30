@@ -118,6 +118,7 @@ export const fixtures = {
     settings: { ...base.settings, open: "targets" },
     features: [{ ...autoTrain, state: "paused" }, autoCatch, animalFarm],
   },
+  next: { ...base, settings: { ...base.settings, open: "next" } },
   downloading: { ...farming, update: { state: "downloading", percent: 42 } },
   downloadingUnsized: { ...base, update: { state: "downloading", percent: null } },
   readyRunning: { ...farming, update: { state: "ready", version: "0.2.0" } },
