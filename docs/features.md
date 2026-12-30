@@ -24,7 +24,7 @@ An update from 0.3.1 or older resets your keys once, because some of the old one
 
 ## Graphics
 
-Every time a feature starts, Huss presses Roblox's own shortcut Shift+F10 ten times, which sets the graphics to the lowest step. Then the game looks the same for everyone who uses Huss, and problems are easier to find and fix. Huss doesn't set them back when you stop. Turn them up again under Graphics Quality in Roblox's settings.
+Every time a feature starts, Huss presses Roblox's own shortcut Shift+F10 ten times, which sets the graphics to the lowest step. Roblox ignores the shortcut while Graphics Mode is on Automatic. Then the game looks the same for everyone who uses Huss, and problems are easier to find and fix. Huss doesn't set them back when you stop. Turn them up again under Graphics Quality in Roblox's settings.
 
 ## How Huss finds animals
 
