@@ -11,7 +11,7 @@ export const snapshots = [
         "state": "off",
         "stats": null,
         "status": "Sniping in Snow",
-        "error": null,
+        "ending": null,
         "hotkeyTaken": false,
         "target": 0,
         "targets": [
@@ -83,7 +83,10 @@ export const snapshots = [
           "runSeconds": 4320
         },
         "status": "Sniping in Snow",
-        "error": "Never hit an animal",
+        "ending": {
+          "end": "failed",
+          "text": "Never hit an animal"
+        },
         "hotkeyTaken": true,
         "target": 0,
         "targets": [
@@ -145,7 +148,10 @@ export const snapshots = [
         "state": "running",
         "stats": null,
         "status": "Sniping in Snow",
-        "error": null,
+        "ending": {
+          "end": "done",
+          "text": "Never hit an animal"
+        },
         "hotkeyTaken": false,
         "target": 0,
         "targets": [
@@ -212,7 +218,7 @@ export const snapshots = [
           "runSeconds": 4320
         },
         "status": "Sniping in Snow",
-        "error": "Never hit an animal",
+        "ending": null,
         "hotkeyTaken": true,
         "target": 0,
         "targets": [
@@ -274,7 +280,10 @@ export const snapshots = [
         "state": "off",
         "stats": null,
         "status": "Sniping in Snow",
-        "error": null,
+        "ending": {
+          "end": "failed",
+          "text": "Never hit an animal"
+        },
         "hotkeyTaken": false,
         "target": 0,
         "targets": [
@@ -341,7 +350,10 @@ export const snapshots = [
           "runSeconds": 4320
         },
         "status": "Sniping in Snow",
-        "error": "Never hit an animal",
+        "ending": {
+          "end": "done",
+          "text": "Never hit an animal"
+        },
         "hotkeyTaken": true,
         "target": 0,
         "targets": [

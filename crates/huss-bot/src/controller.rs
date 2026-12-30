@@ -3277,6 +3277,7 @@ pub(crate) mod tests {
             FeatureState::Running,
             FeatureState::Paused,
         ];
+        let ends = [None, Some(End::Failed), Some(End::Done)];
         let menus = [None, Some(Menu::Targets), Some(Menu::Settings)];
         let sizes = [Size::Small, Size::Medium, Size::Large];
         let watches = [
@@ -3310,7 +3311,10 @@ pub(crate) mod tests {
                             run_seconds: 4320,
                         }),
                         status: "Sniping in Snow".to_owned(),
-                        error: is_filled.then(|| "Never hit an animal".to_owned()),
+                        ending: ends[index % ends.len()].map(|end| Ending {
+                            end,
+                            text: "Never hit an animal".to_owned(),
+                        }),
                         hotkey_taken: is_filled,
                         target: 0,
                         targets: vec![TargetSnapshot {
