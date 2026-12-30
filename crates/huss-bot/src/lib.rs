@@ -5,7 +5,7 @@ pub mod features;
 mod fullscreen;
 pub mod hotkey;
 mod integrity;
-mod model;
+pub mod model;
 mod outbox;
 pub mod recorder;
 mod relaunch;
