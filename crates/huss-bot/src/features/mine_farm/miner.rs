@@ -1261,6 +1261,20 @@ mod tests {
         std::env::var(name).map_or(usual, |value| value.parse().expect("a whole number"))
     }
 
+    #[test]
+    fn it_walks_on_after_it_shut_itself_in() {
+        let mut miner = Miner::new();
+        let pose = Pose::level((2.08, 1.44), Pose::usual().yaw);
+        let around: Vec<Spot> = miner.mine.squares_around(pose.at, 0.2).collect();
+        for at in around.into_iter().filter(|&at| apart(at, pose.at) > 0.04) {
+            miner.mine.shut(at, 90.0);
+        }
+        // Far away, so that it has to get out.
+        miner.goal = Some(0);
+        assert_ne!(miner.walk(&Look::default(), pose), (0, 0));
+        assert_eq!(miner.goal, Some(0));
+    }
+
     // The bar for a release is 120 s for a tank and never 3 s in one place without melting. This only holds
     // what works so far. VISITS and MINUTES make it longer, and --nocapture shows every visit.
     #[test]
