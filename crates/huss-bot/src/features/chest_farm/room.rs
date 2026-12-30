@@ -1,15 +1,10 @@
 use crate::actions::walk::Place;
-use crate::model::{Model, Part};
+use crate::model::{Found, Model};
 use wda_core::{Image, Result};
 
 const MODEL: &[u8] = include_bytes!("../../../model/chest-farm.onnx");
 const WIDTH: u32 = 1024;
 const TALL: u32 = 640;
-const WHOLE_WINDOW: Part = Part {
-    window: 640.0,
-    top: 0.0,
-};
-const BOX_ROWS: usize = 4;
 const KINDS: usize = 6;
 const SURE: f32 = 0.5;
 // The line of a ring is thin and long, so the model is less sure where a piece of it ends.
@@ -19,7 +14,6 @@ const DRAGON_BODY: f64 = 0.85;
 const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
 const PILE_BODY: Place = (0.46, 0.38);
 const RING_PIECE_HALF: f64 = 0.0074;
-const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
 const BLINKING: usize = 3;
 
@@ -146,8 +140,19 @@ impl Eye {
     }
 
     fn look(&self, frame: &Image) -> Result<Vec<(Kind, Area)>> {
-        let picture = self.model.cut_out(frame, WHOLE_WINDOW)?;
-        Ok(found_in(&self.model.run(&picture, 1.0)?))
+        let least = |kind| {
+            if ORDER[kind] == Kind::Ring {
+                SURE_OF_RING
+            } else {
+                SURE
+            }
+        };
+        let found = self.model.find_in_window(frame, KINDS, least)?;
+        let area = |one: Found| Area::new(one.middle, one.turn, one.size.0, one.size.1);
+        Ok(found
+            .into_iter()
+            .map(|one| (ORDER[one.kind], area(one)))
+            .collect())
     }
 
     pub fn room(&self, frame: &Image) -> Result<Room> {
@@ -220,49 +225,6 @@ fn is_flashing(frame: &Image, pile: &Area) -> bool {
         }
     }
     lit * 2 > total
-}
-
-// Four rows place the boxes, one row for each kind says how likely it is, and the last one turns them.
-fn found_in(answer: &[f32]) -> Vec<(Kind, Area)> {
-    let boxes = answer.len() / (BOX_ROWS + KINDS + 1);
-    let row = |number: usize, at: usize| answer[number * boxes + at];
-    let mut found: Vec<(f32, Kind, Area)> = (0..boxes)
-        .filter_map(|at| {
-            let (number, share) = (0..KINDS)
-                .map(|number| (number, row(BOX_ROWS + number, at)))
-                .max_by(|one, other| one.1.total_cmp(&other.1))?;
-            let kind = ORDER[number];
-            let least = if kind == Kind::Ring {
-                SURE_OF_RING
-            } else {
-                SURE
-            };
-            (share >= least).then(|| {
-                let size = |number: usize| f64::from(row(number, at)) / WHOLE_WINDOW.window;
-                let middle = (
-                    size(0) - f64::from(WIDTH) / WHOLE_WINDOW.window / 2.0,
-                    size(1) - f64::from(TALL) / WHOLE_WINDOW.window / 2.0,
-                );
-                let turn = f64::from(row(BOX_ROWS + KINDS, at));
-                (share, kind, Area::new(middle, turn, size(2), size(3)))
-            })
-        })
-        .collect();
-    found.sort_by(|one, other| other.0.total_cmp(&one.0));
-    let mut kept: Vec<(Kind, Area)> = Vec::new();
-    for (_, kind, area) in found {
-        let is_known = kept.iter().any(|(other, better)| {
-            let (across, down) = (
-                area.middle.0 - better.middle.0,
-                area.middle.1 - better.middle.1,
-            );
-            *other == kind && across.hypot(down) < SAME * better.wide
-        });
-        if !is_known {
-            kept.push((kind, area));
-        }
-    }
-    kept
 }
 
 #[cfg(test)]
