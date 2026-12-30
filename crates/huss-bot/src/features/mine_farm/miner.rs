@@ -1,7 +1,7 @@
 // The choice of the next crystal, and walking on while one still burns, follow the Snipe For Animals Macro
 // by Jackappleteam, https://github.com/jackappleteam/snipe-for-animals-macro, under the GPL-3.0 in LICENSE
 // beside this file.
-use super::map::{CRYSTALS, Field, HARD_TO_SEE, Mine, PRESS, Spot, TILE, along, apart};
+use super::map::{CRYSTALS, Field, HARD_TO_SEE, LIGHTS, Mine, PRESS, Spot, TILE, along, apart};
 use super::place::{Kind, Pose};
 use super::tracker::Tracker;
 use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
@@ -30,6 +30,9 @@ const CLEAR_AT_GOAL: f64 = 0.8;
 const POINTER_ARRIVES: f64 = 0.5;
 const CAMERA_ROOM: [f64; 3] = [1.0 * TILE, 2.0 * TILE, 3.0 * TILE];
 const IN_THE_DARK: u32 = 4;
+const NO_LIGHT_IN_SIGHT: u32 = 3;
+const LIGHT_IN_SIGHT: (f64, f64) = (0.72, 0.4);
+const SEEN_BEFORE_TURNING: usize = 3;
 const SAME_CRYSTAL: f64 = 2.0 * TILE;
 const NEAR_CRYSTAL: f64 = 3.0 * TILE;
 const LOOKS_GONE: u32 = 4;
@@ -175,6 +178,8 @@ pub struct Miner {
     // The size of the way from one crystal to where the flame gets the next one.
     between: Vec<Vec<f64>>,
     to_press: Vec<f64>,
+    // What a step costs on every square.
+    costs: Vec<u32>,
     made_for: (u32, i32),
     path: Pathfinder,
     now: f64,
@@ -269,6 +274,7 @@ impl Miner {
             press: mine.field(&[], |_| 1),
             between: Vec::new(),
             to_press: Vec::new(),
+            costs: vec![1; mine.count()],
             made_for: (u32::MAX, 0),
             path: Pathfinder::default(),
             now: 0.0,
@@ -323,17 +329,33 @@ impl Miner {
                 (goals.len() >= least).then_some(goals)
             })
             .unwrap_or_default();
-        self.way_field(&goals, yaw)
+        self.way_field(&goals)
     }
 
-    fn way_field(&self, goals: &[Spot], yaw: f64) -> Field {
-        self.mine.field(goals, |at| {
-            if is_dark(&self.mine, at, yaw) {
-                IN_THE_DARK
-            } else {
-                1
-            }
-        })
+    fn way_field(&self, goals: &[Spot]) -> Field {
+        self.mine
+            .field(goals, |at| self.costs[self.mine.square(at)])
+    }
+
+    // With no light in the picture it soon doesn't know where it is.
+    fn cost(&self, at: Spot, yaw: f64) -> u32 {
+        let pose = Pose {
+            at,
+            ..self.pose.unwrap_or_else(|| Pose::level(at, yaw))
+        };
+        let is_lit = || {
+            LIGHTS.iter().any(|&light| {
+                let place = pose.place(light);
+                place.0.abs() < LIGHT_IN_SIGHT.0 && place.1.abs() < LIGHT_IN_SIGHT.1
+            })
+        };
+        if is_dark(&self.mine, at, yaw) {
+            IN_THE_DARK
+        } else if !is_lit() {
+            NO_LIGHT_IN_SIGHT
+        } else {
+            1
+        }
     }
 
     fn make_fields(&mut self, yaw: f64) {
@@ -342,11 +364,13 @@ impl Miner {
             return;
         }
         self.made_for = made_for;
+        let squares = (0..self.mine.count()).map(|square| self.mine.middle(square));
+        self.costs = squares.map(|at| self.cost(at, yaw)).collect();
         for number in 0..self.crystals.len() {
             self.crystals[number].field = self.field_to(number, yaw);
         }
         let front: Vec<Spot> = self.mine.squares_around(PRESS, PRESS_FRONT).collect();
-        self.press = self.way_field(&front, yaw);
+        self.press = self.way_field(&front);
         let to_press = |&from: &Spot| self.mine.left(&self.press, from).unwrap_or(f64::INFINITY);
         self.to_press = CRYSTALS.iter().map(to_press).collect();
         let left = |from: Spot, known: &Known| self.mine.left(&known.field, from);
@@ -961,7 +985,9 @@ impl Miner {
     fn straighten(&mut self) -> Option<f64> {
         let pose = self.pose?;
         let off = pose.off_usual();
-        if off.abs() < TURNS_FROM || self.sure_for < SURE_BEFORE_TURNING || self.burn.is_some() {
+        let seen = self.last.crystals.len() + self.last.lights.len();
+        let is_sure = self.sure_for > SURE_BEFORE_TURNING && seen >= SEEN_BEFORE_TURNING;
+        if off.abs() < TURNS_FROM || !is_sure || self.burn.is_some() {
             return None;
         }
         self.tracker.turned(off);

@@ -291,13 +291,17 @@ impl Mine {
         }
     }
 
-    fn square(&self, at: Spot) -> usize {
+    pub fn count(&self) -> usize {
+        self.ground.len()
+    }
+
+    pub fn square(&self, at: Spot) -> usize {
         let column = ((at.0 - LEFT) / SQUARE).clamp(0.0, self.wide as f64 - 1.0) as usize;
         let row = ((at.1 - BOTTOM) / SQUARE).clamp(0.0, FLOOR.len() as f64 - 1.0) as usize;
         row * self.wide + column
     }
 
-    fn middle(&self, square: usize) -> Spot {
+    pub fn middle(&self, square: usize) -> Spot {
         (
             LEFT + ((square % self.wide) as f64 + 0.5) * SQUARE,
             BOTTOM + ((square / self.wide) as f64 + 0.5) * SQUARE,
