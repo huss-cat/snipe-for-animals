@@ -11,7 +11,7 @@ use wda_core::{Error, Image};
 const ZOOM_PER_SECOND: f64 = 0.600;
 const LONG_ENOUGH_TO_AIM: f64 = 0.25;
 const AIM_TIME: Duration = Duration::from_millis(300);
-const ROLL_ON: f64 = 0.04;
+const ROLL_ON: f64 = 0.08;
 const FRAMES_AT_REST: u32 = 2;
 const NUDGES: u32 = 4;
 const AT_LEVEL: f64 = 0.01;
@@ -92,7 +92,8 @@ impl Context {
         })
     }
 
-    // The scope rolls on a little after the key goes up.
+    // The scope rolls on by up to 0.072 after the key goes up. Stopping short only needs a nudge on, and
+    // too far would need one back.
     fn zoom_toward_and(&self, level: f64, meanwhile: impl FnOnce() -> Outcome) -> Outcome {
         let Some(start) = self.zoom_now()? else {
             return meanwhile();
