@@ -42,7 +42,6 @@ const POINTER_LATE: f64 = 0.13;
 const BAD_SPOT: f64 = 2.5 * TILE;
 const FLIES_FOR: f64 = 4.2;
 const A_CRYSTAL: f64 = 1.0 / 30.0;
-const FULL: f64 = 0.999;
 // The press pays for every liter, so the last few aren't worth a walk.
 const ENOUGH: f64 = 0.955;
 const WORTH_IT: f64 = 0.35;
@@ -923,12 +922,17 @@ impl Miner {
         let is_close_to_press = self
             .pose
             .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA);
+        // The press takes no more than a full tank, so that crystal is better left for the next one.
+        let is_enough = look.tank >= ENOUGH;
+        if is_enough {
+            self.burn = None;
+        }
         self.keep_burning(look, walked);
         if let Some(pose) = self.pose {
             self.see_crystals(look, pose);
         }
         let has_just_missed = self.pose.is_none() && self.now - self.missed_at < TRIES_AGAIN;
-        if self.burn.is_none() && look.tank < FULL && !has_just_missed {
+        if self.burn.is_none() && !is_enough && !has_just_missed {
             self.start_burning(look, self.pose);
         }
         let (way, jumps) = match self.pose {
@@ -941,7 +945,7 @@ impl Miner {
         };
         self.last = look.clone();
         self.way = way;
-        let is_worth_it = look.tank >= ENOUGH || look.is_closing && look.tank > 0.0;
+        let is_worth_it = is_enough || look.is_closing && look.tank > 0.0;
         let collects = look.can_collect && is_close_to_press && is_worth_it;
         if collects {
             self.pressed_at = Some(self.now);
