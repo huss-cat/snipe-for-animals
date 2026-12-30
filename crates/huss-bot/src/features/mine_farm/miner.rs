@@ -1,8 +1,9 @@
 // The choice of the next crystal, and walking on while one still burns, follow the Snipe For Animals Macro
 // by Jackappleteam, https://github.com/jackappleteam/snipe-for-animals-macro, under the GPL-3.0 in LICENSE
 // beside this file.
-use super::map::{CRYSTALS, Field, LIGHTS, Mine, PRESS, Spot, TILE, along, apart};
+use super::map::{CRYSTALS, Field, Mine, PRESS, Spot, TILE, along, apart};
 use super::place::{Kind, Pose};
+use super::tracker::Tracker;
 use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
 use std::f64::consts::PI;
 
@@ -58,16 +59,17 @@ const STUCK_WITHIN: f64 = 1.0 * TILE;
 const WAITS_AT_GOAL: f64 = 0.7;
 const TRIES_AGAIN: f64 = 6.0;
 const WANDERS_FOR: f64 = 2.0;
+const BLIND_AFTER: f64 = 0.4;
+const BLIND_AFTER_KNOWN: f64 = 2.0;
+const TRIES_A_WAY_FOR: f64 = 1.5;
+const OUT_OF_THE_DARK: [Way; 4] = [(1, -1), (-1, -1), (0, -1), (1, 0)];
+const TURNS_FROM: f64 = 7.0;
+const SURE: f64 = 0.8;
+const SURE_BEFORE_TURNING: f64 = 1.5;
+const KNOWS_PLACE: f64 = 0.5;
+const KEEPS_PLACE: f64 = 0.25;
+const WANDERS_AHEAD: f64 = 8.0;
 const LONGEST_SCENE: f64 = 9.0;
-const SAME_WAY: f64 = 0.995;
-const GUESSES_AGREE: usize = 4;
-const REMEMBERS_FOR: f64 = 2.0;
-const ENOUGH_TO_TELL: f64 = 1.0;
-const RIGHT_PLACE: f64 = 0.4;
-const SURE_PLACE: f64 = 0.85;
-const LOOKS_AGAIN_FOR: f64 = 15.0;
-const LOST_WITHIN: f64 = 3.0;
-const LOST_FARTHER: f64 = 0.7;
 const NEARLY_GONE: f64 = 0.55;
 
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +82,7 @@ pub struct Crystal {
 pub struct Look {
     pub crystals: Vec<Crystal>,
     pub lights: Vec<Place>,
+    pub press: Option<Place>,
     // From 0 to 1.
     pub tank: f64,
     pub can_collect: bool,
@@ -93,6 +96,8 @@ pub struct Act {
     pub jumps: bool,
     pub burns: Option<Place>,
     pub collects: bool,
+    // By how many degrees to the right.
+    pub turns: Option<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -127,6 +132,9 @@ struct Burn {
 pub struct Miner {
     mine: Mine,
     pose: Option<Pose>,
+    tracker: Tracker,
+    share: f64,
+    sure_for: f64,
     crystals: Vec<Known>,
     press: Field,
     // The size of the way from one crystal to where the flame gets the next one.
@@ -142,13 +150,7 @@ pub struct Miner {
     thought_at: f64,
     flying: Vec<f64>,
     goes_to_press: bool,
-    last_pose: Option<Pose>,
-    lost_at: f64,
-    // Where its steps took it since it lost its place.
-    stepped: Option<Pose>,
-    guesses: Vec<Pose>,
-    right: f64,
-    due: f64,
+    blind_for: f64,
     hit_at: f64,
     stood: (Spot, f64),
     at_goal_since: Option<f64>,
@@ -179,7 +181,8 @@ fn is_well_inside(place: Place, edge: f64) -> bool {
 fn seen_things(look: &Look) -> Vec<(Kind, Place)> {
     let crystals = look.crystals.iter().map(|one| (Kind::Crystal, one.middle));
     let lights = look.lights.iter().map(|&place| (Kind::Light, place));
-    crystals.chain(lights).collect()
+    let press = look.press.iter().map(|&place| (Kind::Press, place));
+    crystals.chain(lights).chain(press).collect()
 }
 
 fn is_dark(mine: &Mine, at: Spot, yaw: f64) -> bool {
@@ -202,6 +205,9 @@ impl Miner {
         };
         Self {
             pose: None,
+            tracker: Tracker::new(&mine),
+            share: 0.0,
+            sure_for: 0.0,
             crystals: (0..CRYSTALS.len()).map(known).collect(),
             press: mine.field(&[], |_| 1),
             between: Vec::new(),
@@ -216,12 +222,7 @@ impl Miner {
             thought_at: f64::NEG_INFINITY,
             flying: Vec::new(),
             goes_to_press: false,
-            last_pose: None,
-            lost_at: 0.0,
-            stepped: None,
-            guesses: Vec::new(),
-            right: 0.0,
-            due: 0.0,
+            blind_for: 0.0,
             hit_at: f64::NEG_INFINITY,
             stood: ((0.0, 0.0), 0.0),
             at_goal_since: None,
@@ -308,6 +309,10 @@ impl Miner {
         let kinds = [
             (middles(&self.last), middles(look)),
             (self.last.lights.clone(), look.lights.clone()),
+            (
+                self.last.press.into_iter().collect(),
+                look.press.into_iter().collect(),
+            ),
         ];
         if kinds
             .iter()
@@ -325,57 +330,32 @@ impl Miner {
 
     fn find_place(&mut self, look: &Look, walked: Place, seconds: f64) {
         let seen = seen_things(look);
-        if let Some(pose) = &mut self.pose {
-            pose.at = pose.spot(walked);
-            let right = pose.follow(&seen);
-            let lights = LIGHTS
-                .iter()
-                .filter(|&&spot| is_well_inside(pose.place(spot), 0.05))
-                .count();
-            let keeps = (-seconds / REMEMBERS_FOR).exp();
-            let due = seen.len().max(lights / 3);
-            self.right = self.right * keeps + right as f64 * seconds;
-            self.due = self.due * keeps + due as f64 * seconds;
-            if self.due > ENOUGH_TO_TELL && self.right < RIGHT_PLACE * self.due {
-                self.stepped = self.pose.take();
-                self.lost_at = self.now;
-            } else if self.right > SURE_PLACE * self.due {
-                self.last_pose = self.pose;
-            }
+        self.blind_for = if seen.is_empty() {
+            self.blind_for + seconds
+        } else {
+            0.0
+        };
+        self.tracker.step(&self.mine, &seen, walked, seconds);
+        let (pose, share) = self.tracker.best();
+        self.share = share;
+        if share < SURE || !self.tracker.fits() {
+            self.sure_for = 0.0;
+        } else if !seen.is_empty() {
+            self.sure_for += seconds;
+        }
+        let least = if self.pose.is_some() {
+            KEEPS_PLACE
+        } else {
+            KNOWS_PLACE
+        };
+        if share < least {
+            self.pose = None;
+            return;
         }
         if self.pose.is_none() {
-            // Someone turned the camera, or the first guesses were wrong.
-            if self.now - self.lost_at > LOOKS_AGAIN_FOR {
-                self.last_pose = None;
-                self.stepped = None;
-                self.lost_at = self.now;
-            }
-            // One picture often fits somewhere else too. Only the right way comes up again and again.
-            if self.last_pose.is_none()
-                && let Some(guess) = Pose::find(&self.mine, &seen)
-            {
-                self.guesses.push(guess);
-                let same = |other: &&Pose| (other.yaw - guess.yaw).cos() > SAME_WAY;
-                if self.guesses.iter().filter(same).count() >= GUESSES_AGREE {
-                    self.last_pose = Some(guess);
-                    self.lost_at = self.now;
-                    self.guesses.clear();
-                }
-            }
-            if let Some(pose) = &mut self.stepped {
-                pose.at = pose.spot(walked);
-            }
-            let room = (LOST_WITHIN + (self.now - self.lost_at) * LOST_FARTHER) * TILE;
-            let near = self
-                .stepped
-                .and_then(|pose| pose.find_near(&self.mine, &seen, room));
-            let anywhere = || self.last_pose?.find_again(&self.mine, &seen);
-            self.pose = near.or_else(anywhere);
-            if self.pose.is_some() {
-                self.made_for = (u32::MAX, 0);
-                (self.right, self.due) = (0.0, 0.0);
-            }
+            self.made_for = (u32::MAX, 0);
         }
+        self.pose = Some(pose);
     }
 
     fn see_crystals(&mut self, look: &Look, pose: Pose) {
@@ -726,6 +706,11 @@ impl Miner {
 
     // Straight at what it sees, until it knows where it is.
     fn wander(&mut self, look: &Look, has_hit: bool) -> Way {
+        // Beside a wall the camera is right behind the character, and up in the picture leads away from it.
+        if self.blind_for > BLIND_AFTER {
+            let turn = (self.blind_for / TRIES_A_WAY_FOR) as usize;
+            return OUT_OF_THE_DARK[turn % OUT_OF_THE_DARK.len()];
+        }
         if has_hit {
             self.wanders_until = self.now + WANDERS_FOR;
             self.wanders += 1;
@@ -738,7 +723,7 @@ impl Miner {
             .map(|one| one.middle)
             .filter(|place| place.0.hypot(place.1) > 0.2 && self.now > self.wanders_until);
         let to = nearest.unwrap_or_else(|| {
-            let turn = ((self.now / 4.0).floor() + f64::from(self.wanders)) * 2.4;
+            let turn = ((self.now / WANDERS_AHEAD).floor() + f64::from(self.wanders)) * 2.4;
             (turn.cos(), turn.sin())
         });
         if self.burn.is_some() {
@@ -771,11 +756,39 @@ impl Miner {
     }
 
     // Reading the prompt takes longer than everything else, so only where it can show.
+    pub fn came_in(&mut self) {
+        self.tracker.came_in();
+        self.burn = None;
+        self.last = Look {
+            tank: self.last.tank,
+            ..Look::default()
+        };
+    }
+
     pub fn is_at_press(&self) -> bool {
         self.goes_to_press
             && self
                 .pose
                 .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA)
+    }
+
+    // It has to be sure of the way the camera looks, and then assumes that it turned as asked.
+    fn straighten(&mut self) -> Option<f64> {
+        let pose = self.pose?;
+        let off = pose.off_usual();
+        if off.abs() < TURNS_FROM || self.sure_for < SURE_BEFORE_TURNING || self.burn.is_some() {
+            return None;
+        }
+        self.tracker.turned(off);
+        self.sure_for = 0.0;
+        self.pose = Some(self.tracker.best().0);
+        self.last = Look {
+            tank: self.last.tank,
+            ..Look::default()
+        };
+        self.way = (0, 0);
+        self.path.forget_walls();
+        Some(off)
     }
 
     pub fn next(&mut self, look: &Look, seconds: f64) -> Act {
@@ -807,6 +820,12 @@ impl Miner {
             HeldBy::Nothing,
         );
         self.find_place(look, walked, seconds);
+        if let Some(off) = self.straighten() {
+            return Act {
+                turns: Some(off),
+                ..Act::default()
+            };
+        }
         let now = self.now;
         self.flying.retain(|&since| now - since < FLIES_FOR);
         if look.tank < self.last.tank - 0.3 {
@@ -827,6 +846,7 @@ impl Miner {
             self.start_burning(look, self.pose);
         }
         let (way, jumps) = match self.pose {
+            Some(_) if self.blind_for > BLIND_AFTER_KNOWN => (self.wander(look, has_hit), false),
             Some(pose) => {
                 let jumps = self.get_unstuck(pose, has_hit, self.way == (0, 0));
                 (self.walk(look, pose), jumps)
@@ -850,6 +870,7 @@ impl Miner {
             jumps,
             burns: self.burn.as_ref().map(|burn| ahead_of(burn.place, way)),
             collects,
+            turns: None,
         }
     }
 }
@@ -886,7 +907,7 @@ fn beside(way: Way) -> Vec<Way> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::map::HIGH_CRYSTALS;
+    use super::super::map::{HIGH_CRYSTALS, LIGHTS};
     use super::*;
 
     const LOOK: f64 = 1.0 / 30.0;
@@ -965,7 +986,13 @@ mod tests {
             let stubborn = (0..NEVER_MELT)
                 .map(|_| (dice.roll() * CRYSTALS.len() as f64) as usize)
                 .collect();
-            let yaw = REAL_YAW.to_radians();
+            // Some players turned the camera on their way in.
+            let turned = if seed % 2 == 0 {
+                dice.between(-60.0, 60.0)
+            } else {
+                0.0
+            };
+            let yaw = (REAL_YAW + turned).to_radians();
             let mut moved = |spots: &[Spot]| -> Vec<Spot> {
                 let off = TABLE_OFF;
                 spots
@@ -1139,6 +1166,10 @@ mod tests {
                 self.empties = true;
                 return;
             }
+            if let Some(turns) = act.turns {
+                self.yaw += (turns * self.dice.between(0.9, 1.1)).to_radians();
+                return;
+            }
             if act.jumps && self.now - self.jumped_at > 0.9 {
                 self.jumped_at = self.now;
             }
@@ -1237,7 +1268,7 @@ mod tests {
                         size: thing[3],
                     }),
                     1 => look.lights.push(middle),
-                    _ => {}
+                    _ => look.press = Some(middle),
                 }
             }
             if recordings.last().is_none_or(|last| last.0 != name) {
@@ -1251,8 +1282,10 @@ mod tests {
                 let mut miner = Miner::new();
                 let found = looks[start..].iter().take(300).find_map(|look| {
                     miner.now += 0.2;
-                    miner.find_place(look, (0.0, 0.0), 0.2);
-                    miner.pose
+                    let walked = miner.walked(look, 0.2);
+                    miner.find_place(look, walked, 0.2);
+                    miner.last = look.clone();
+                    miner.pose.filter(|_| miner.sure_for >= SURE_BEFORE_TURNING)
                 });
                 starts += 1;
                 let is_right = |pose: Pose| (pose.yaw - REAL_YAW.to_radians()).cos() > 0.98;

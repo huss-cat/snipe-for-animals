@@ -14,7 +14,7 @@ pub mod catch_screen;
 mod catches;
 mod chat;
 pub mod cutscene;
-mod equip;
+pub mod equip;
 mod health;
 pub mod hunt;
 mod lucky;

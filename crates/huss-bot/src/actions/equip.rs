@@ -30,7 +30,7 @@ fn is_button(color: Rgb) -> bool {
 }
 
 // The blue paw on its orange button, at the right side of the plot.
-fn paw_button(frame: &Image) -> Option<(i32, i32)> {
+pub fn paw_button(frame: &Image) -> Option<(i32, i32)> {
     let view = View::new(frame);
     let color = |x: i32, y: i32| view.pixel(f64::from(x), f64::from(y));
     let (width, height) = (frame.width as i32, frame.height as i32);

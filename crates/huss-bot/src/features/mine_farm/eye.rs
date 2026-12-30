@@ -9,17 +9,19 @@ const TALL: u32 = 640;
 const KINDS: usize = 3;
 const CRYSTAL: usize = 0;
 const LIGHT: usize = 1;
+const PRESS: usize = 2;
 const SURE: f32 = 0.5;
 
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub crystals: Vec<Crystal>,
     pub lights: Vec<Place>,
+    pub press: Option<Place>,
 }
 
 impl View {
     pub fn count(&self) -> usize {
-        self.crystals.len() + self.lights.len()
+        self.crystals.len() + self.lights.len() + usize::from(self.press.is_some())
     }
 
     // The things keep their size once the camera is as far away as it goes.
@@ -50,6 +52,9 @@ impl Eye {
                     size: one.size.0.max(one.size.1),
                 }),
                 LIGHT => view.lights.push(one.middle),
+                PRESS => {
+                    view.press.get_or_insert(one.middle);
+                }
                 _ => {}
             }
         }

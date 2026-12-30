@@ -1,32 +1,14 @@
-use super::map::{CRYSTALS, HIGH_CRYSTALS, LIGHTS, Mine, Spot, TILE, apart};
+use super::map::{CRYSTALS, HIGH_CRYSTALS, LIGHTS, PRESS_MIDDLE, Spot, TILE, apart};
 use crate::actions::walk::Place;
 
 // In window heights, for the 70 degrees that Roblox shows from top to bottom.
 const FOCAL: f64 = 0.714;
 // All the way down, the camera still looks 10 degrees ahead.
 const TILT: f64 = 10.0;
-// The camera is about 13 tiles above the floor. The ceiling pushes it down by up to a tenth.
-const HIGH: f64 = 12.97 * TILE;
-const LEAST_HIGH: f64 = 0.85 * HIGH;
-const MOST_HIGH: f64 = 1.12 * HIGH;
-const FAR_ENOUGH: f64 = 0.3;
-const FITS: f64 = 1.3 * TILE;
-const GATE: f64 = 1.3 * TILE;
-const TRUE_GAP: f64 = 0.8 * TILE;
-// One thing alone can be another one that stands close by.
-const LEARNS_FROM_ONE: f64 = 0.4;
-const STRANGE: f64 = 0.5;
-const LEAST_FITS: usize = 4;
-const LEAST_FITS_AGAIN: usize = 3;
-const LEAST_FITS_NEAR: usize = 2;
-const AHEAD_OF_OTHERS: f64 = 0.7;
-const ELSEWHERE: f64 = 0.25;
-const LEARNS_HIGH: f64 = 0.1;
-// One wrong match must not turn or move it far.
-// The camera never turns. This only takes out what the first guess was off by.
-const MOST_TURN: f64 = 0.002;
-const LEARNS_TURN: f64 = 0.05;
-const MOST_MOVE: f64 = 0.7 * TILE;
+// The camera is about 14 tiles above the floor. The ceiling pushes it down by a bit.
+const HIGH: f64 = 14.1 * TILE;
+// The camera looks this way when nobody turned it, in degrees.
+const USUAL_YAW: f64 = -8.0;
 
 // On the floor as the camera sees it: to the right and up, in heights of the camera.
 fn on_floor(place: Place) -> (f64, f64) {
@@ -43,20 +25,6 @@ fn in_picture((right, up): (f64, f64)) -> Place {
     (right * (sine * y + cosine * FOCAL), y)
 }
 
-fn surest(tries: &[(f64, usize, Pose)], least: usize) -> Option<Pose> {
-    let &(sum, count, pose) = tries
-        .iter()
-        .max_by(|one, other| one.0.total_cmp(&other.0))?;
-    let second = tries
-        .iter()
-        .filter(|(_, _, other)| {
-            apart(other.at, pose.at) > ELSEWHERE || (other.yaw - pose.yaw).cos() < 0.9
-        })
-        .map(|one| one.0)
-        .fold(0.0, f64::max);
-    (count >= least && sum - second > AHEAD_OF_OTHERS).then_some(pose)
-}
-
 // Where the character stands, and which way of the table is up in the picture.
 #[derive(Debug, Clone, Copy)]
 pub struct Pose {
@@ -69,18 +37,20 @@ pub struct Pose {
 pub enum Kind {
     Crystal,
     Light,
+    Press,
 }
 
 impl Kind {
-    fn known(self) -> impl Iterator<Item = Spot> {
+    pub fn known(self) -> impl Iterator<Item = Spot> {
         let (some, more): (&[Spot], &[Spot]) = match self {
             Self::Crystal => (&CRYSTALS, &HIGH_CRYSTALS),
             Self::Light => (&LIGHTS, &[]),
+            Self::Press => (&[PRESS_MIDDLE], &[]),
         };
         some.iter().chain(more).copied()
     }
 
-    fn nearest(self, to: Spot) -> Option<(f64, Spot)> {
+    pub fn nearest(self, to: Spot) -> Option<(f64, Spot)> {
         self.known()
             .map(|spot| (apart(spot, to), spot))
             .min_by(|one, other| one.0.total_cmp(&other.0))
@@ -94,6 +64,16 @@ impl Pose {
             yaw,
             high: HIGH,
         }
+    }
+
+    pub fn usual() -> Self {
+        Self::level((0.0, 0.0), USUAL_YAW.to_radians())
+    }
+
+    // How far the camera has to turn to the right for the view the model knows.
+    pub fn off_usual(&self) -> f64 {
+        let off = USUAL_YAW.to_radians() - self.yaw;
+        off.sin().atan2(off.cos()).to_degrees()
     }
 
     #[cfg(test)]
@@ -124,158 +104,6 @@ impl Pose {
             (spot.1 - self.at.1) / self.high,
         );
         in_picture((across * cosine - up * sine, across * sine + up * cosine))
-    }
-
-    fn score(&self, seen: &[(Kind, Place)]) -> (f64, usize) {
-        seen.iter().fold((0.0, 0), |(sum, count), &(kind, place)| {
-            match kind.nearest(self.spot(place)) {
-                Some((gap, _)) if gap < FITS => (sum + 1.0 - gap / FITS / 2.0, count + 1),
-                _ => (sum - STRANGE, count),
-            }
-        })
-    }
-
-    // The camera never turns, so once it knew the way it looks, one thing it sees gives a place to try.
-    // Close to where it should be, less is enough to be sure.
-    pub fn find_near(&self, mine: &Mine, seen: &[(Kind, Place)], room: f64) -> Option<Self> {
-        let tries: Vec<_> = self
-            .places_that_fit(mine, seen)
-            .into_iter()
-            .filter(|one| apart(one.2.at, self.at) < room)
-            .collect();
-        surest(&tries, LEAST_FITS_NEAR)
-    }
-
-    pub fn find_again(&self, mine: &Mine, seen: &[(Kind, Place)]) -> Option<Self> {
-        surest(&self.places_that_fit(mine, seen), LEAST_FITS_AGAIN)
-    }
-
-    fn places_that_fit(&self, mine: &Mine, seen: &[(Kind, Place)]) -> Vec<(f64, usize, Self)> {
-        let mut tries: Vec<(f64, usize, Self)> = Vec::new();
-        for &(kind, place) in seen {
-            for known in kind.known() {
-                let mut pose = Self {
-                    at: (0.0, 0.0),
-                    ..*self
-                };
-                let off = pose.spot(place);
-                pose.at = (known.0 - off.0, known.1 - off.1);
-                if !mine.is_wall(pose.at) {
-                    let (sum, count) = pose.score(seen);
-                    tries.push((sum, count, pose));
-                }
-            }
-        }
-        tries
-    }
-
-    // Lays every two things it sees on every two of the table that are as far apart.
-    pub fn find(mine: &Mine, seen: &[(Kind, Place)]) -> Option<Self> {
-        let flat: Vec<(Kind, (f64, f64))> = seen
-            .iter()
-            .map(|&(kind, place)| (kind, on_floor(place)))
-            .collect();
-        let mut tries: Vec<(f64, usize, Self)> = Vec::new();
-        for (index, &(kind, one)) in flat.iter().enumerate() {
-            for &(other_kind, other) in &flat[index + 1..] {
-                let between = (other.0 - one.0, other.1 - one.1);
-                let long = between.0.hypot(between.1);
-                if long < FAR_ENOUGH {
-                    continue;
-                }
-                for start in kind.known() {
-                    for end in other_kind.known() {
-                        let real = (end.0 - start.0, end.1 - start.1);
-                        let high = real.0.hypot(real.1) / long;
-                        if !(LEAST_HIGH..MOST_HIGH).contains(&high) {
-                            continue;
-                        }
-                        let yaw = real.0.atan2(real.1) - between.0.atan2(between.1);
-                        let mut pose = Self {
-                            at: (0.0, 0.0),
-                            yaw,
-                            high,
-                        };
-                        let off = pose.moved_by(one);
-                        pose.at = (start.0 - off.0, start.1 - off.1);
-                        if mine.is_wall(pose.at) {
-                            continue;
-                        }
-                        let (sum, count) = pose.score(seen);
-                        tries.push((sum, count, pose));
-                    }
-                }
-            }
-        }
-        let mut pose = surest(&tries, LEAST_FITS)?;
-        pose.follow(seen);
-        Some(pose)
-    }
-
-    // Moves and turns so that what it sees lies where the table has it. Returns how much of it was right
-    // there already.
-    pub fn follow(&mut self, seen: &[(Kind, Place)]) -> usize {
-        let mut pairs = Vec::new();
-        let mut right = 0;
-        for &(kind, place) in seen {
-            if let Some((gap, known)) = kind
-                .nearest(self.spot(place))
-                .filter(|(gap, _)| *gap < GATE)
-            {
-                right += usize::from(gap < TRUE_GAP);
-                let (across, up) = on_floor(place);
-                let share = if kind == Kind::Light { 1.0 } else { 0.6 };
-                pairs.push((self.spot(place), known, share / (0.2 + across.hypot(up))));
-            }
-        }
-        let all: f64 = pairs.iter().map(|pair| pair.2).sum();
-        if pairs.is_empty() {
-            return 0;
-        }
-        let middle = |pick: fn(&(Spot, Spot, f64)) -> Spot| {
-            pairs.iter().fold((0.0, 0.0), |sum, pair| {
-                let spot = pick(pair);
-                (sum.0 + spot.0 * pair.2 / all, sum.1 + spot.1 * pair.2 / all)
-            })
-        };
-        let (here, there) = (middle(|pair| pair.0), middle(|pair| pair.1));
-        let (mut beside, mut ahead, mut spread) = (0.0, 0.0, 0.0);
-        for (one, other, share) in &pairs {
-            let from = (one.0 - here.0, one.1 - here.1);
-            let to = (other.0 - there.0, other.1 - there.1);
-            ahead += share * (from.0 * to.0 + from.1 * to.1);
-            beside += share * (from.1 * to.0 - from.0 * to.1);
-            spread += share * (from.0 * from.0 + from.1 * from.1);
-        }
-        let turn = if pairs.len() > 1 && right == seen.len() {
-            (beside.atan2(ahead) * LEARNS_TURN).clamp(-MOST_TURN, MOST_TURN)
-        } else {
-            0.0
-        };
-        let grown = if pairs.len() > 2 {
-            (ahead.hypot(beside) / spread - 1.0) * LEARNS_HIGH
-        } else {
-            0.0
-        };
-        let (sine, cosine) = turn.sin_cos();
-        let from = (self.at.0 - here.0, self.at.1 - here.1);
-        let to = (
-            there.0 + from.0 * cosine + from.1 * sine,
-            there.1 + from.1 * cosine - from.0 * sine,
-        );
-        let trust = if pairs.len() > 1 {
-            1.0
-        } else {
-            LEARNS_FROM_ONE
-        };
-        let share = trust * MOST_MOVE / apart(self.at, to).max(MOST_MOVE);
-        self.at = (
-            self.at.0 + (to.0 - self.at.0) * share,
-            self.at.1 + (to.1 - self.at.1) * share,
-        );
-        self.yaw += turn;
-        self.high = (self.high * (1.0 + grown)).clamp(LEAST_HIGH, MOST_HIGH);
-        right
     }
 }
 

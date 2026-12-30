@@ -13,6 +13,7 @@ mod map;
 mod miner;
 mod place;
 mod screen;
+mod tracker;
 
 // 2027-01-02 14:00 in Berlin.
 const EVENT_END: Duration = Duration::from_hours(499_693);
@@ -26,6 +27,7 @@ const POINTER_IS_NEAR: f64 = 0.1;
 const PRESS_STARTS: Duration = Duration::from_millis(1500);
 // The tank is gone for a moment in the scene of the press on some PCs, and for good when the mine closes.
 const TANK_COMES_BACK: Duration = Duration::from_secs(8);
+const WALKS_IN: Duration = Duration::from_secs(20);
 const READS_TIME_EVERY: Duration = Duration::from_secs(1);
 // The walk to the press takes up to 15 seconds, and its scene 6.
 const LAST_PRESS: u64 = 35;
@@ -107,6 +109,22 @@ fn collect(context: &Context) -> Outcome {
     Ok(())
 }
 
+fn is_there(frame: &wda_core::Image) -> bool {
+    screen::in_mine(frame) || screen::in_tunnel(frame)
+}
+
+fn walk_in(context: &Context) -> Outcome {
+    context.status("Walking into the mine");
+    let has_left = hold(context, Key::W, || {
+        context.wait_until(|frame| Ok(!screen::in_tunnel(frame)), WALKS_IN)
+    })?;
+    if !has_left {
+        return failed(NOT_IN_MINE);
+    }
+    context.status("Melting crystals");
+    Ok(())
+}
+
 // Ends when the tank is gone for good, because the game brings the player home.
 fn play(context: &Context, eye: &Eye) -> Outcome {
     let mut miner = Miner::new();
@@ -120,11 +138,14 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let Some(tank) = screen::tank(&frame).map_err(Halt::Unreadable)? else {
             hold_only(context, &[])?;
             is_burning = false;
-            if context.wait_until(screen::in_mine, TANK_COMES_BACK)? {
-                last = Instant::now();
-                continue;
+            if screen::in_tunnel(&frame) {
+                walk_in(context)?;
+                miner.came_in();
+            } else if !context.wait_until(|frame| Ok(is_there(frame)), TANK_COMES_BACK)? {
+                return Ok(());
             }
-            return Ok(());
+            last = Instant::now();
+            continue;
         };
         if pressed.is_some_and(|before| tank < before / 2.0) {
             pressed = None;
@@ -135,6 +156,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let look = Look {
             crystals: view.crystals,
             lights: view.lights,
+            press: view.press,
             tank,
             can_collect: miner.is_at_press()
                 && screen::can_collect(&frame).map_err(Halt::Unreadable)?,
@@ -147,6 +169,10 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             is_burning = false;
             collect(context)?;
             pressed = Some(tank);
+        } else if let Some(degrees) = act.turns {
+            is_burning = false;
+            hold_only(context, &[])?;
+            context.turn_view(degrees)?;
         } else {
             act_on(context, act, seconds, &mut is_burning)?;
         }
@@ -154,7 +180,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
 }
 
 fn run(context: &Context) -> Outcome {
-    if !context.wait_until(screen::in_mine, FINDS_TANK)? {
+    if !context.wait_until(|frame| Ok(screen::in_mine(frame)), FINDS_TANK)? {
         return failed(NOT_IN_MINE);
     }
     let eye = Eye::load()?;

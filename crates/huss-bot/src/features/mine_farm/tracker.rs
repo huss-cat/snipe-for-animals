@@ -1,0 +1,313 @@
+use super::map::{ENTRANCE, Mine, Spot, TILE, apart};
+use super::place::{Kind, Pose};
+use crate::actions::walk::Place;
+use std::f64::consts::TAU;
+use std::sync::LazyLock;
+
+const GUESSES: usize = 4000;
+// Enough once most of them agree.
+const SETTLED_GUESSES: usize = 1000;
+const SETTLED: f64 = 0.9;
+// In degrees, around the way the camera usually looks.
+const USUAL_SPREAD: f64 = 9.0;
+const ANY_WAY: f64 = 0.2;
+const TRIES: usize = 4;
+const HIGH_SPREAD: f64 = 0.02;
+const LOOKS_FITTING: f64 = 0.8 * TILE;
+const STRAY: f64 = 0.12;
+const IN_WALL: f64 = 0.3;
+const MISSING: f64 = 0.6;
+const WELL_IN_SIGHT: f64 = 0.06;
+// From the same place it sees the same again, which proves nothing new. Most of it counts by how far
+// it walked, in window heights.
+const LOOKS_A_SECOND: f64 = 1.0;
+const LOOKS_A_HEIGHT: f64 = 28.0;
+const DRIFTS: f64 = 0.5 * TILE;
+const SLIPS_SEEN: f64 = 0.06;
+const SLIPS_BLIND: f64 = 0.25;
+const TURNS: f64 = 0.4;
+const SAME_PLACE: f64 = 1.5 * TILE;
+// How many guesses a second start over.
+const FRESH: f64 = 0.16;
+const FRESH_IF_POOR: f64 = 1.0;
+const POOR_FIT: f64 = -1.2;
+// In seconds.
+const FIT_OVER: f64 = 2.0;
+const FEW_LEFT: f64 = 0.5;
+
+// How well a thing fits at every place of the mine, as a logarithm.
+struct Fits(Vec<f32>);
+
+impl Fits {
+    const LOW: Spot = (-3.2, -2.0);
+    const STEP: f64 = TILE / 4.0;
+    const WIDE: usize = 500;
+    const HIGH: usize = 480;
+
+    fn new(kind: Kind) -> Self {
+        let spots = (0..Self::WIDE * Self::HIGH).map(|at| {
+            let (x, y) = (
+                (at % Self::WIDE) as f64 + 0.5,
+                (at / Self::WIDE) as f64 + 0.5,
+            );
+            let spot = (Self::LOW.0 + x * Self::STEP, Self::LOW.1 + y * Self::STEP);
+            let gap = kind.nearest(spot).map_or(1.0, |one| one.0) / LOOKS_FITTING;
+            (STRAY + (1.0 - STRAY) * (-gap * gap / 2.0).exp()).ln() as f32
+        });
+        Self(spots.collect())
+    }
+
+    fn at(&self, spot: Spot) -> f64 {
+        let x = (spot.0 - Self::LOW.0) / Self::STEP;
+        let y = (spot.1 - Self::LOW.1) / Self::STEP;
+        if x < 0.0 || y < 0.0 || x >= Self::WIDE as f64 || y >= Self::HIGH as f64 {
+            return STRAY.ln();
+        }
+        f64::from(self.0[y as usize * Self::WIDE + x as usize])
+    }
+}
+
+static FITS: LazyLock<[Fits; 3]> =
+    LazyLock::new(|| [Kind::Crystal, Kind::Light, Kind::Press].map(Fits::new));
+
+#[derive(Clone, Copy)]
+struct Guess {
+    pose: Pose,
+    weight: f64,
+}
+
+pub struct Dice(u64);
+
+impl Dice {
+    pub fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub fn roll(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn pick<'a, T>(&mut self, from: &'a [T]) -> Option<&'a T> {
+        from.get((self.roll() * from.len() as f64) as usize)
+    }
+
+    fn around(&mut self, spread: f64) -> f64 {
+        // Three rolls together are close enough to a bell curve.
+        spread * 2.0 * (self.roll() + self.roll() + self.roll() - 1.5)
+    }
+}
+
+// A light that should be well in sight there, but isn't.
+fn is_missing(place: Place, seen: &[(Kind, Place)]) -> bool {
+    place.0.abs() < 0.76 - WELL_IN_SIGHT
+        && place.1.abs() < 0.42 - WELL_IN_SIGHT
+        && !seen
+            .iter()
+            .any(|&(kind, other)| kind == Kind::Light && apart(other, place) < 0.1)
+}
+
+// Follows many guesses of where the character is, and keeps the ones that fit what it sees.
+pub struct Tracker {
+    guesses: Vec<Guess>,
+    dice: Dice,
+    share: f64,
+    has_seen: bool,
+    fit: f64,
+}
+
+impl Tracker {
+    pub fn new(mine: &Mine) -> Self {
+        let mut tracker = Self {
+            guesses: Vec::new(),
+            dice: Dice::new(0x9E37_79B9_7F4A_7C15),
+            share: 0.0,
+            has_seen: false,
+            fit: 0.0,
+        };
+        let even = 1.0 / GUESSES as f64;
+        for _ in 0..GUESSES {
+            let pose = tracker.anywhere(mine, &[]);
+            tracker.guesses.push(Guess { pose, weight: even });
+        }
+        tracker
+    }
+
+    // Somewhere that explains one of the things in sight, if there are any.
+    fn anywhere(&mut self, mine: &Mine, seen: &[(Kind, Place)]) -> Pose {
+        let usual = Pose::usual();
+        let mut pose = Pose {
+            at: (0.0, 0.0),
+            yaw: usual.yaw + self.dice.around(USUAL_SPREAD.to_radians()),
+            high: usual.high * (1.0 + self.dice.around(HIGH_SPREAD)),
+        };
+        if self.dice.roll() < ANY_WAY {
+            pose.yaw = self.dice.roll() * TAU;
+        }
+        for _ in 0..TRIES {
+            let Some(&(kind, place)) = self.dice.pick(seen) else {
+                break;
+            };
+            let known: Vec<Spot> = kind.known().collect();
+            let spot = *self.dice.pick(&known).unwrap_or(&(0.0, 0.0));
+            let off = pose.spot(place);
+            let at = (
+                spot.0 - off.0 + self.dice.around(DRIFTS),
+                spot.1 - off.1 + self.dice.around(DRIFTS),
+            );
+            if mine.is_open(at) {
+                return Pose { at, ..pose };
+            }
+        }
+        pose.at = mine.open_spot(self.dice.roll(), self.dice.roll());
+        pose
+    }
+
+    // The camera turned by so many degrees, or nearly.
+    pub fn turned(&mut self, degrees: f64) {
+        for guess in &mut self.guesses {
+            guess.pose.yaw += (degrees + self.dice.around(3.0)).to_radians();
+        }
+    }
+
+    // It just walked in from the tunnel.
+    pub fn came_in(&mut self) {
+        self.has_seen = true;
+        for guess in &mut self.guesses {
+            guess.pose.at = (
+                ENTRANCE.0 + self.dice.around(1.5 * TILE),
+                ENTRANCE.1 + self.dice.around(1.5 * TILE),
+            );
+        }
+    }
+
+    pub fn step(&mut self, mine: &Mine, seen: &[(Kind, Place)], walked: Place, seconds: f64) {
+        let far = walked.0.hypot(walked.1);
+        if !self.has_seen && !seen.is_empty() {
+            self.has_seen = true;
+            for at in 0..self.guesses.len() {
+                self.guesses[at].pose = self.anywhere(mine, seen);
+            }
+        }
+        let slips = if seen.is_empty() {
+            SLIPS_BLIND
+        } else {
+            SLIPS_SEEN
+        };
+        let drift = DRIFTS * seconds.sqrt() + slips * far;
+        let count = (seconds * LOOKS_A_SECOND + far * LOOKS_A_HEIGHT).min(1.0);
+        let lights: Vec<Spot> = Kind::Light.known().collect();
+        let mut fit = 0.0;
+        for guess in &mut self.guesses {
+            let pose = &mut guess.pose;
+            pose.at = pose.spot(walked);
+            pose.at.0 += self.dice.around(drift);
+            pose.at.1 += self.dice.around(drift);
+            pose.yaw += self.dice.around((TURNS * seconds.sqrt()).to_radians());
+            let mut fits = if mine.is_wall(pose.at) {
+                IN_WALL.ln()
+            } else {
+                0.0
+            };
+            for &(kind, place) in seen {
+                let one = FITS[kind as usize].at(pose.spot(place));
+                fit += guess.weight * one / seen.len() as f64;
+                fits += one;
+            }
+            for &light in lights.iter().filter(|_| !seen.is_empty()) {
+                if apart(light, pose.at) < pose.high && is_missing(pose.place(light), seen) {
+                    fits += MISSING.ln();
+                }
+            }
+            guess.weight *= (fits * count).exp();
+        }
+        if !seen.is_empty() {
+            self.fit += (fit - self.fit) * (seconds / FIT_OVER).min(1.0);
+        }
+        self.even_out(mine, seen, seconds);
+    }
+
+    fn even_out(&mut self, mine: &Mine, seen: &[(Kind, Place)], seconds: f64) {
+        let all: f64 = self.guesses.iter().map(|one| one.weight).sum();
+        for guess in &mut self.guesses {
+            guess.weight /= all;
+        }
+        let squares: f64 = self.guesses.iter().map(|one| one.weight * one.weight).sum();
+        let count = if self.share > SETTLED {
+            SETTLED_GUESSES
+        } else {
+            GUESSES
+        };
+        let before = self.guesses.len();
+        if 1.0 / squares > FEW_LEFT * before as f64 && count == before {
+            return;
+        }
+        let even = 1.0 / count as f64;
+        let mut next = Vec::with_capacity(count);
+        let mut upto = 0.0;
+        let mut at = 0;
+        let start = self.dice.roll() * even;
+        for number in 0..count {
+            let wanted = start + number as f64 * even;
+            while upto + self.guesses[at].weight < wanted && at + 1 < before {
+                upto += self.guesses[at].weight;
+                at += 1;
+            }
+            next.push(Guess {
+                weight: even,
+                ..self.guesses[at]
+            });
+        }
+        let fresh = if self.fits() { FRESH } else { FRESH_IF_POOR };
+        let fresh = (fresh * count as f64 * seconds.min(1.0)) as usize;
+        for _ in 0..fresh.min(count / 4) {
+            let place = (self.dice.roll() * count as f64) as usize;
+            let pose = self.anywhere(mine, seen);
+            next[place.min(count - 1)].pose = pose;
+        }
+        self.guesses = next;
+    }
+
+    // Whether most of what it saw lately is where it should be.
+    pub fn fits(&self) -> bool {
+        self.fit > POOR_FIT
+    }
+
+    // Where most of the guesses are, and what share of them.
+    pub fn best(&mut self) -> (Pose, f64) {
+        let step = self.guesses.len() / 40;
+        let near = |middle: Pose| {
+            self.guesses.iter().filter(move |one| {
+                apart(one.pose.at, middle.at) < SAME_PLACE
+                    && (one.pose.yaw - middle.yaw).cos() > 0.95
+            })
+        };
+        let share = |middle: Pose| near(middle).map(|one| one.weight).sum::<f64>();
+        let (middle, share) = self
+            .guesses
+            .iter()
+            .step_by(step)
+            .map(|one| (one.pose, share(one.pose)))
+            .max_by(|one, other| one.1.total_cmp(&other.1))
+            .unwrap_or((Pose::usual(), 0.0));
+        let mut pose = Pose {
+            at: (0.0, 0.0),
+            yaw: 0.0,
+            high: 0.0,
+        };
+        let (mut sine, mut cosine) = (0.0, 0.0);
+        for one in near(middle) {
+            let part = one.weight / share;
+            pose.at.0 += one.pose.at.0 * part;
+            pose.at.1 += one.pose.at.1 * part;
+            pose.high += one.pose.high * part;
+            sine += one.pose.yaw.sin() * part;
+            cosine += one.pose.yaw.cos() * part;
+        }
+        pose.yaw = sine.atan2(cosine);
+        self.share = share;
+        (pose, share)
+    }
+}

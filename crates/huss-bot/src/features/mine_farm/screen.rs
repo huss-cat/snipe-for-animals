@@ -1,7 +1,13 @@
+use crate::actions::equip::paw_button;
 use crate::text::{Ink, letters, read_area};
 use wda_core::{Image, Rect, Result};
 
 // Everything is in window heights. The tank hangs at the right side of the window.
+// The left top corner of where the index button can be and the size of that, in window heights.
+const INDEX: (f64, f64) = (0.0, 0.46);
+const INDEX_SIZE: f64 = 0.18;
+const INDEX_LOOKS: u32 = 24;
+const IS_INDEX: u32 = 10;
 const TANK_COLUMNS: (f64, f64) = (0.12, 0.03);
 const TANK_ROWS: (f64, f64) = (0.31, 0.64);
 const TANK_LOOKS: u32 = 60;
@@ -9,8 +15,10 @@ const IS_TANK: f64 = 0.9;
 // Where 0 and 3,000 liters are. The press at its foot hides the first 400.
 const TANK_FOOT: f64 = 0.690;
 const TANK_HIGH: f64 = 0.399;
-const TANK_WIDE: f64 = 0.07;
 const NEARLY_FULL: f64 = 0.96;
+const PRESS_ROWS: (f64, f64) = (0.655, 0.76);
+const PRESS_LOOKS: u32 = 50;
+const IS_PRESS: f64 = 0.22;
 const FULL: &str = "FULL";
 const WORDS_ABOVE: [f64; 4] = [0.14, 0.235, 0.14, 0.06];
 const PROMPT: [f64; 4] = [0.3, 0.25, 0.6, 0.5];
@@ -123,31 +131,48 @@ fn words_above(frame: &Image) -> Result<Vec<String>> {
     Ok(lines.iter().map(|line| letters(line)).collect())
 }
 
-// A brown tent of the camp can pass for the tank, but has no liters above it.
-pub fn in_mine(frame: &Image) -> Result<bool> {
-    let is_liters = |word: &String| {
-        word.contains(FULL)
-            || word.ends_with('L') && word.starts_with(|sign: char| sign.is_ascii_digit())
+// The little golden press at the foot of the tank, between its dark lines.
+fn has_press(frame: &Image, column: u32) -> bool {
+    let height = f64::from(frame.height);
+    let is_golden = |number: &u32| {
+        let share = f64::from(*number) / f64::from(PRESS_LOOKS);
+        let row = PRESS_ROWS.0 + (PRESS_ROWS.1 - PRESS_ROWS.0) * share;
+        let [blue, green, red, _] = frame.pixel(column, (row * height) as u32);
+        red > 190 && (125..235).contains(&green) && blue < 90
     };
-    Ok(tank(frame)?.is_some() && words_above(frame)?.iter().any(is_liters))
+    (0..PRESS_LOOKS).filter(is_golden).count() as f64 >= IS_PRESS * f64::from(PRESS_LOOKS)
 }
 
-// Something brown behind it is wider than the tank.
+// The tunnel to the mine has the paw button, like the plot, but no blue index button.
+pub fn in_tunnel(frame: &Image) -> bool {
+    let height = f64::from(frame.height);
+    let looks = (0..INDEX_LOOKS * INDEX_LOOKS).map(|at| {
+        let share = |number: u32| f64::from(number) / f64::from(INDEX_LOOKS);
+        let x = INDEX.0 + INDEX_SIZE * share(at % INDEX_LOOKS);
+        let y = INDEX.1 + INDEX_SIZE * share(at / INDEX_LOOKS);
+        frame.pixel((x * height) as u32, (y * height) as u32)
+    });
+    let blue = looks
+        .filter(|&[blue, green, red, _]| blue > 215 && green < 160 && red < 80)
+        .count();
+    !in_mine(frame) && paw_button(frame).is_some() && blue < IS_INDEX as usize
+}
+
+pub fn in_mine(frame: &Image) -> bool {
+    tank_column(frame).is_some()
+}
+
+// Something brown behind the tank can pass for it, but has no press below.
 fn tank_column(frame: &Image) -> Option<Column> {
     let (height, right) = (f64::from(frame.height), f64::from(frame.width));
     let from = (right - TANK_COLUMNS.0 * height) as u32;
     let to = (right - TANK_COLUMNS.1 * height) as u32;
-    let wide = (TANK_WIDE * height) as u32;
-    let columns: Vec<u32> = (from..to)
+    (from..to)
         .step_by(((height * 0.004) as usize).max(1))
-        .filter(|&column| Column::at(frame, column).is_tank())
-        .collect();
-    let (&first, &last) = (columns.first()?, columns.last()?);
-    if last - first > wide || Column::at(frame, first.saturating_sub(wide / 3)).is_tank() {
-        return None;
-    }
-    let best = |column: &&u32| Column::at(frame, **column).seen;
-    Some(Column::at(frame, *columns.iter().max_by_key(best)?))
+        .map(|column| (column, Column::at(frame, column)))
+        .filter(|(column, one)| one.is_tank() && has_press(frame, *column))
+        .map(|(_, one)| one)
+        .max_by_key(|one| one.seen)
 }
 
 // The box with the key keeps its size in pixels at every window size.
