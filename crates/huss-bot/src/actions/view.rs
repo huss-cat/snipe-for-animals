@@ -67,6 +67,24 @@ impl Context {
         Ok(())
     }
 
+    // Turns the camera to the right by so many degrees.
+    pub fn turn_view(&self, degrees: f64) -> Outcome {
+        let frame = self.grab()?;
+        self.hover(middle(&frame))?;
+        let units = Turn::from_settings().turn_units(degrees);
+        hold_only(self, &[Press::Button(MouseButton::Right)])?;
+        let hold = hold_pointer(inner_half(self.roblox().client()?))?;
+        let step = inside_window(units, frame.height);
+        let mut left = units;
+        while left != 0 {
+            let now = if left.abs() < step.abs() { left } else { step };
+            self.send(|| hold.move_by(now, 0))?;
+            self.next_grab()?;
+            left -= now;
+        }
+        hold_only(self, &[])
+    }
+
     // Turns and zooms at the same time, and only until the caller sees what it needs. The game holds the
     // pointer only once it shows the character. Until then a turn really moves the pointer, so each one
     // starts in the middle again.

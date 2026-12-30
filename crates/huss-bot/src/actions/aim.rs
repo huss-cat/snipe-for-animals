@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const DEGREES_PER_SENSITIVITY: f64 = 0.22;
 const PLOT_TILT_OVER_RANGE: f64 = 1.75;
+const PLOT_TURN_OVER_RANGE: f64 = 2.27;
 const DEFAULT_SENSITIVITY: f64 = 0.3;
 const SENSITIVITY_TAG: &str = "<float name=\"MouseSensitivity\">";
 const INVERTED_TAG: &str = "<bool name=\"CameraYInverted\">true";
@@ -49,6 +50,11 @@ impl Turn {
     pub fn tilt_units(self, degrees: f64) -> i32 {
         let degrees = degrees / PLOT_TILT_OVER_RANGE;
         self.units(if self.is_inverted { -degrees } else { degrees })
+    }
+
+    // With the right button held, the camera behind the character turns further than the scope.
+    pub fn turn_units(self, degrees: f64) -> i32 {
+        self.units(degrees / PLOT_TURN_OVER_RANGE)
     }
 
     pub fn degrees(self, units: i32) -> f64 {
