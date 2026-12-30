@@ -2,19 +2,13 @@ use std::cell::Cell;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use wda_core::win::stream::Frame;
+use wda_core::cancel::Cancel;
+use wda_core::win::frames::FrameSource;
 use wda_core::{Image, Result};
-
-pub type Stream = Box<dyn FnMut(u64, Duration, &mut Frame) -> Result<bool>>;
-pub type Camera = Box<dyn FnMut(&mut Image) -> Result<()>>;
 
 pub const FRAME_POLL: Duration = Duration::from_millis(200);
 const LOOK_GAP: Duration = Duration::from_millis(33);
 const LOOK_SHARE: u32 = 4;
-const ABORT_POLL: Duration = Duration::from_millis(10);
-// A frame's time is when it is due on the monitor. Windows composed it up to one refresh
-// earlier, 17 ms at 60 Hz, so a frame due sooner after an input can still predate it.
-const COMPOSED_BEFORE_DUE: Duration = Duration::from_millis(17);
 
 pub fn rest_after(reading: Duration) -> Duration {
     LOOK_GAP
@@ -24,12 +18,20 @@ pub fn rest_after(reading: Duration) -> Duration {
 }
 
 pub struct Seen {
-    frame: Frame,
+    image: Image,
     at: Instant,
     stored: Cell<bool>,
 }
 
 impl Seen {
+    pub fn new(image: Image, at: Instant) -> Self {
+        Self {
+            image,
+            at,
+            stored: Cell::new(false),
+        }
+    }
+
     pub fn at(&self) -> Instant {
         self.at
     }
@@ -39,99 +41,59 @@ impl Seen {
     }
 }
 
-impl Default for Seen {
-    fn default() -> Self {
-        Self {
-            frame: Frame::empty(),
-            at: Instant::now(),
-            stored: Cell::new(true),
-        }
-    }
-}
-
 impl Deref for Seen {
     type Target = Image;
 
     fn deref(&self) -> &Image {
-        &self.frame.image
+        &self.image
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Streamed {
-    Fresh,
-    Quiet,
-    Off,
+pub trait Frames {
+    // The next picture composed after the last input. None once the run is cancelled.
+    fn next(&mut self, last_input: Option<Instant>, cancel: &Cancel) -> Result<Option<Seen>>;
+    // Why the last picture didn't come from the stream.
+    fn stream_failure(&self) -> Option<String>;
 }
 
-fn unshared(seen: &mut Rc<Seen>) -> &mut Seen {
-    if Rc::get_mut(seen).is_none() {
-        *seen = Rc::default();
+impl Frames for FrameSource {
+    fn next(&mut self, last_input: Option<Instant>, cancel: &Cancel) -> Result<Option<Seen>> {
+        let picture = FrameSource::next(self, last_input, cancel)?;
+        Ok(picture.map(|picture| Seen::new(picture.image.clone(), picture.shown_at)))
     }
-    Rc::get_mut(seen).expect("a frame nobody else holds")
+
+    fn stream_failure(&self) -> Option<String> {
+        self.fallback_reason().map(ToString::to_string)
+    }
 }
 
 pub struct Eyes {
-    stream: Option<Stream>,
-    camera: Camera,
-    newest: u64,
-    seen: Rc<Seen>,
+    frames: Box<dyn Frames>,
+    seen: Option<Rc<Seen>>,
 }
 
 impl Eyes {
-    pub fn new(stream: Option<Stream>, camera: Camera) -> Self {
-        Self {
-            stream,
-            camera,
-            newest: 0,
-            seen: Rc::default(),
-        }
+    pub fn new(frames: Box<dyn Frames>) -> Self {
+        Self { frames, seen: None }
     }
 
-    pub fn seen(&self) -> Rc<Seen> {
-        Rc::clone(&self.seen)
+    pub fn seen(&self) -> Option<Rc<Seen>> {
+        self.seen.clone()
     }
 
-    pub fn is_streaming(&self) -> bool {
-        self.stream.is_some()
+    pub fn stream_failure(&self) -> Option<String> {
+        self.frames.stream_failure()
     }
 
-    pub fn stream(
+    pub fn look(
         &mut self,
         last_input: Option<Instant>,
-        is_aborted: impl Fn() -> bool,
-    ) -> Result<Streamed> {
-        let Some(mut stream) = self.stream.take() else {
-            return Ok(Streamed::Off);
-        };
-        let deadline = Instant::now() + FRAME_POLL;
-        let mut newest = self.newest;
-        let seen = unshared(&mut self.seen);
-        let mut streamed = Streamed::Quiet;
-        while Instant::now() < deadline && !is_aborted() {
-            if !stream(newest, ABORT_POLL, &mut seen.frame)? {
-                continue;
-            }
-            newest = seen.frame.seq;
-            let now = Instant::now();
-            let due = now.checked_sub(seen.frame.age()).unwrap_or(now);
-            if last_input.is_none_or(|input| due >= input + COMPOSED_BEFORE_DUE) {
-                seen.at = due;
-                seen.stored = Cell::new(false);
-                streamed = Streamed::Fresh;
-                break;
-            }
+        cancel: &Cancel,
+    ) -> Result<Option<Rc<Seen>>> {
+        let seen = self.frames.next(last_input, cancel)?.map(Rc::new);
+        if seen.is_some() {
+            self.seen.clone_from(&seen);
         }
-        self.newest = newest;
-        self.stream = Some(stream);
-        Ok(streamed)
-    }
-
-    pub fn capture(&mut self) -> Result<()> {
-        let seen = unshared(&mut self.seen);
-        (self.camera)(&mut seen.frame.image)?;
-        seen.at = Instant::now();
-        seen.stored = Cell::new(false);
-        Ok(())
+        Ok(seen)
     }
 }

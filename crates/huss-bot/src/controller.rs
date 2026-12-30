@@ -14,7 +14,7 @@ use crate::relaunch::{Desktop, Look, Relaunch, Work};
 use crate::roblox::{self, Roblox};
 use crate::scope::animals::Detector;
 use crate::scope::place::Reach;
-use crate::sight::{Camera, Eyes, FRAME_POLL, Seen, Stream, Streamed, rest_after};
+use crate::sight::{Eyes, FRAME_POLL, Frames, Seen, rest_after};
 use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
 use huss_notifier::spawns::Spawn;
@@ -1152,8 +1152,7 @@ impl Shared {
 pub trait Window: Send {
     fn handle(&self) -> isize;
     fn client(&self) -> wda_core::Result<Rect>;
-    fn stream(&self) -> wda_core::Result<Stream>;
-    fn camera(&self) -> Camera;
+    fn frames(&self) -> Box<dyn Frames>;
     fn integrity(&self) -> Option<u32>;
     fn open_for(&self) -> Option<Duration>;
     fn is_focused(&self) -> bool;
@@ -1174,12 +1173,8 @@ impl Window for Roblox {
         Roblox::client(self)
     }
 
-    fn stream(&self) -> wda_core::Result<Stream> {
-        Roblox::stream(self)
-    }
-
-    fn camera(&self) -> Camera {
-        Roblox::camera(self)
+    fn frames(&self) -> Box<dyn Frames> {
+        Box::new(Roblox::frames(self))
     }
 
     fn integrity(&self) -> Option<u32> {
@@ -1360,45 +1355,34 @@ impl Context {
     }
 
     pub(crate) fn capture(&self) -> Outcome<Rc<Seen>> {
-        self.look(Duration::ZERO)
+        self.look()
     }
 
     pub(crate) fn next_capture(&self) -> Outcome<Rc<Seen>> {
-        let is_streaming = self.eyes.borrow().as_ref().is_some_and(Eyes::is_streaming);
-        if is_streaming {
-            #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
-            self.signal
-                .sleep(rest_after(self.last_look.get().elapsed()))?;
-        }
-        self.look(FRAME_POLL)
+        let gap = match self.eyes.borrow().as_ref() {
+            None => Duration::ZERO,
+            Some(eyes) if eyes.stream_failure().is_some() => FRAME_POLL,
+            Some(_) => rest_after(self.last_look.get().elapsed()),
+        };
+        #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
+        self.signal.sleep(gap)?;
+        self.look()
     }
 
-    fn look(&self, camera_gap: Duration) -> Outcome<Rc<Seen>> {
+    fn look(&self) -> Outcome<Rc<Seen>> {
         let mut eyes = self.eyes.borrow_mut();
         if self.signal.is_aborted() {
             return Err(Halt::Aborted);
         }
         let eyes = eyes.get_or_insert_with(|| {
-            let stream = self.window.stream().map_err(|error| self.blind(&error));
-            Eyes::new(stream.ok(), self.window.camera())
+            let eyes = Eyes::new(self.window.frames());
+            self.report_blind(None, eyes.stream_failure());
+            eyes
         });
-        let streamed = eyes
-            .stream(self.last_input.get(), || self.signal.is_aborted())
-            .unwrap_or_else(|error| {
-                self.blind(&error);
-                Streamed::Off
-            });
-        if streamed == Streamed::Off {
-            #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
-            self.signal.sleep(camera_gap)?;
-        }
-        if self.signal.is_aborted() {
-            return Err(Halt::Aborted);
-        }
-        if streamed != Streamed::Fresh {
-            eyes.capture()?;
-        }
-        let seen = eyes.seen();
+        let before = eyes.stream_failure();
+        let looked = eyes.look(self.last_input.get(), &self.signal.0);
+        self.report_blind(before.as_deref(), eyes.stream_failure());
+        let seen = looked?.ok_or(Halt::Aborted)?;
         self.last_look.set(Instant::now());
         if self
             .last_stored
@@ -1410,10 +1394,12 @@ impl Context {
         Ok(seen)
     }
 
-    fn blind(&self, error: &wda_core::Error) {
-        self.shared.recorder.event(Event::StreamFailed {
-            error: error.to_string(),
-        });
+    fn report_blind(&self, before: Option<&str>, now: Option<String>) {
+        if now.as_deref() != before
+            && let Some(error) = now
+        {
+            self.shared.recorder.event(Event::StreamFailed { error });
+        }
     }
 
     fn store(&self, seen: &Seen, must_keep: bool) {
@@ -1424,7 +1410,7 @@ impl Context {
     }
 
     fn keep_seen(&self) {
-        let seen = self.eyes.borrow().as_ref().map(Eyes::seen);
+        let seen = self.eyes.borrow().as_ref().and_then(Eyes::seen);
         if let Some(seen) = seen {
             self.store(&seen, true);
         }
@@ -2967,20 +2953,8 @@ pub(crate) mod tests {
             Err(wda_core::Error::new("a script has no client area"))
         }
 
-        fn stream(&self) -> wda_core::Result<Stream> {
-            Err(wda_core::Error::new("a script has no stream"))
-        }
-
-        fn camera(&self) -> Camera {
-            let script = Arc::clone(self);
-            Box::new(move |image| {
-                let Some(name) = script.next_frame() else {
-                    return Err(wda_core::Error::new("the script ran out of frames"));
-                };
-                *hold(&script.shown) = name;
-                *image = huss_fixtures::load(name);
-                Ok(())
-            })
+        fn frames(&self) -> Box<dyn Frames> {
+            Box::new(Arc::clone(self))
         }
 
         fn integrity(&self) -> Option<u32> {
@@ -3029,6 +3003,20 @@ pub(crate) mod tests {
 
         fn disconnect_reason(&self) -> Option<DisconnectReason> {
             disconnect::parse(&hold(&self.log))
+        }
+    }
+
+    impl Frames for Arc<Script> {
+        fn next(&mut self, _: Option<Instant>, _: &Cancel) -> wda_core::Result<Option<Seen>> {
+            let Some(name) = self.next_frame() else {
+                return Err(wda_core::Error::new("the script ran out of frames"));
+            };
+            *hold(&self.shown) = name;
+            Ok(Some(Seen::new(huss_fixtures::load(name), Instant::now())))
+        }
+
+        fn stream_failure(&self) -> Option<String> {
+            Some("a script has no stream".to_owned())
         }
     }
 
