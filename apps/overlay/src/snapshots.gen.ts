@@ -139,7 +139,7 @@ export const snapshots = [
     "areHotkeysReset": true
   },
   {
-    "roblox": "unfocused",
+    "roblox": "elsewhere",
     "features": [
       {
         "id": "auto-catch",
@@ -204,7 +204,7 @@ export const snapshots = [
     "areHotkeysReset": false
   },
   {
-    "roblox": "focused",
+    "roblox": "unfocused",
     "features": [
       {
         "id": "auto-catch",
@@ -271,7 +271,7 @@ export const snapshots = [
     "areHotkeysReset": true
   },
   {
-    "roblox": "missing",
+    "roblox": "focused",
     "features": [
       {
         "id": "auto-catch",
@@ -336,7 +336,7 @@ export const snapshots = [
     "areHotkeysReset": false
   },
   {
-    "roblox": "reopening",
+    "roblox": "missing",
     "features": [
       {
         "id": "auto-catch",

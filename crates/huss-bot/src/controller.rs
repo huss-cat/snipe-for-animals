@@ -13,6 +13,7 @@ use crate::roblox::{self, Roblox};
 use crate::scope::animals::Detector;
 use crate::scope::place::Reach;
 use crate::sight::{Camera, Eyes, FRAME_POLL, Seen, Stream, Streamed, rest_after};
+use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
 use huss_notifier::spawns::Spawn;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -132,6 +133,7 @@ pub enum FeatureState {
 pub enum RobloxState {
     Missing,
     Reopening,
+    Elsewhere,
     Unfocused,
     Focused,
 }
@@ -682,6 +684,14 @@ impl State {
             slot.ending = ending;
         }
         self.running = None;
+    }
+
+    fn see(&mut self, roblox: RobloxState, window: Option<isize>) {
+        self.roblox = roblox;
+        if roblox == RobloxState::Elsewhere {
+            let is_wanted = self.slots.iter().any(|slot| slot.enabled);
+            self.arriving = window.filter(|_| is_wanted);
+        }
     }
 
     fn focused(&self) -> bool {
@@ -1595,8 +1605,9 @@ pub fn start(
     thread::spawn(move || {
         let mut abort = None;
         let mut relaunch = Relaunch::default();
+        let mut whereabouts = Whereabouts::default();
         loop {
-            tick(&ticking, &mut abort, &mut relaunch);
+            tick(&ticking, &mut abort, &mut relaunch, &mut whereabouts);
             thread::sleep(TICK);
         }
     });
@@ -1628,7 +1639,12 @@ pub fn start(
     Ok(shared)
 }
 
-fn tick(shared: &Arc<Shared>, abort: &mut Option<Sender<()>>, relaunch: &mut Relaunch) {
+fn tick(
+    shared: &Arc<Shared>,
+    abort: &mut Option<Sender<()>>,
+    relaunch: &mut Relaunch,
+    whereabouts: &mut Whereabouts,
+) {
     let roblox = Roblox::find().ok();
     let look = shared.look(
         roblox.as_ref().map(|found| found.handle),
@@ -1638,14 +1654,19 @@ fn tick(shared: &Arc<Shared>, abort: &mut Option<Sender<()>>, relaunch: &mut Rel
         &look,
         &Desktop(|handle| shared.lock().state.arriving = Some(handle)),
     );
+    let window = roblox.as_ref().map(|found| found.handle);
+    let is_elsewhere = window.is_some_and(|window| whereabouts.is_elsewhere(window));
     let presence = match &roblox {
-        None if relaunch.is_reopening() => RobloxState::Reopening,
+        found if relaunch.is_reopening() && (found.is_none() || is_elsewhere) => {
+            RobloxState::Reopening
+        }
         None => RobloxState::Missing,
+        Some(_) if is_elsewhere => RobloxState::Elsewhere,
         Some(found) if found.is_focused() => RobloxState::Focused,
         Some(_) => RobloxState::Unfocused,
     };
     let stop = shared.update(|state| {
-        state.roblox = presence;
+        state.see(presence, window);
         state.should_stop(state.pick())
     });
     if stop {
@@ -1928,6 +1949,25 @@ pub(crate) mod tests {
         assert!(state.should_stop(state.pick()), "it never did");
         state.finish(farm, None);
         assert_eq!(state.claim().expect("a run").feature, 1);
+    }
+
+    #[test]
+    fn nothing_runs_outside_snipe_for_animals_and_a_feature_waits_for_the_game_to_load() {
+        let shared = shared(FEATURES);
+        let see = |roblox| {
+            shared.update(|state| {
+                state.see(roblox, Some(7));
+                (state.claim(), state.arriving)
+            })
+        };
+        assert_eq!(see(RobloxState::Elsewhere), (None, None));
+        shared.update(|state| state.toggle(0));
+        assert_eq!(see(RobloxState::Elsewhere), (None, Some(7)));
+        assert_eq!(see(RobloxState::Focused), (Some(FIRST), Some(7)));
+        assert!(shared.update(|state| {
+            state.see(RobloxState::Elsewhere, Some(7));
+            state.should_stop(state.pick())
+        }));
     }
 
     #[test]
@@ -3268,6 +3308,7 @@ pub(crate) mod tests {
         let roblox = [
             RobloxState::Missing,
             RobloxState::Reopening,
+            RobloxState::Elsewhere,
             RobloxState::Unfocused,
             RobloxState::Focused,
         ];

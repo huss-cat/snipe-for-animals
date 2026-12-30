@@ -46,7 +46,7 @@ bun run start  # build for release, then run it here
 
 Only one copy of Huss can run, so `dev` and `start` first close the one that is open, such as your installed Huss. Open it again yourself afterwards. The same goes for Huss Notifier. Neither command makes a copy that updates itself.
 
-The overlay finds the window titled `Roblox` by itself. Features run only while Roblox has focus.
+The overlay finds the window titled `Roblox` by itself. Features run only in Snipe For Animals and while Roblox has focus.
 
 To work on the card without Roblox, run its page in a browser with made-up data:
 
