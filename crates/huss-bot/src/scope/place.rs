@@ -1,5 +1,6 @@
 use super::animals::{Spotted, area};
 use huss_notifier::game::AREAS;
+use std::collections::VecDeque;
 
 // Measured in all 19 zones: at this spot the zone starts right in front of the scope.
 const BEFORE_AREA: f64 = 0.5;
@@ -13,6 +14,10 @@ const NEAR_HORIZON: f64 = 7.9;
 const LOWEST_FEET: f64 = 345.4;
 const FARTHEST: f64 = 2.5;
 const TOLERANCE: f64 = 0.25;
+
+const VISITS: usize = 5;
+const FIRST_END: f64 = 3.0;
+const LEAD: f64 = 2.0;
 
 // The slider covers the zones the player's range reaches, from the second one on.
 pub fn zones_on_slider(deepest: usize) -> f64 {
@@ -58,9 +63,145 @@ pub fn votes(seen: &[Spotted], level: f64) -> [f64; AREAS.len()] {
     std::array::from_fn(|end| fit(seen, place(level, end)))
 }
 
+fn best(sums: &[f64]) -> usize {
+    (0..sums.len()).fold(
+        0,
+        |best, end| if sums[end] > sums[best] { end } else { best },
+    )
+}
+
+// In Farm the slider is at 0, where every end fits equally well, so only a clear lead replaces
+// the known end.
+#[derive(Default)]
+pub struct Reach {
+    end: Option<usize>,
+    visits: VecDeque<[f64; AREAS.len()]>,
+}
+
+impl Reach {
+    pub fn end(&self) -> Option<usize> {
+        self.end
+    }
+
+    pub fn add(&mut self, votes: [f64; AREAS.len()]) -> bool {
+        self.visits.push_back(votes);
+        if self.visits.len() > VISITS {
+            self.visits.pop_front();
+        }
+        let sums: [f64; AREAS.len()] =
+            std::array::from_fn(|end| self.visits.iter().map(|visit| visit[end]).sum());
+        let leader = best(&sums);
+        let end = match self.end {
+            None => (sums[leader] >= FIRST_END).then_some(leader),
+            Some(end) if sums[leader] >= sums[end] + LEAD => Some(leader),
+            known => known,
+        };
+        std::mem::replace(&mut self.end, end) != end
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scope::animals::{Detector, named};
+    use crate::scope::zoom_level;
+    use huss_fixtures::at_sizes;
+    use huss_notifier::animals::ANIMALS;
+
+    fn standing(name: &str, feet: f64) -> Spotted {
+        Spotted {
+            animal: named(name).expect("an animal"),
+            share: 0.9,
+            left: -40.0,
+            right: 40.0,
+            top: feet - 80.0,
+            feet,
+        }
+    }
+
+    fn pointing_at(end: usize) -> [f64; AREAS.len()] {
+        let mut votes = [0.0; AREAS.len()];
+        votes[end] = 3.0;
+        votes
+    }
+
+    #[test]
+    fn the_animals_tell_where_the_range_ends() {
+        let detector = Detector::load().expect("a model Windows can run");
+        let pictures = [
+            "aim-sabertooth.jpg",
+            "aim-rhino-behind-sabertooth.jpg",
+            "area-faded-announcement.jpg",
+            "area-desert-announcement.jpg",
+            "area-swamp-no-lucky-snipe.png",
+            "zoom-mid.jpg",
+        ]
+        .map(at_sizes);
+        for size in 0..pictures[0].len() {
+            let mut sums = [0.0; AREAS.len()];
+            for sized in &pictures {
+                let frame = &sized[size];
+                let level = zoom_level(frame).expect("a slider");
+                let seen = detector.look(frame).expect("a model that runs").animals();
+                for (sum, vote) in sums.iter_mut().zip(votes(&seen, level)) {
+                    *sum += vote;
+                }
+            }
+            let height = pictures[0][size].height;
+            assert_eq!(best(&sums), AREAS.len() - 1, "{height} high: {sums:?}");
+        }
+    }
+
+    #[test]
+    fn one_odd_look_does_not_move_the_range_end() {
+        let subzero = AREAS.len() - 1;
+        let mut reach = Reach::default();
+        assert!(reach.add(pointing_at(subzero)));
+        assert!(!reach.add(pointing_at(subzero)));
+        assert!(!reach.add(pointing_at(subzero - 1)));
+        assert_eq!(reach.end(), Some(subzero));
+    }
+
+    #[test]
+    fn a_range_that_grew_is_noticed() {
+        let mut reach = Reach::default();
+        reach.add(pointing_at(8));
+        reach.add(pointing_at(8));
+        assert_eq!(reach.end(), Some(8));
+        let changes = (0..3).filter(|_| reach.add(pointing_at(9))).count();
+        assert_eq!((reach.end(), changes), (Some(9), 1));
+    }
+
+    #[test]
+    fn a_look_in_farm_leaves_the_range_end_alone() {
+        let farm = ANIMALS
+            .iter()
+            .filter(|animal| area(animal) == 0)
+            .map(|animal| standing(animal.name, 300.0))
+            .take(3)
+            .collect::<Vec<_>>();
+        let votes = votes(&farm, 0.0);
+        assert!(
+            votes[0] > 0.0
+                && votes
+                    .iter()
+                    .all(|vote| (vote - votes[0]).abs() < f64::EPSILON)
+        );
+        let mut reach = Reach::default();
+        reach.add(pointing_at(18));
+        for _ in 0..VISITS {
+            assert!(!reach.add(votes));
+        }
+        assert_eq!(reach.end(), Some(18));
+    }
+
+    #[test]
+    fn an_animal_with_cut_off_feet_says_nothing() {
+        let (cut_off, whole) = (standing("Frost Wolf", 360.0), standing("Frost Wolf", 300.0));
+        assert_eq!(usable(&[cut_off]), 0);
+        assert!(votes(&[cut_off], 1.0).iter().all(|vote| *vote <= 0.0));
+        assert!(votes(&[whole], 1.0).iter().any(|vote| *vote > 0.0));
+    }
 
     #[test]
     fn the_spots_are_the_measured_ones() {
