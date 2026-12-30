@@ -1592,6 +1592,25 @@ mod tests {
     }
 
     #[test]
+    fn it_does_not_drop_a_crystal_that_it_misses_for_a_moment() {
+        let (mut miner, pose) = miner_before(4, (-1.3, 0.2));
+        let look = Look {
+            lights: vec![(0.1, 0.1)],
+            ..Look::default()
+        };
+        for _ in 0..(0.5 / LOOK) as usize {
+            miner.now += LOOK;
+            miner.see_crystals(&look, pose);
+        }
+        assert!(!matches!(miner.crystals[4].there, There::Gone(_)));
+        for _ in 0..(1.0 / LOOK) as usize {
+            miner.now += LOOK;
+            miner.see_crystals(&look, pose);
+        }
+        assert!(matches!(miner.crystals[4].there, There::Gone(_)));
+    }
+
+    #[test]
     fn a_crystal_beside_its_place_is_not_gone() {
         let (mut miner, pose) = miner_before(4, (-1.3, 0.2));
         let spot = CRYSTALS[4];
