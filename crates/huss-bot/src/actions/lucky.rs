@@ -224,7 +224,7 @@ impl Span {
 }
 
 impl Context {
-    fn guards_lucky(&self) -> bool {
+    fn needs_lucky_shown(&self) -> bool {
         let spawns = self.rare_spawns();
         let is_chosen = LUCKY_RARITIES
             .iter()
@@ -232,11 +232,11 @@ impl Context {
         spawns.left_on || (spawns.hunt && is_chosen)
     }
 
-    // A Lucky Snipe stays on for the next shot after it was used. So while one may be on, nothing
-    // aims before two frames in a row showed it off or that none is owned. Q goes out once, after on
-    // showed twice.
+    // A Lucky Snipe stays on for the next shot after it was used, and the player can turn one on too.
+    // Q goes out once, after on showed twice. Some guns and skins never show it, so a view that shows
+    // neither only stops the feature when Huss itself may have left one on, or after Q.
     pub fn see_lucky_off(&self) -> Outcome {
-        if !self.guards_lucky() || self.lucky.get() != Lucky::Unknown {
+        if self.lucky.get() != Lucky::Unknown {
             return Ok(());
         }
         let deadline = Instant::now() + UNSURE_FOR;
@@ -249,6 +249,9 @@ impl Context {
                 return Ok(());
             }
             let seen = lucky(&frame).map_err(Halt::Unreadable)?;
+            if seen == Lucky::Unknown && !pressed && !self.needs_lucky_shown() {
+                return Ok(());
+            }
             times = if seen == last { times + 1 } else { 1 };
             last = seen;
             if matches!(seen, Lucky::Off | Lucky::NotOwned) && times == TWICE {
@@ -317,15 +320,19 @@ impl Context {
     }
 
     pub fn shoot(&self, frame: &Image) -> Outcome<bool> {
-        if self.guards_lucky() {
-            let meant = self.lucky.replace(Lucky::Unknown);
-            if meant == Lucky::Unknown || lucky(frame).map_err(Halt::Unreadable)? != meant {
-                self.status(NOT_AS_MEANT);
-                return Ok(false);
-            }
-            if meant != Lucky::On {
-                self.lucky.set(meant);
-            }
+        let meant = self.lucky.replace(Lucky::Unknown);
+        let seen = lucky(frame).map_err(Halt::Unreadable)?;
+        let is_as_meant = if meant == Lucky::Unknown {
+            seen != Lucky::On && !self.needs_lucky_shown()
+        } else {
+            seen == meant
+        };
+        if !is_as_meant {
+            self.status(NOT_AS_MEANT);
+            return Ok(false);
+        }
+        if meant != Lucky::On {
+            self.lucky.set(meant);
         }
         self.click_here()?;
         Ok(true)
@@ -340,6 +347,8 @@ mod tests {
 
     const ON: &str = "lucky-on.jpg";
     const OFF: &str = "lucky-off.jpg";
+    const ON_WITHOUT_SCOPE: &str = "lucky-on-bandit-six.jpg";
+    const OFF_WITHOUT_SCOPE: &str = "lucky-off-bandit-six.jpg";
     const NO_CARD: &str = "range-no-lucky-snipe.png";
     const NOT_OWNED: &str = "lucky-not-owned.jpg";
     const PISTOL: &str = "range-spawn-banner-pistol.jpg";
@@ -407,6 +416,8 @@ mod tests {
         for (name, shown) in [
             (ON, Lucky::On),
             ("lucky-on-zone-name.jpg", Lucky::On),
+            (ON_WITHOUT_SCOPE, Lucky::On),
+            (OFF_WITHOUT_SCOPE, Lucky::Off),
             (OFF, Lucky::Off),
             ("lucky-off-banner.jpg", Lucky::Off),
             ("lucky-off-4-ready.jpg", Lucky::Off),
@@ -611,14 +622,47 @@ mod tests {
     }
 
     #[test]
-    fn with_rare_spawns_off_only_the_mark_keeps_it_guarded() {
-        let offline = playing(shows(&[]), true);
+    fn one_the_player_turned_on_is_turned_off_before_the_shot() {
+        for (on, off) in [(ON, OFF), (ON_WITHOUT_SCOPE, OFF_WITHOUT_SCOPE)] {
+            let offline = playing(shows(&[on, on, on, off, off]), true);
+            assert_eq!(error(offline.context.see_lucky_off()), "none");
+            assert_eq!(offline.keys(), [(Key::Q, on)]);
+            assert!(shot(&offline, off));
+            assert_eq!(offline.clicks().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_shot_whose_frame_shows_one_the_player_turned_on_is_held() {
+        let offline = playing(shows(&[OFF, OFF]), true);
+        assert!(!shot(&offline, ON));
+        assert!(offline.context.see_lucky_off().is_ok());
+        assert!(!shot(&offline, ON));
+        assert_eq!(offline.clicks().len(), 0);
+        assert_eq!(offline.keys().len(), 0);
+    }
+
+    #[test]
+    fn a_gun_that_shows_neither_shoots_unless_huss_left_one_on() {
+        let offline = playing(many(PISTOL), true);
         offline.use_lucky();
         offline.go_for_rare_spawns(false);
-        assert!(offline.context.see_lucky_off().is_ok());
-        assert!(shot(&offline, ON));
+        assert_eq!(error(offline.context.see_lucky_off()), "none");
+        assert!(shot(&offline, PISTOL));
+        assert_eq!(offline.keys().len(), 0);
         offline.context.save_lucky_left_on(true);
-        assert!(offline.context.see_lucky_off().is_err());
+        assert_eq!(error(offline.context.see_lucky_off()), UNSURE);
+        assert!(!shot(&offline, PISTOL));
+        assert_eq!(offline.clicks().len(), 1);
+    }
+
+    #[test]
+    fn one_the_player_turned_on_that_stays_on_gets_one_q_and_no_shot() {
+        let frames = [ON, ON].into_iter().chain([PISTOL; 400]);
+        let offline = playing(frames.map(Cue::Show), true);
+        assert_eq!(error(offline.context.see_lucky_off()), STAYED_ON);
+        assert_eq!(offline.keys(), [(Key::Q, ON)]);
+        assert_eq!(offline.clicks().len(), 0);
     }
 
     #[test]
@@ -662,14 +706,6 @@ mod tests {
         assert!(offline.context.see_lucky_off().is_ok());
         assert!(!shot(&offline, NO_CARD));
         assert_eq!(offline.clicks().len(), 0);
-    }
-
-    #[test]
-    fn without_the_option_or_the_mark_nothing_is_read() {
-        let offline = playing(shows(&[]), true);
-        assert!(offline.context.see_lucky_off().is_ok());
-        assert!(shot(&offline, ON));
-        assert_eq!(offline.clicks().len(), 1);
     }
 
     #[test]

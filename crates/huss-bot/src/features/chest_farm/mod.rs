@@ -138,14 +138,13 @@ fn is_aimed(chest: &Area) -> bool {
 }
 
 // While the word of an animal shows, the game shoots the animal, also with the crosshair on the
-// chest beside it.
+// chest beside it. A shot at the chest never uses a Lucky Snipe.
 fn shoot(context: &Context, eye: &Eye) -> Outcome<bool> {
     context.status("Shooting the chest");
     let mut facing = Facing::ahead();
     let mut looks_without_word = 0;
     let started = Instant::now();
     while started.elapsed() < AIM_TIMEOUT {
-        context.see_lucky_off()?;
         let Some(frame) = context.open_scope()? else {
             return context.has_hit();
         };
@@ -166,7 +165,8 @@ fn shoot(context: &Context, eye: &Eye) -> Outcome<bool> {
             .map_err(Halt::Unreadable)?
             .is_some();
         looks_without_word = if has_word { 0 } else { looks_without_word + 1 };
-        if looks_without_word >= CLEAR_LOOKS && context.shoot(&frame)? {
+        if looks_without_word >= CLEAR_LOOKS {
+            context.click_here()?;
             // The black around the scope would pass for the bars of the cutscene.
             if context.wait_until(|frame| Ok(!is_scope_open(frame)), SCOPE_CLOSES)? {
                 return context.has_hit();
