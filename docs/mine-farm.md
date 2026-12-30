@@ -12,12 +12,13 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 
 |                                       | In the game, before today's fixes | In the game, after them   | Simulated, 24 visits of 9 minutes | Bar         |
 | ------------------------------------- | --------------------------------- | ------------------------- | --------------------------------- | ----------- |
-| Average time for a tank               | 132 s (14 tanks, 107 to 163 s)    | only one full tank, 114 s | 126 s                             | under 120 s |
-| Longest time in one place, no melting | under 2 s, apart from the press   | under 2 s, one tank       | 3.6 s                             | 3 s         |
+| Average time for a tank               | 132 s (14 tanks, 107 to 163 s)    | only one full tank, 114 s | 125 s                             | under 120 s |
+| Longest time in one place, no melting | under 2 s, apart from the press   | under 2 s, one tank       | 3.1 s                             | 3 s         |
 
 - The one tank after the fixes was the first in a fresh mine, where everything still stands. Those took 107 to 122 s before too, so it proves nothing yet.
 - The simulated mine got stricter on December 30: it now misses the same crystals as the model. Up to 2 crystals never melt there. In the game all that it reaches do, and without those two it says 122 s.
 - At the press it stands for about 4.7 s, because of the scene.
+- One more test on December 30 lasted 36 s and melted almost nothing. The camera was 20 degrees off, a firework hid some crystals, and Huss settled on a wrong place and turned the camera away by 131 degrees. Now it searches the whole mine when it isn't sure. That still needs a live test.
 
 ## What is in the code
 
@@ -33,6 +34,7 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 | `features/mine_farm/mod.rs`            | The loop: look, decide, press the keys                                                           |
 | `features/mine_farm/miner.rs`          | What to melt, where to walk and when to press. `Miner::next` takes a `Look` and returns an `Act` |
 | `features/mine_farm/low-graphics.txt`  | What the model saw in two recordings at Low, as numbers, so that you can test without the videos |
+| `features/mine_farm/firework.txt`      | The same for the start of a live test in which a firework hid what shows the way                 |
 | `actions/walk.rs`                      | Finding a way and feeling walls, shared with Chest farm                                          |
 
 To play the simulated mine and print every visit:
@@ -105,7 +107,7 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 - The mine and its crystals were the same in all three visits we compared. (seen)
 - In all our recordings the camera looked the same way: 351 degrees in the table. (seen)
-- The ceiling changes the camera's height by about 10% from place to place, so measure in floor tiles and never in pixels. (seen)
+- The camera stands about 15.3 tiles above the floor. The ceiling changes that by about 10% from place to place, so measure in floor tiles and never in pixels. (seen)
 - Close to a wall below the character, the camera jumps right up to it and the picture is useless. Walk away from the wall and don't fire. Zooming in by 3 notches didn't help. (seen)
 - The character walks about 5.8 tiles a second. (seen and macro)
 
@@ -136,6 +138,7 @@ Crystals counted by eye on 12 pictures for each setting that the model wasn't tr
 - Once it was sure of its place, new guesses can only be as far away as it can have walked since, and they keep the way the camera looks.
 - Standing still shows the same picture again and again, so most of the proof comes from walking.
 - The camera usually looks 8 degrees to the left of the table's up. In four live tests it was turned by 5 to 20 degrees more, so it turns the view back when it is sure.
+- When it isn't sure, and three times a second when it is, it compares what it sees with every place in the mine, whichever way the camera looks. If one place fits far better than all others, it is there. In four live tests that answer was right every time, about 650 looks. After a turn that it didn't know of, it found itself again within 1.5 s.
 - Turning the view also moved the pointer up a bit, which tilted the camera from 10 to 25 degrees. Then nothing was where it should be, and it walked into the tunnel. Every turn now pushes the view back down.
 - In five recordings of live tests it was right in 135 of 148 looks with 5 or more things in them.
 
