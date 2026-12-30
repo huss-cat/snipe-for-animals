@@ -77,4 +77,19 @@ mod tests {
             assert!(view.press.is_some(), "{view:?} at {}", frame.width);
         }
     }
+
+    // Nothing else is in sight in that corner, so without them it doesn't know where it is.
+    #[test]
+    fn it_sees_the_lights_in_the_dark_corner() {
+        let eye = Eye::load().expect("a model");
+        for frame in at_sizes("mine-dark.jpg") {
+            let view = eye.look(&frame).expect("a view");
+            for lit in [(0.31, -0.445), (0.615, 0.264)] {
+                let is_seen = |&(x, y): &Place| (x - lit.0).hypot(y - lit.1) < 0.02;
+                let count = view.lights.iter().filter(|place| is_seen(place)).count();
+                assert_eq!(count, 1, "{lit:?} in {view:?} at {}", frame.width);
+            }
+            assert!(view.lights.len() <= 3, "{view:?} at {}", frame.width);
+        }
+    }
 }
