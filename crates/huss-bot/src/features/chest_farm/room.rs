@@ -17,6 +17,7 @@ const SURE_OF_RING: f32 = 0.2;
 // The corners of its box hold only the tips of its wings.
 const DRAGON_BODY: f64 = 0.85;
 const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
+const PILE_BODY: Place = (0.46, 0.38);
 const RING_PIECE_HALF: f64 = 0.0074;
 const SAME: f64 = 0.5;
 const FLASH_BLUE: u8 = 55;
@@ -85,6 +86,12 @@ impl Area {
         (along - self.long / 2.0)
             .max(0.0)
             .hypot((beside - self.wide / 2.0).max(0.0))
+    }
+
+    // The character gets this near to the middle of a pile. Its corners are round.
+    pub fn is_in_pile(&self, place: Place) -> bool {
+        let (along, beside) = self.seen_from(place);
+        (along / (self.long * PILE_BODY.0)).hypot(beside / (self.wide * PILE_BODY.1)) < 1.0
     }
 
     // Circles and lanes have round ends. Below zero is inside.
