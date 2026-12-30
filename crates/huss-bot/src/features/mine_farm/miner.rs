@@ -25,7 +25,7 @@ const AIM_BOTTOM: f64 = 0.33;
 const STANDS_INSIDE: f64 = 0.06;
 const STARTS_INSIDE: f64 = 0.03;
 const STARTS_CLEAR: f64 = 1.15;
-const CLEAR_AT_GOAL: f64 = 0.8;
+const CLEAR_AT_GOAL: f64 = 0.75;
 // The pointer takes a moment to get there.
 const POINTER_ARRIVES: f64 = 0.5;
 const CAMERA_ROOM: [f64; 3] = [1.0 * TILE, 2.0 * TILE, 3.0 * TILE];
@@ -86,8 +86,8 @@ const WANDERS_FOR: f64 = 2.0;
 const COMES_CLOSER: f64 = 1.0;
 const GIVES_UP_AFTER: f64 = 4.0;
 const SKIPS_FOR: f64 = 45.0;
-// Coming straight back costs more than what one crystal gives.
-const FIRST_MISS: f64 = 20.0;
+// Then it tries it from another side.
+const FIRST_MISS: f64 = 0.3;
 const BLIND_AFTER: f64 = 0.4;
 const LIGHT_COUNTS: f64 = 3.0;
 const BLIND_AFTER_KNOWN: f64 = 1.0;
@@ -1548,17 +1548,30 @@ mod tests {
     }
 
     #[test]
-    fn it_fires_when_it_stands_in_front_of_its_goal() {
-        let (mut miner, pose) = miner_before(17, (1.37, 2.58));
-        let look = Look {
-            crystals: vec![Crystal {
-                middle: pose.place(CRYSTALS[17]),
-                size: 0.1,
-            }],
-            ..Look::default()
-        };
-        miner.start_burning(&look, miner.pose);
-        assert_eq!(miner.burn.and_then(|burn| burn.known), Some(17));
+    fn it_fires_wherever_it_stands_for_its_goal() {
+        for number in 0..CRYSTALS.len() {
+            let (mut miner, pose) = miner_before(number, (0.0, 0.0));
+            miner.make_fields(pose.yaw);
+            let field = &miner.crystals[number].field;
+            let around = miner.mine.squares_around(CRYSTALS[number], STANDS_WITHIN);
+            let goals: Vec<Spot> = around
+                .filter(|&at| miner.mine.left(field, at) == Some(0.0))
+                .collect();
+            for (at, beside) in goals.into_iter().flat_map(|at| [(at, -0.4), (at, 0.4)]) {
+                let pose = Pose::level((at.0 + beside * TILE, at.1), pose.yaw);
+                if apart(pose.at, CRYSTALS[number]) > REACH {
+                    continue;
+                }
+                let middle = pose.place(CRYSTALS[number]);
+                let look = Look {
+                    crystals: vec![Crystal { middle, size: 0.1 }],
+                    ..Look::default()
+                };
+                miner.start_burning(&look, Some(pose));
+                let burns = miner.burn.take().and_then(|burn| burn.known);
+                assert_eq!(burns, Some(number), "from {:?}", pose.at);
+            }
+        }
     }
 
     #[test]
