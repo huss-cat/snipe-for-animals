@@ -33,7 +33,6 @@ const SAME_CRYSTAL: f64 = 2.0 * TILE;
 const LOOKS_GONE: u32 = 4;
 const CLEAR_ROOM: f64 = 1.2;
 const MELTS_IN: f64 = 1.8;
-const LEAST_BURN: f64 = 1.0;
 const SHRINKS: f64 = 0.94;
 const NO_SHRINKING: f64 = 0.8;
 const LONGEST_BURN: f64 = 3.5;
@@ -78,7 +77,9 @@ const KNOWS_PLACE: f64 = 0.5;
 const KEEPS_PLACE: f64 = 0.25;
 const WANDERS_AHEAD: f64 = 8.0;
 const LONGEST_SCENE: f64 = 9.0;
-const NEARLY_GONE: f64 = 0.55;
+// The flame takes a crystal down to this share of its size, evenly and in so many seconds. Then it breaks.
+const BREAKS_AT: f64 = 0.42;
+const WHOLE_MELTS_IN: f64 = 3.0;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Crystal {
@@ -133,6 +134,7 @@ struct Burn {
     place: Place,
     since: f64,
     first: f64,
+    size: f64,
     best: f64,
     best_at: f64,
     seen_at: f64,
@@ -557,6 +559,7 @@ impl Miner {
                         place: one.middle,
                         since: self.now,
                         first: one.size,
+                        size: one.size,
                         best: one.size,
                         best_at: self.now,
                         seen_at: self.now,
@@ -579,16 +582,17 @@ impl Miner {
         if let Some(one) = seen {
             burn.place = one.middle;
             burn.seen_at = self.now;
+            burn.size = one.size;
             if one.size < burn.best * SHRINKS {
                 burn.best = one.size;
                 burn.best_at = self.now;
             }
         }
         let time = self.now - burn.since;
-        let is_small = burn.best < NEARLY_GONE * burn.first;
         let unseen_for = self.now - burn.seen_at;
-        let is_gone = unseen_for > UNSEEN_FOR && time > LEAST_BURN
-            || unseen_for > UNSEEN_FOR / 2.0 && is_small;
+        // The smoke hides it for a while too, so it is only gone once the flame had the time for the rest.
+        let rest = (burn.size / burn.first - BREAKS_AT).max(0.0) * WHOLE_MELTS_IN;
+        let is_gone = unseen_for > UNSEEN_FOR.max(rest);
         let patience = if burn.best < burn.first {
             0.0
         } else {
@@ -999,6 +1003,8 @@ mod tests {
     const BODY: f64 = 0.4 * TILE;
     const HIDDEN_THINGS: usize = 14;
     const NEVER_MELT: usize = 2;
+    // How often a second.
+    const SMOKES: f64 = 0.5;
 
     struct Dice(u64);
 
@@ -1040,6 +1046,7 @@ mod tests {
         longest_still: (f64, f64, Spot),
         flame: Option<Place>,
         jumped_at: f64,
+        smoke_until: f64,
         melted: u32,
     }
 
@@ -1103,6 +1110,7 @@ mod tests {
                 longest_still: (0.0, 0.0, start),
                 flame: None,
                 jumped_at: -10.0,
+                smoke_until: 0.0,
                 melted: 0,
             }
         }
@@ -1139,13 +1147,22 @@ mod tests {
             }
             let pose = self.pose();
             let flame = self.flame;
+            // Now and then the smoke hides the crystal for a while.
+            if self.now > self.smoke_until + 0.3 && self.dice.roll() < SMOKES * LOOK {
+                self.smoke_until = self.now + self.dice.between(0.2, 0.6);
+            }
+            let is_thick = self.now < self.smoke_until;
             let mut see = |spot: Spot, share: f64| {
                 let place = pose.place(spot);
                 let is_behind = place.1 > 0.36 && place.0.abs() < 0.45;
                 let is_in = place.0.abs() < 0.76 && place.1.abs() < 0.48 && !is_behind;
                 let is_smoky =
                     flame.is_some_and(|flame| (flame.0 - place.0).hypot(flame.1 - place.1) < 0.08);
-                let least = if is_smoky { 0.35 } else { share };
+                let least = match is_smoky {
+                    true if is_thick => 1.0,
+                    true => 0.35,
+                    false => share,
+                };
                 let off = (
                     self.dice.between(-0.006, 0.006),
                     self.dice.between(-0.006, 0.006),
