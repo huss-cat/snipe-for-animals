@@ -5,8 +5,8 @@ use crate::actions::walk::Place;
 const FOCAL: f64 = 0.714;
 // All the way down, the camera still looks 10 degrees ahead.
 const TILT: f64 = 10.0;
-// The camera is about 14 tiles above the floor. The ceiling pushes it down by a bit.
-const HIGH: f64 = 14.1 * TILE;
+// The camera is about 15 tiles above the floor. The ceiling pushes it down by a bit.
+const HIGH: f64 = 15.3 * TILE;
 // The camera looks this way when nobody turned it, in degrees.
 const USUAL_YAW: f64 = -8.0;
 

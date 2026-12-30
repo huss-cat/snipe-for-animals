@@ -48,6 +48,14 @@ const PROVEN: f64 = 8.0;
 const MOST_PROVEN: f64 = 20.0;
 const FORGETS_WAY_AFTER: f64 = 60.0;
 const FEW_LEFT: f64 = 0.5;
+// For the search through all places: how many ways it tries, and how much better than any other place
+// the best one has to fit. In four live tests every place this clear was the right one.
+const WAYS: usize = 120;
+const CLEARLY: f64 = 3.0;
+const POOR_THING: f64 = -1.5;
+const SAME_VIEW: f64 = 0.95;
+// In seconds.
+const SEARCHES_EVERY: f64 = 0.3;
 
 // How well a thing fits at every place of the mine, as a logarithm.
 struct Fits(Vec<f32>);
@@ -130,6 +138,49 @@ fn is_missing(place: Place, seen: &[(Kind, Place)]) -> bool {
             .any(|&(kind, other)| kind == Kind::Light && apart(other, place) < 0.1)
 }
 
+fn is_near(one: Pose, other: Pose) -> bool {
+    apart(one.at, other.at) < ROUGHLY && (one.yaw - other.yaw).cos() > SAME_VIEW
+}
+
+// The only place in the whole mine that explains this look, whatever it believed before.
+fn only_place(mine: &Mine, seen: &[(Kind, Place)]) -> Option<Pose> {
+    let least = POOR_THING * seen.len() as f64;
+    let mut places: Vec<(f64, Pose)> = Vec::new();
+    for way in 0..WAYS {
+        let yaw = way as f64 * TAU / WAYS as f64;
+        let from = Pose::level((0.0, 0.0), yaw);
+        let offs: Vec<(Kind, Spot)> = seen
+            .iter()
+            .map(|&(kind, place)| (kind, from.spot(place)))
+            .collect();
+        for &(kind, off) in &offs {
+            for spot in kind.known() {
+                let at = (spot.0 - off.0, spot.1 - off.1);
+                let fit = |&(kind, off): &(Kind, Spot)| {
+                    FITS[kind as usize].at((at.0 + off.0, at.1 + off.1))
+                };
+                let fits: f64 = offs.iter().map(fit).sum();
+                if fits > least && mine.is_open(at) {
+                    let pose = Pose { at, ..from };
+                    places.push((fits + missing_lights(pose, seen), pose));
+                }
+            }
+        }
+    }
+    let best = *places
+        .iter()
+        .max_by(|one, other| one.0.total_cmp(&other.0))?;
+    let others = places.iter().filter(|one| !is_near(one.1, best.1));
+    let second = others.map(|one| one.0).fold(least, f64::max);
+    (best.0 - second > CLEARLY).then_some(best.1)
+}
+
+fn missing_lights(pose: Pose, seen: &[(Kind, Place)]) -> f64 {
+    let is_missed =
+        |&light: &Spot| apart(light, pose.at) < pose.high && is_missing(pose.place(light), seen);
+    MISSING.ln() * Kind::Light.known().filter(is_missed).count() as f64
+}
+
 // Follows many guesses of where the character is, and keeps the ones that fit what it sees.
 pub struct Tracker {
     guesses: Vec<Guess>,
@@ -140,6 +191,8 @@ pub struct Tracker {
     sure_for: f64,
     proven: f64,
     anchor: Option<Anchor>,
+    searched: f64,
+    elsewhere: Option<Pose>,
 }
 
 impl Tracker {
@@ -153,6 +206,8 @@ impl Tracker {
             sure_for: 0.0,
             proven: 0.0,
             anchor: None,
+            searched: 0.0,
+            elsewhere: None,
         };
         let even = 1.0 / GUESSES as f64;
         for _ in 0..GUESSES {
@@ -280,7 +335,6 @@ impl Tracker {
         };
         let drift = DRIFTS * seconds.sqrt() + slips * far;
         let count = (seconds * LOOKS_A_SECOND + far * LOOKS_A_HEIGHT).min(1.0);
-        let lights: Vec<Spot> = Kind::Light.known().collect();
         let mut fit = 0.0;
         for guess in &mut self.guesses {
             let pose = &mut guess.pose;
@@ -298,10 +352,8 @@ impl Tracker {
                 fit += guess.weight * one / seen.len() as f64;
                 fits += one;
             }
-            for &light in lights.iter().filter(|_| !seen.is_empty()) {
-                if apart(light, pose.at) < pose.high && is_missing(pose.place(light), seen) {
-                    fits += MISSING.ln();
-                }
+            if !seen.is_empty() {
+                fits += missing_lights(*pose, seen);
             }
             guess.weight *= (fits * count).exp();
         }
@@ -309,6 +361,49 @@ impl Tracker {
             self.fit += (fit - self.fit) * (seconds / FIT_OVER).min(1.0);
         }
         self.even_out(mine, seen, seconds);
+        self.search(mine, seen, seconds);
+    }
+
+    // Guesses can settle on a wrong place that fits for a moment, and never leave it again.
+    fn search(&mut self, mine: &Mine, seen: &[(Kind, Place)], seconds: f64) {
+        self.searched += seconds;
+        let is_lost = self.share < SURE_SHARE || !self.fits();
+        if seen.is_empty() || !is_lost && self.searched < SEARCHES_EVERY {
+            return;
+        }
+        self.searched = 0.0;
+        let Some(pose) = only_place(mine, seen) else {
+            return;
+        };
+        if is_near(pose, self.best().0) {
+            self.elsewhere = None;
+        } else if is_lost || self.elsewhere.is_some_and(|one| is_near(one, pose)) {
+            self.start_at(pose);
+        } else {
+            self.elsewhere = Some(pose);
+        }
+    }
+
+    fn start_at(&mut self, pose: Pose) {
+        let even = 1.0 / GUESSES as f64;
+        self.guesses.clear();
+        for _ in 0..GUESSES {
+            let at = (
+                pose.at.0 + self.dice.around(DRIFTS),
+                pose.at.1 + self.dice.around(DRIFTS),
+            );
+            let yaw = pose.yaw + self.dice.around(KNOWN_SPREAD.to_radians());
+            let high = pose.high * (1.0 + self.dice.around(HIGH_SPREAD));
+            self.guesses.push(Guess {
+                pose: Pose { at, yaw, high },
+                weight: even,
+            });
+        }
+        self.anchor = Some(Anchor { pose, since: 0.0 });
+        self.elsewhere = None;
+        self.proven = 0.0;
+        self.sure_for = 0.0;
+        self.fit = 0.0;
     }
 
     fn even_out(&mut self, mine: &Mine, seen: &[(Kind, Place)], seconds: f64) {
