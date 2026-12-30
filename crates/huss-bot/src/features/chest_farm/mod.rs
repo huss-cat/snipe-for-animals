@@ -235,6 +235,10 @@ fn presses(step: Step) -> Vec<Press> {
     held
 }
 
+fn has_ended(context: &Context) -> Outcome<bool> {
+    Ok(!in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
+}
+
 fn play(context: &Context, eye: &Eye) -> Outcome {
     context.status("Breaking treasure");
     let started = Instant::now();
@@ -246,9 +250,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let room = eye.room(&frame).map_err(Halt::Unreadable)?;
         if room.piles.is_empty() {
             looks_without_room += 1;
-            if looks_without_room >= LOOKS_WITHOUT_ROOM
-                && !in_room(&frame).map_err(Halt::Unreadable)?
-            {
+            if looks_without_room >= LOOKS_WITHOUT_ROOM && has_ended(context)? {
                 break;
             }
         } else {
@@ -417,6 +419,23 @@ mod tests {
         ] {
             let seen = in_room(&load(name)).expect("a clean read");
             assert_eq!(seen, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_plot_ends_a_round() {
+        let banner = "chest-room-banner.jpg";
+        let cutscene = "chest-way-back.jpg";
+        for (frames, expected) in [
+            ([banner, banner, "chest-room-lane.jpg"], false),
+            ([cutscene, cutscene, "plot.jpg"], true),
+        ] {
+            let offline = offline(&frames);
+            let has_ended = has_ended(&offline.context);
+            assert!(
+                matches!(has_ended, Ok(ended) if ended == expected),
+                "{frames:?}"
+            );
         }
     }
 
