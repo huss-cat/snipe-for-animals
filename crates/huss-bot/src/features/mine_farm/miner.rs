@@ -103,6 +103,8 @@ const TRIES_A_WAY_FOR: f64 = 1.5;
 const JUMPS_IN_THE_DARK: f64 = 6.0;
 const OUT_OF_THE_DARK: [Way; 4] = [(1, -1), (-1, -1), (0, -1), (1, 0)];
 const TURNS_FROM: f64 = 7.0;
+// Nobody turns the camera while it plays, so less than that is a mistake.
+const TURNS_AGAIN_FROM: f64 = 20.0;
 const SURE: f64 = 0.8;
 const SURE_BEFORE_TURNING: f64 = 1.5;
 const ROUGHLY_THERE: f64 = 0.4;
@@ -199,6 +201,7 @@ pub struct Miner {
     tracker: Tracker,
     share: f64,
     sure_for: f64,
+    is_straight: bool,
     crystals: Vec<Known>,
     press: Field,
     // The size of the way from one crystal to where the flame gets the next one.
@@ -299,6 +302,7 @@ impl Miner {
             tracker: Tracker::new(&mine),
             share: 0.0,
             sure_for: 0.0,
+            is_straight: false,
             crystals: (0..CRYSTALS.len()).map(known).collect(),
             press: mine.field(&[], |_| 1),
             between: Vec::new(),
@@ -1036,7 +1040,16 @@ impl Miner {
         let off = pose.off_usual();
         let seen = self.last.crystals.len() + self.last.lights.len();
         let is_sure = self.sure_for > SURE_BEFORE_TURNING && seen >= SEEN_BEFORE_TURNING;
-        if off.abs() < TURNS_FROM || !is_sure || self.burn.is_some() {
+        if !is_sure || self.burn.is_some() {
+            return None;
+        }
+        let from = if self.is_straight {
+            TURNS_AGAIN_FROM
+        } else {
+            TURNS_FROM
+        };
+        self.is_straight |= off.abs() < TURNS_FROM;
+        if off.abs() < from {
             return None;
         }
         self.tracker.turned(off);
