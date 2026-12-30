@@ -11,9 +11,9 @@ use std::f64::consts::PI;
 const SPEED: f64 = 5.8;
 // In window heights.
 const TILE_IN_PICTURE: f64 = 0.0466;
-// To the middle of a crystal. The flame touches it from 11 tiles, but the smaller it gets, the closer it has to be.
-const REACH: f64 = 9.2 * TILE;
-const STANDS_WITHIN: f64 = 8.9 * TILE;
+// To the middle of a crystal. The flame melts it equally fast from up to 10.3 tiles, and not at all from 10.6.
+const REACH: f64 = 9.9 * TILE;
+const STANDS_WITHIN: f64 = 9.5 * TILE;
 const TOO_CLOSE: f64 = 1.5 * TILE;
 const PRESS_FRONT: f64 = 1.3 * TILE;
 const PRESS_AREA: f64 = 6.0 * TILE;
@@ -40,12 +40,12 @@ const LOOKS_GONE: u32 = 4;
 const LOOKS_LOST: u32 = 30;
 const CLEAR_ROOM: f64 = 1.2;
 const MELTS_IN: f64 = 1.8;
-const SHRINKS: f64 = 0.94;
-const NO_SHRINKING: f64 = 0.8;
+// While the flame is on it, a crystal loses at least this share of its whole size in that time.
+const SHRINKS: f64 = 0.07;
+const NO_SHRINKING: f64 = 0.5;
 const BURNS_UNSEEN: f64 = 2.1;
-const USUAL_SIZE: f64 = 0.11;
 const SURE_WITHOUT_SEEING: f64 = 0.7;
-const LONGEST_BURN: f64 = 3.5;
+const LONGEST_BURN: f64 = 3.0;
 const UNSEEN_FOR: f64 = 0.17;
 // From the picture to the pointer. Until then the character has walked on.
 const POINTER_LATE: f64 = 0.13;
@@ -147,6 +147,8 @@ enum There {
 struct Known {
     there: There,
     seen_at: f64,
+    // How big it is before it melts.
+    whole: f64,
     looks_gone: u32,
     // When it last looked and the crystal wasn't there.
     empty_at: f64,
@@ -161,12 +163,27 @@ struct Burn {
     at: Spot,
     place: Place,
     since: f64,
-    first: f64,
-    size: f64,
-    best: f64,
-    best_at: f64,
+    // When it saw it, and how big.
+    sizes: Vec<(f64, f64)>,
+    whole: f64,
     seen_at: f64,
-    is_seen: bool,
+}
+
+impl Burn {
+    // The middle one of a few looks up to then, because a firework can cover half of it.
+    fn size_at(&self, time: f64) -> Option<f64> {
+        let end = self.sizes.partition_point(|one| one.0 <= time);
+        let last = &self.sizes[end.saturating_sub(5)..end];
+        let mut sizes: Vec<f64> = last.iter().map(|one| one.1).collect();
+        sizes.sort_by(f64::total_cmp);
+        sizes.get(sizes.len() / 2).copied()
+    }
+
+    fn is_melting(&self) -> bool {
+        let before = self.size_at(self.seen_at - NO_SHRINKING);
+        let sizes = before.zip(self.size_at(self.seen_at));
+        sizes.is_none_or(|(before, now)| before - now > SHRINKS * self.whole)
+    }
 }
 
 pub struct Miner {
@@ -260,6 +277,7 @@ impl Miner {
         let known = |_| Known {
             there: There::Unknown,
             seen_at: f64::NEG_INFINITY,
+            whole: 0.0,
             looks_gone: 0,
             empty_at: 0.0,
             skip_until: 0.0,
@@ -622,12 +640,9 @@ impl Miner {
                         at,
                         place: one.middle,
                         since: self.now,
-                        first: one.size,
-                        size: one.size,
-                        best: one.size,
-                        best_at: self.now,
+                        sizes: vec![(self.now, one.size)],
+                        whole: known.map_or(0.0, |number| self.crystals[number].whole),
                         seen_at: self.now,
-                        is_seen: true,
                     },
                 ));
             }
@@ -657,62 +672,60 @@ impl Miner {
             at,
             place,
             since: self.now,
-            first: USUAL_SIZE,
-            size: USUAL_SIZE,
-            best: USUAL_SIZE,
-            best_at: self.now,
+            sizes: Vec::new(),
+            whole: crystal.whole,
             seen_at: self.now,
-            is_seen: false,
         })
     }
 
     fn keep_burning(&mut self, look: &Look, walked: Place) {
         let Some(burn) = &mut self.burn else { return };
         burn.place = (burn.place.0 - walked.0, burn.place.1 - walked.1);
-        if let (false, Some(pose)) = (burn.is_seen, self.pose) {
-            burn.place = pose.place(burn.at);
+        // When the camera jumps, it is somewhere else in the picture at once.
+        let expected = self
+            .pose
+            .filter(|_| burn.known.is_some())
+            .map(|pose| pose.place(burn.at));
+        if let (true, Some(place)) = (burn.sizes.is_empty(), expected) {
+            burn.place = place;
         }
-        let away = |one: &Crystal| (one.middle.0 - burn.place.0).hypot(one.middle.1 - burn.place.1);
+        let places = [Some(burn.place), expected];
+        let away = |one: &Crystal| {
+            let places = places.iter().flatten();
+            let far = places.map(|at| (one.middle.0 - at.0).hypot(one.middle.1 - at.1));
+            far.fold(f64::INFINITY, f64::min)
+        };
         let seen = look
             .crystals
             .iter()
             .min_by(|one, other| away(one).total_cmp(&away(other)))
             .filter(|one| away(one) < 0.07);
         if let Some(one) = seen {
-            if !burn.is_seen {
-                (burn.first, burn.best, burn.best_at) = (one.size, one.size, self.now);
-            }
-            burn.is_seen = true;
             burn.place = one.middle;
             burn.seen_at = self.now;
-            burn.size = one.size;
-            if one.size < burn.best * SHRINKS {
-                burn.best = one.size;
-                burn.best_at = self.now;
+            burn.sizes.push((self.now, one.size));
+            burn.whole = burn.whole.max(burn.size_at(self.now).unwrap_or(0.0));
+            if let Some(number) = burn.known {
+                self.crystals[number].whole = burn.whole;
             }
         }
         let time = self.now - burn.since;
         let unseen_for = self.now - burn.seen_at;
         // The smoke hides it for a while too, so it is only gone once the flame had the time for the rest.
-        let rest = (burn.size / burn.first - BREAKS_AT).max(0.0) * WHOLE_MELTS_IN;
-        let is_hard = burn.known.is_some_and(|known| HARD_TO_SEE.contains(&known));
-        let is_gone = if is_hard {
-            unseen_for > UNSEEN_FOR && time > BURNS_UNSEEN
-        } else {
+        let is_gone = if let Some(last) = burn.sizes.last() {
+            let rest = (last.1 / burn.whole - BREAKS_AT).max(0.0) * WHOLE_MELTS_IN;
             unseen_for > UNSEEN_FOR.max(rest)
-        };
-        let patience = if burn.best < burn.first {
-            0.0
         } else {
-            POINTER_ARRIVES
+            time > BURNS_UNSEEN
         };
-        let is_stuck = self.now - burn.best_at > NO_SHRINKING + patience && unseen_for < UNSEEN_FOR;
+        let is_stuck =
+            time > POINTER_ARRIVES + NO_SHRINKING && unseen_for < UNSEEN_FOR && !burn.is_melting();
         let is_out = !is_aimable(burn.place);
         if !is_gone && !is_stuck && !is_out && time < LONGEST_BURN {
             return;
         }
         let (known, here) = (burn.known, self.pose.map(|pose| pose.at));
-        let was_seen = burn.is_seen;
+        let was_seen = !burn.sizes.is_empty();
         self.burn = None;
         if is_gone && was_seen {
             self.flying.push(self.now);
@@ -747,9 +760,12 @@ impl Miner {
         };
         let crystal = burn.known.map_or(burn.at, |number| CRYSTALS[number]);
         let far = apart(next.at, crystal);
+        // It sees the middle of the crystal, which is higher up than its foot.
+        let (from, to) = (pose.place(crystal), next.place(crystal));
+        let place = (burn.place.0 + to.0 - from.0, burn.place.1 + to.1 - from.1);
         (far < REACH || far < apart(pose.at, crystal))
-            && self.mine.is_clear(next.at, crystal, 1.0)
-            && is_well_inside(next.place(crystal), STARTS_INSIDE)
+            && self.mine.is_clear(next.at, crystal, STARTS_CLEAR)
+            && is_well_inside(place, STARTS_INSIDE)
     }
 
     fn way_along(&self, field: &Field, pose: Pose) -> Option<Way> {
@@ -1140,12 +1156,10 @@ mod tests {
     const REAL_YAW: f64 = 351.0;
     const PUSHED_IN: f64 = 2.3 * TILE;
     const TABLE_OFF: f64 = 0.4 * TILE;
-    // To the middle of a whole crystal, and to the middle of one that is about to break.
-    const TRUE_REACH: (f64, f64) = (11.0 * TILE, 9.7 * TILE);
-    // How much of a crystal melts in a second, and grows back without the flame.
+    const TRUE_REACH: f64 = 10.4 * TILE;
+    // How much of a crystal melts in a second. Without the flame it stays as it is.
     const TRUE_MELT: f64 = 0.41;
-    const TRUE_BREAK: f64 = 0.44;
-    const HEALS: f64 = 0.15;
+    const TRUE_BREAK: f64 = 0.42;
     const LITERS: f64 = 1.0 / 30.0;
     const PRESS_SCENE: f64 = 6.0;
     const COLLECT_WITHIN: f64 = 3.0 * TILE;
@@ -1350,11 +1364,6 @@ mod tests {
             look
         }
 
-        fn reach_to(&self, number: usize) -> f64 {
-            let left = (self.crystals[number].0 - TRUE_BREAK) / (1.0 - TRUE_BREAK);
-            TRUE_REACH.1 + (TRUE_REACH.0 - TRUE_REACH.1) * left
-        }
-
         fn melt(&mut self, burns: Option<Place>) {
             self.flame = burns;
             let Some(to) = burns else { return };
@@ -1371,14 +1380,14 @@ mod tests {
                 (place.0 - self.pointer.0).hypot(place.1 - self.pointer.1) < POINTED
                     && self.crystals[number].0 > 0.0
                     && !self.stubborn.contains(&number)
-                    && apart(self.at, self.true_crystals[number]) < self.reach_to(number)
+                    && apart(self.at, self.true_crystals[number]) < TRUE_REACH
                     && self.mine.is_clear(self.at, self.true_crystals[number], 1.0)
             });
             let Some(number) = hit else {
                 return;
             };
             self.melted_at = self.now;
-            self.crystals[number].0 -= (TRUE_MELT + HEALS) * LOOK;
+            self.crystals[number].0 -= TRUE_MELT * LOOK;
             if self.crystals[number].0 <= TRUE_BREAK {
                 let roll = self.dice.roll();
                 let back = grown_back(roll);
@@ -1391,9 +1400,7 @@ mod tests {
         fn act(&mut self, act: Act) {
             self.now += LOOK;
             for crystal in &mut self.crystals {
-                if crystal.0 > 0.0 {
-                    crystal.0 = (crystal.0 + HEALS * LOOK).min(1.0);
-                } else if self.now > crystal.1 {
+                if crystal.0 == 0.0 && self.now > crystal.1 {
                     *crystal = (1.0, 0.0);
                 }
             }
