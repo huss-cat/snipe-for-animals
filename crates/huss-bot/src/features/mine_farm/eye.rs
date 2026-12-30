@@ -1,3 +1,4 @@
+use super::lamp::lamps;
 use super::miner::Crystal;
 use crate::actions::walk::Place;
 use crate::model::Model;
@@ -11,6 +12,7 @@ const CRYSTAL: usize = 0;
 const LIGHT: usize = 1;
 const PRESS: usize = 2;
 const SURE: f32 = 0.5;
+const SAME_LIGHT: f64 = 0.06;
 
 #[derive(Debug, Clone, Default)]
 pub struct View {
@@ -56,6 +58,12 @@ impl Eye {
                     view.press.get_or_insert(one.middle);
                 }
                 _ => {}
+            }
+        }
+        for lamp in lamps(frame) {
+            let is_same = |&(x, y): &Place| (x - lamp.0).hypot(y - lamp.1) < SAME_LIGHT;
+            if !view.lights.iter().any(is_same) {
+                view.lights.push(lamp);
             }
         }
         Ok(view)

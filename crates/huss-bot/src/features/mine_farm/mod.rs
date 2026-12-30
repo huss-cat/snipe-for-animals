@@ -9,6 +9,7 @@ use miner::{Act, Look, Miner};
 use std::time::{Duration, Instant};
 
 mod eye;
+mod lamp;
 mod map;
 mod miner;
 mod place;
