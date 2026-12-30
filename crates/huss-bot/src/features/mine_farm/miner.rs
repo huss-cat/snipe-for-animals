@@ -171,14 +171,29 @@ pub struct Miner {
     wanders: u32,
 }
 
-// Most of them are back after 48 to 60 seconds, some only after 100.
+// What share of them is back after so many seconds, from 243 of them in our recordings.
+const GROWS_BACK: [(f64, f64); 12] = [
+    (45.0, 0.00),
+    (50.0, 0.12),
+    (55.0, 0.26),
+    (60.0, 0.33),
+    (65.0, 0.43),
+    (70.0, 0.53),
+    (75.0, 0.59),
+    (80.0, 0.71),
+    (85.0, 0.82),
+    (90.0, 0.89),
+    (100.0, 0.96),
+    (110.0, 0.98),
+];
+
 fn regrown(seconds: f64) -> f64 {
-    match seconds {
-        ..48.0 => 0.0,
-        ..60.0 => (seconds - 48.0) * 0.055,
-        ..95.0 => 0.66 + (seconds - 60.0) * 0.004,
-        _ => (0.8 + (seconds - 95.0) * 0.015).min(0.95),
-    }
+    let ends = GROWS_BACK.windows(2).find(|ends| seconds < ends[1].0);
+    ends.map_or(0.98, |ends| {
+        let (from, to) = (ends[0], ends[1]);
+        let share = (seconds - from.0).max(0.0) / (to.0 - from.0);
+        from.1 + (to.1 - from.1) * share
+    })
 }
 
 fn is_aimable(place: Place) -> bool {
@@ -1185,11 +1200,7 @@ mod tests {
             self.crystals[number].0 -= 0.6 * LOOK / TRUE_MELT;
             if self.crystals[number].0 <= 0.4 {
                 let roll = self.dice.roll();
-                let back = if roll < 0.66 {
-                    self.dice.between(48.0, 60.0)
-                } else {
-                    self.dice.between(60.0, 100.0)
-                };
+                let back = grown_back(roll);
                 self.crystals[number] = (0.0, self.now + back);
                 self.flying.push(self.now + 3.0);
                 self.melted += 1;
@@ -1250,6 +1261,15 @@ mod tests {
                 self.longest_still = (stood, self.now, self.at);
             }
         }
+    }
+
+    // When a crystal is back, for a number from 0 to 1.
+    fn grown_back(roll: f64) -> f64 {
+        let ends = GROWS_BACK.windows(2).find(|ends| roll < ends[1].1);
+        ends.map_or(110.0, |ends| {
+            let (from, to) = (ends[0], ends[1]);
+            from.0 + (to.0 - from.0) * (roll - from.1) / (to.1 - from.1)
+        })
     }
 
     fn visit(seed: u64, seconds: f64) -> World {
