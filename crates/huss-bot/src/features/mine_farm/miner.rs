@@ -46,11 +46,13 @@ const FULL: f64 = 0.999;
 // The press pays for every liter, so the last few aren't worth a walk.
 const ENOUGH: f64 = 0.955;
 const WORTH_IT: f64 = 0.35;
-const LOOKS_AHEAD: usize = 7;
-const WIDE_LOOK: usize = 5;
-const NARROW_LOOK: usize = 3;
 const TURNS_FOR: f64 = 0.4;
-const WAITS_FOR_MORE: f64 = 5.0;
+// In seconds.
+const ROUND_AHEAD: f64 = 60.0;
+const SHORT_ROUND: f64 = 12.0;
+// In seconds a crystal: for every second of walking to the first one, and for going the other way round.
+const FAR_COSTS: f64 = 0.4;
+const TURNING_COSTS: f64 = 0.125;
 const CLOSER: f64 = 5.0;
 const STEP_AHEAD: f64 = 1.2 * TILE;
 const HIT_AGAIN: f64 = 1.5;
@@ -173,6 +175,7 @@ pub struct Miner {
     pressed_at: Option<f64>,
     wanders_until: f64,
     wanders: u32,
+    goes_back: bool,
 }
 
 // What share of them is back after so many seconds, from 243 of them in our recordings.
@@ -262,6 +265,7 @@ impl Miner {
             pressed_at: None,
             wanders_until: 0.0,
             wanders: 0,
+            goes_back: false,
             mine,
         }
     }
@@ -450,76 +454,69 @@ impl Miner {
         }
     }
 
-    // The crystals it can reach soonest, with the seconds until then and how likely they are there.
-    fn soonest(
-        &self,
-        from: impl Fn(usize) -> f64,
-        after: f64,
-        taken: &[usize],
-    ) -> Vec<(usize, f64, f64)> {
-        let mut near: Vec<(usize, f64, f64)> = (0..CRYSTALS.len())
-            .filter(|number| !taken.contains(number))
-            .filter_map(|number| {
-                let walk = from(number) / SPEED;
-                let chance = self.chance(number, after + walk);
-                (walk.is_finite() && chance >= WORTH_IT).then_some((number, walk, chance))
-            })
-            .collect();
-        near.sort_by(|one, other| one.1.total_cmp(&other.1));
-        near.truncate(if taken.len() < 3 {
-            WIDE_LOOK
-        } else {
-            NARROW_LOOK
-        });
-        near
-    }
-
     fn needed(&self) -> f64 {
         ((ENOUGH - self.last.tank) / A_CRYSTAL - self.flying.len() as f64).max(1.0)
     }
 
-    // The most crystals a second that it can melt from here, a few crystals ahead.
-    fn best_rate(&self, at: usize, time: f64, melts: f64, taken: &mut Vec<usize>) -> f64 {
+    // How long a round from this crystal on takes, in the order of the table, and how many it melts.
+    fn round(
+        &self,
+        first: (usize, f64, f64),
+        goes_back: bool,
+        burning: Option<usize>,
+    ) -> (f64, f64) {
+        let count = CRYSTALS.len();
+        let (mut at, walk, chance) = first;
+        let (mut time, mut melts) = (walk + MELTS_IN * chance, chance);
+        for step in 1..count {
+            if time > ROUND_AHEAD || melts >= self.needed() {
+                break;
+            }
+            let step = if goes_back { count - step } else { step };
+            let next = (first.0 + step) % count;
+            let walk = self.between[at][next] / SPEED;
+            let chance = self.chance(next, time + walk);
+            if burning == Some(next) || !walk.is_finite() || chance < WORTH_IT {
+                continue;
+            }
+            time += (walk + TURNS_FOR).max(MELTS_IN) * chance + walk * (1.0 - chance);
+            melts += chance;
+            at = next;
+        }
         // The last one for this tank had better be close to the press.
         if melts + 0.5 >= self.needed() {
-            return melts / (time + self.to_press[at] / SPEED);
+            time += self.to_press[at] / SPEED;
         }
-        if taken.len() >= LOOKS_AHEAD {
-            return melts / time;
-        }
-        let next = self.soonest(|number| self.between[at][number], time, taken);
-        let mut best: f64 = melts / (time + if next.is_empty() { WAITS_FOR_MORE } else { 0.0 });
-        for (rank, (number, walk, chance)) in next.into_iter().enumerate() {
-            taken.push(number);
-            let rate = self.best_rate(
-                number,
-                time + (walk + TURNS_FOR).max(MELTS_IN),
-                melts + chance,
-                taken,
-            );
-            taken.pop();
-            best = if rank == 0 { rate } else { best.max(rate) };
-        }
-        best
+        (time, melts)
     }
 
+    // It keeps going round the mine, so that the crystals behind it have the time to come back.
     fn choose(&mut self, pose: Pose) {
         self.thought_at = self.now;
         let burning = self.burn.as_ref().and_then(|burn| burn.known);
-        let mut taken: Vec<usize> = burning.into_iter().collect();
-        let left = |number: usize| {
-            self.mine
-                .left(&self.crystals[number].field, pose.at)
-                .unwrap_or(f64::INFINITY)
-        };
-        let mut best: Option<(f64, usize)> = None;
-        for (number, walk, chance) in self.soonest(left, 0.0, &taken) {
-            taken.push(number);
-            let rate = self.best_rate(number, (walk + TURNS_FOR).max(MELTS_IN), chance, &mut taken);
-            taken.pop();
-            if best.is_none_or(|other| rate > other.0) {
-                best = Some((rate, number));
+        let mut best: Option<(f64, usize, bool)> = None;
+        for number in (0..CRYSTALS.len()).filter(|&number| burning != Some(number)) {
+            let left = self.mine.left(&self.crystals[number].field, pose.at);
+            let walk = left.unwrap_or(f64::INFINITY) / SPEED;
+            let chance = self.chance(number, walk);
+            if !walk.is_finite() || chance < WORTH_IT {
+                continue;
             }
+            for goes_back in [false, true] {
+                let (time, melts) = self.round((number, walk, chance), goes_back, burning);
+                let turns = if goes_back == self.goes_back {
+                    0.0
+                } else {
+                    TURNING_COSTS
+                };
+                let cost = time.max(SHORT_ROUND) / melts + walk * FAR_COSTS + turns;
+                if best.is_none_or(|other| cost < other.0) {
+                    best = Some((cost, number, goes_back));
+                }
+            }
+        }
+        if let Some((_, _, goes_back)) = best {
+            self.goes_back = goes_back;
         }
         self.goal = best.map(|one| one.1);
     }
