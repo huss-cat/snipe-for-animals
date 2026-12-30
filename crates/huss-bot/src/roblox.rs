@@ -72,9 +72,6 @@ impl Roblox {
     // The title bar belongs to the window too, and a click there could close it.
     pub fn is_under_pointer(&self) -> Result<bool> {
         let (x, y) = input::cursor_position()?;
-        let client = self.client()?;
-        let is_inside =
-            (client.x..client.right()).contains(&x) && (client.y..client.bottom()).contains(&y);
-        Ok(is_inside && window::at_point(x, y) == Some(self.handle))
+        Ok(self.client()?.contains(x, y) && window::at_point(x, y) == Some(self.handle))
     }
 }

@@ -4426,9 +4426,9 @@ dependencies = [
 
 [[package]]
 name = "wda-core"
-version = "0.4.1"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a58f103ed3564747299c854b5c1a9a4e3d8e74dbfdcd12d3a366dd3e0fce5d9f"
+checksum = "faacd066ec5b725736ec4b474fceeecf355ff1dea2f03e893bf2fabe46ba39f8"
 dependencies = [
  "image",
  "rayon",

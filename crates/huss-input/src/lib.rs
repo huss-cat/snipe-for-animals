@@ -5,12 +5,11 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wda_core::win::input as native;
 pub use wda_core::win::input::MouseButton;
-use wda_core::{Error, Rect, Result};
-use windows::Win32::Foundation::RECT;
+use wda_core::win::pointer::press_over;
+use wda_core::{Error, Result};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
 };
-use windows::Win32::UI::WindowsAndMessaging::ClipCursor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
@@ -63,7 +62,7 @@ pub enum Press {
 }
 
 impl Press {
-    fn down(self) -> Result<()> {
+    fn down(self, window: isize) -> Result<()> {
         match self {
             // Roblox ignores a key-down for a key it still counts as held, and the last key-up
             // may have gone to another window if Roblox lost focus while the key was held.
@@ -71,7 +70,7 @@ impl Press {
                 native::key(key.vk(), false, false)?;
                 native::key(key.vk(), false, true)
             }
-            Self::Button(button) => native::button(button, true),
+            Self::Button(button) => press_over(window, button),
         }
     }
 
@@ -110,7 +109,7 @@ pub fn hold_only<G: Gate>(gate: &G, wanted: &[Press]) -> std::result::Result<(),
             }
             gate.send(|| {
                 held().push(press);
-                press.down()
+                press.down(gate.window())
             })?;
         }
     }
@@ -122,6 +121,7 @@ pub trait Gate {
     #[track_caller]
     fn send(&self, input: impl FnOnce() -> Result<()>) -> std::result::Result<(), Self::Error>;
     fn released(&self);
+    fn window(&self) -> isize;
     // Puts the pointer on the window if it is anywhere else, or fails.
     #[track_caller]
     fn point_at_window(&self) -> std::result::Result<(), Self::Error>;
@@ -291,7 +291,7 @@ pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::E
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
     gate.point_at_window()?;
-    gate.send(|| native::button(MouseButton::Left, true))?;
+    gate.send(|| press_over(gate.window(), MouseButton::Left))?;
     sleep(CLICK_HOLD);
     let released = native::button(MouseButton::Left, false);
     gate.released();
@@ -328,33 +328,6 @@ pub fn glide_by<G: Gate>(
     }
 }
 
-// Windows moves the pointer further than the units of a move with a high pointer speed or with
-// "Enhance pointer precision", which is on by default. While a fence stands, it stops at the edge.
-#[must_use]
-pub struct Fence(());
-
-impl Fence {
-    pub fn around(area: Rect) -> Result<Self> {
-        let area = RECT {
-            left: area.x,
-            top: area.y,
-            right: area.right(),
-            bottom: area.bottom(),
-        };
-        // SAFETY: `area` lives through the call.
-        unsafe { ClipCursor(Some(&raw const area)) }
-            .map_err(|_| Error::new("Windows refused to hold the pointer"))?;
-        Ok(Self(()))
-    }
-}
-
-impl Drop for Fence {
-    fn drop(&mut self) {
-        // SAFETY: takes no area, which only lets the pointer go everywhere again.
-        let _ = unsafe { ClipCursor(None) };
-    }
-}
-
 #[track_caller]
 pub fn scroll<G: Gate>(gate: &G, delta: i32) -> std::result::Result<(), G::Error> {
     gate.send(|| wheel(delta))
@@ -385,6 +358,8 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    const NO_WINDOW: isize = 0;
+
     struct Covered(RefCell<Vec<&'static str>>);
 
     // Neither step lets anything through, so the test presses nothing on this PC.
@@ -397,6 +372,10 @@ mod tests {
         }
 
         fn released(&self) {}
+
+        fn window(&self) -> isize {
+            NO_WINDOW
+        }
 
         fn point_at_window(&self) -> Result<()> {
             self.0.borrow_mut().push("pointed");
@@ -413,6 +392,34 @@ mod tests {
         }
         assert!(click(&gate).is_err());
         assert_eq!(gate.0.take(), ["pointed"; 3]);
+    }
+
+    // The pointer got away between the look and the press. Without a window, nothing is pressed.
+    struct TooLate;
+
+    impl Gate for TooLate {
+        type Error = Error;
+
+        fn send(&self, input: impl FnOnce() -> Result<()>) -> Result<()> {
+            input()
+        }
+
+        fn released(&self) {}
+
+        fn window(&self) -> isize {
+            NO_WINDOW
+        }
+
+        fn point_at_window(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_refused_button_does_not_count_as_held() {
+        let button = Press::Button(MouseButton::Left);
+        assert!(hold_only(&TooLate, &[button]).is_err());
+        assert!(!held().contains(&button));
     }
 
     #[test]

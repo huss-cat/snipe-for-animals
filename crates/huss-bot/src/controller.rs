@@ -1439,6 +1439,10 @@ impl Gate for Context {
         self.last_input.set(Some(Instant::now()));
     }
 
+    fn window(&self) -> isize {
+        self.window.handle()
+    }
+
     fn point_at_window(&self) -> Outcome {
         if self.window.is_under_pointer()? {
             return Ok(());

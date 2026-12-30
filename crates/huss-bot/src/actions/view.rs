@@ -1,7 +1,8 @@
 use super::aim::Turn;
 use crate::controller::{Context, Halt, Outcome};
-use huss_input::{Fence, MouseButton, Press, glide_by, hold_only, move_by, scroll};
+use huss_input::{Gate, MouseButton, Press, glide_by, hold_only, scroll};
 use std::time::{Duration, Instant};
+use wda_core::win::pointer::hold_pointer;
 use wda_core::{Image, Rect};
 
 const WHOLE_TILT: f64 = 170.0;
@@ -18,8 +19,8 @@ fn middle(frame: &Image) -> (i32, i32) {
 }
 
 // From the middle, half the height would reach the edge. Many PCs move the pointer further than this,
-// and there only the fence keeps it in the window. The game takes a fence down while the right button is
-// held, so it has to go up right before the move.
+// and there only the hold keeps it in the window. The game lifts a hold while the right button is down, so
+// it has to be set right before the move.
 fn inside_window(units: i32, height: u32) -> i32 {
     let most = height as i32 / 3;
     units.clamp(-most, most)
@@ -82,12 +83,12 @@ impl Context {
             hold_only(self, &[Press::Button(MouseButton::Right)])?;
             scroll(self, -NOTCH)?;
             self.grab()?;
-            let fence = Fence::around(inner_half(self.roblox().client()?))?;
-            move_by(self, 0, inside_window(tilt, frame.height))?;
+            let hold = hold_pointer(inner_half(self.roblox().client()?))?;
+            self.send(|| hold.move_by(0, inside_window(tilt, frame.height)))?;
             scroll(self, -NOTCH)?;
             let frame = self.grab()?;
             hold_only(self, &[])?;
-            drop(fence);
+            drop(hold);
             if is_there(&frame).map_err(Halt::Unreadable)? {
                 return Ok(true);
             }
