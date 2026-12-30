@@ -25,11 +25,11 @@ use std::mem;
 use std::panic::{self, AssertUnwindSafe, Location};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use wda_core::Rect;
+use wda_core::cancel::Cancel;
 use wda_core::win::hooks::{self, InputEvent};
 
 pub enum Halt {
@@ -105,18 +105,28 @@ impl From<wda_core::Error> for Halt {
 
 pub type Outcome<T = ()> = Result<T, Halt>;
 
-pub struct Signal(pub(crate) Receiver<()>);
+pub struct Signal(Cancel);
 
 impl Signal {
     pub fn sleep(&self, duration: Duration) -> Outcome {
-        match self.0.recv_timeout(duration) {
-            Err(RecvTimeoutError::Timeout) => Ok(()),
-            _ => Err(Halt::Aborted),
+        if self.0.wait(duration) {
+            Err(Halt::Aborted)
+        } else {
+            Ok(())
         }
     }
 
     pub fn is_aborted(&self) -> bool {
-        matches!(self.0.try_recv(), Err(TryRecvError::Disconnected))
+        self.0.is_cancelled()
+    }
+}
+
+// Whoever holds this keeps the run going. The run also stops when its owner crashes.
+pub(crate) struct Abort(Cancel);
+
+impl Drop for Abort {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
 }
 
@@ -1687,7 +1697,7 @@ pub fn start(
 
 fn tick(
     shared: &Arc<Shared>,
-    abort: &mut Option<Sender<()>>,
+    abort: &mut Option<Abort>,
     relaunch: &mut Relaunch,
     whereabouts: &mut Whereabouts,
 ) {
@@ -1738,11 +1748,12 @@ fn spawn(
     window: Box<dyn Window>,
     target: &'static Target,
     run: Run,
-) -> Sender<()> {
-    let (abort, signal) = mpsc::channel();
+) -> Abort {
+    let cancel = Cancel::default();
+    let abort = Abort(cancel.clone());
     let shared = Arc::clone(shared);
     let run = move || {
-        let context = Context::new(Signal(signal), window, shared, run);
+        let context = Context::new(Signal(cancel), window, shared, run);
         context.shared.recorder.watch(context.window.handle());
         context
             .shared
@@ -1945,9 +1956,8 @@ pub(crate) mod tests {
         let shared = with_models(FEATURES);
         let detector = hold(&shared.detector.0).clone().expect("a kept model");
         let eye = hold(&shared.eye.0).clone().expect("a kept model");
-        let (_abort, receiver) = mpsc::channel();
         let window = Box::new(Roblox { handle: 0 });
-        let context = Context::new(Signal(receiver), window, shared, FIRST);
+        let context = Context::new(Signal(Cancel::default()), window, shared, FIRST);
         let used = context.detector().ok().expect("a model");
         assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
         let used = context.eye().ok().expect("a model");
@@ -2083,8 +2093,7 @@ pub(crate) mod tests {
 
     #[test]
     fn input_is_refused_while_roblox_is_not_the_foreground_window() {
-        let (_abort, receiver) = mpsc::channel();
-        let context = context(0, Signal(receiver));
+        let context = context(0, Signal(Cancel::default()));
         assert!(matches!(move_by(&context, 0, 0), Err(Halt::Aborted)));
     }
 
@@ -2102,9 +2111,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stopped_feature_reads_no_more_frames() {
-        let (abort, receiver) = mpsc::channel();
-        drop(abort);
-        let context = context(0, Signal(receiver));
+        let cancel = Cancel::default();
+        cancel.cancel();
+        let context = context(0, Signal(cancel));
         assert!(matches!(context.grab(), Err(Halt::Aborted)));
     }
 
@@ -3063,7 +3072,6 @@ pub(crate) mod tests {
         pub(crate) context: Context,
         script: Arc<Script>,
         pub(crate) reports: Reports,
-        abort: Sender<()>,
     }
 
     impl Offline {
@@ -3098,8 +3106,8 @@ pub(crate) mod tests {
             self.context.shared.choose_rejoin(1);
         }
 
-        pub(crate) fn abort(&mut self) {
-            self.abort = mpsc::channel().0;
+        pub(crate) fn abort(&self) {
+            self.context.signal.0.cancel();
         }
 
         pub(crate) fn is_reopening(&self) -> bool {
@@ -3117,7 +3125,6 @@ pub(crate) mod tests {
             "offline-{}",
             OPENED.fetch_add(1, Ordering::SeqCst)
         ));
-        let (abort, receiver) = mpsc::channel();
         let script = Script::new(1, cues);
         script.blurred.store(!takes_input, Ordering::SeqCst);
         let shared = Shared {
@@ -3126,14 +3133,13 @@ pub(crate) mod tests {
         };
         Offline {
             context: Context::new(
-                Signal(receiver),
+                Signal(Cancel::default()),
                 Box::new(Arc::clone(&script)),
                 Arc::new(shared),
                 FIRST,
             ),
             script,
             reports,
-            abort,
         }
     }
 
@@ -3231,9 +3237,8 @@ pub(crate) mod tests {
         while Arc::strong_count(&shared) > 1 {
             thread::sleep(Duration::from_millis(5));
         }
-        let (_abort, receiver) = mpsc::channel();
         let after = Context::new(
-            Signal(receiver),
+            Signal(Cancel::default()),
             Box::new(script),
             Arc::clone(&shared),
             FIRST,

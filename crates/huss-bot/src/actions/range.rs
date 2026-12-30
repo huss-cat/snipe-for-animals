@@ -271,12 +271,11 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controller::Halt;
     use crate::controller::tests::offline;
-    use crate::controller::{Halt, Signal};
     use crate::text::scripted::{Read, reads};
     use huss_fixtures::{at_sizes, load};
     use std::cell::{Cell, RefCell};
-    use std::sync::mpsc;
 
     fn confirmation<T: PartialEq>(
         frames: &[&'static str],
@@ -284,10 +283,7 @@ mod tests {
         settled: T,
         aborted_during_frame: Option<usize>,
     ) -> (Outcome<T>, Vec<&'static str>) {
-        let mut offline = offline(frames);
-        let (abort, receiver) = mpsc::channel();
-        offline.context.signal = Signal(receiver);
-        let abort = Cell::new(Some(abort));
+        let offline = offline(frames);
         let steps = RefCell::new(Vec::new());
         let context = &offline.context;
         let outcome = settle(
@@ -306,7 +302,7 @@ mod tests {
                     .filter(|&&step| step == "frame")
                     .count();
                 if aborted_during_frame == Some(frame_count) {
-                    drop(abort.take());
+                    offline.abort();
                 }
                 seen
             },

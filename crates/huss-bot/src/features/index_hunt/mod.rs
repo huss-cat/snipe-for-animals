@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_rejoin_that_is_due_ends_the_search_for_a_rare_animal() {
-        let mut searching = offline(&[]);
+        let searching = offline(&[]);
         searching.rejoin_every_hour();
         searching.abort();
         let goal = Goal {
