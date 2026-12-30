@@ -1784,6 +1784,20 @@ mod tests {
         }
     }
 
+    // In live tests it burned the bare floor beside the rails for two seconds in every other round.
+    #[test]
+    fn it_burns_nothing_where_it_sees_that_nothing_is_there() {
+        let (mut miner, pose) = miner_before(28, (1.5, -0.25));
+        let look = Look {
+            lights: LIGHTS.map(|light| pose.place(light)).to_vec(),
+            ..Look::default()
+        };
+        for _ in 0..LOOKS_LOST {
+            miner.see_crystals(&look, pose);
+        }
+        assert!(miner.chance(28, 0.0) < WORTH_IT);
+    }
+
     #[test]
     fn it_melts_a_crystal_that_the_model_misses() {
         let (mut miner, _) = miner_before(20, (2.08, 1.4));
