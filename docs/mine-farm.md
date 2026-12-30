@@ -6,16 +6,16 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 
 ## Where it stands
 
-- **Nothing plays it yet.** The model and the walker exist, but no feature is in `ALL`, and nothing here has run in the game.
+- **It plays the mine by itself** and is on the card. It has run in the game at Low graphics.
 - **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us.
-- **It misses the bar for a release**, in a simulated mine:
+- **It misses the bar for a release.** The maintainer set that bar for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
 
-|                                                  | Now                                            | Bar         |
-| ------------------------------------------------ | ---------------------------------------------- | ----------- |
-| Average time for a tank, 16 visits of 45 minutes | 139 s (129 to 156 s per visit)                 | under 120 s |
-| Longest time in one place without melting        | 79 s, and only 1 of 16 visits stayed under 3 s | 3 s         |
+|                                       | In the game                            | Simulated, 24 visits of 9 minutes | Bar         |
+| ------------------------------------- | -------------------------------------- | --------------------------------- | ----------- |
+| Average time for a tank               | 156 s (5 tanks in a row, 136 to 179 s) | 124 s                             | under 120 s |
+| Longest time in one place, no melting | 78 s, from a bug that is fixed since   | 7 s                               | 3 s         |
 
-The maintainer set that bar for a whole visit in the game.
+The five tanks are from December 29, 2026, before the last fixes: it went back to crystals that were gone already, and shut itself in between squares it had bumped into. The last press before the mine closes worked, with about 10 s left.
 
 ## What is in the code
 
@@ -23,12 +23,14 @@ The maintainer set that bar for a whole visit in the game.
 | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `crates/huss-bot/model/coin-farm.onnx` | The YOLO model. It finds crystals, the round lights on the floor, and the press                  |
 | `features/mine_farm/map.rs`            | The table of the mine: walls, lights, crystals, what stops the flame, and ways through it        |
-| `features/mine_farm/place.rs`          | Where the character is, from the crystals and lights in the picture                              |
+| `features/mine_farm/place.rs`          | How a place in the picture and a place in the table belong together                              |
+| `features/mine_farm/tracker.rs`        | Where the character is, from the crystals, the lights and the press in the picture               |
+| `features/mine_farm/eye.rs`            | Runs the model on a frame                                                                        |
+| `features/mine_farm/screen.rs`         | Reads the tank, the "COLLECT" prompt and the countdown, and tells the mine from the tunnel       |
+| `features/mine_farm/mod.rs`            | The loop: look, decide, press the keys                                                           |
 | `features/mine_farm/miner.rs`          | What to melt, where to walk and when to press. `Miner::next` takes a `Look` and returns an `Act` |
 | `features/mine_farm/low-graphics.txt`  | What the model saw in two recordings at Low, as numbers, so that you can test without the videos |
 | `actions/walk.rs`                      | Finding a way and feeling walls, shared with Chest farm                                          |
-
-The module is behind `#[cfg(test)]` in `features/mod.rs`, because nothing uses it yet.
 
 To play the simulated mine and print every visit:
 
@@ -40,16 +42,13 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 ## What is left
 
-1. **Load the model.** Give the mine an `Eye` like the one in `chest_farm/room.rs`. The input is the same: 1024 × 640, cut from the middle of the window. The answer has 8 rows: 4 for the box, one each for `crystal`, `light` and `press`, and the angle. `Context` still has a slot made only for Chest farm's `Eye`. The maintainer wants one way that works for every feature, and a change that keeps the models loaded between runs is planned for the same place. Ask about it first.
-2. **Read the screen:** how full the tank is, the "COLLECT" prompt, and whether the player is in the mine, in the tunnel or on the plot.
-3. **Write the feature:** the start in the tunnel, `look_from_above`, the loop around `Miner::next`, the pointer, the press, and the end of the visit.
-4. **Put it on the card:** one line in `ALL`, last, with F4 as its key. Set its `goal` to "Needs Low graphics", so that the card says so while it is off. It ends like Chest farm, with the same `EVENT_END`.
-5. **Test it in the game** and compare it with the simulation. Then work on the speed.
+1. **A live test of the last fixes.** The five tanks above were played without them, so nobody has seen yet whether they make it faster.
+2. **More speed.** See the next part.
+3. **An icon for the card.** It shows the bolt until a maintainer adds one.
 
 ## What costs the time
 
 - **The press costs about 20 s of every tank:** about 14 s to walk there and 6 s for its scene. Ending a tank near the press is already in the plan.
-- **It loses its place in corners** where it sees one thing or none. That is where it stands around, most often near (1.95, 1.7) in the table.
 - **The route isn't the problem.** A fixed round, the plan of the other macro and looking 6 crystals ahead all took about the same time.
 - **Wrong places in the table cost about 11 s a tank**, crystals that never melt about 12 s, and hidden obstacles about 5 s. Without any of them, a tank still took 124 s.
 
@@ -126,10 +125,11 @@ Crystals counted by eye on 12 pictures for each setting that the model wasn't tr
 
 ## How well it finds its place
 
-- The table was made for another camera view. It still fits what the model sees in ours, mostly within 0.7 tiles. We corrected it with our recordings.
-- When it knows the way the camera looks, one picture was enough in 80% of the looks with 3 or more things. In recordings the table wasn't corrected with, it was 67%.
-- At the start it doesn't know that way. One picture then often fits somewhere else too, so four guesses have to agree. At Low, 25 of 30 starts ended up right, usually after 2 to 5 s, and 5 ended up wrong.
-- One wrong match used to turn and drag it further and further away. Now the direction is nearly locked, one thing alone moves it less, and after a loss it first looks close to where its steps took it.
+- It follows up to 4,000 guesses of where it is and keeps the ones that fit what it sees. Each new guess explains something in the picture.
+- Once it was sure of its place, new guesses can only be as far away as it can have walked since, and they keep the way the camera looks.
+- Standing still shows the same picture again and again, so most of the proof comes from walking.
+- The camera usually looks 8 degrees to the left of the table's up. In four live tests it was turned by 5 to 20 degrees more, so it turns the view back when it is sure.
+- In five recordings of live tests it was right in 135 of 148 looks with 5 or more things in them.
 
 ## What the simulated mine leaves out
 
