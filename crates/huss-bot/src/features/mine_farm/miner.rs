@@ -1549,6 +1549,26 @@ mod tests {
         assert!(jumps < 10, "it jumped {jumps} times");
     }
 
+    // Nobody turns the camera while it plays. In a live test it turned by seven degrees for nothing, and
+    // then back again.
+    #[test]
+    fn it_leaves_the_camera_alone_once_it_is_straight() {
+        let mut miner = Miner::new();
+        let mut turns = |degrees: f64| {
+            miner.sure_for = 5.0;
+            miner.last.lights = vec![(0.1, 0.1); SEEN_BEFORE_TURNING];
+            miner.pose = Some(Pose::level(
+                (0.0, 0.0),
+                Pose::usual().yaw + degrees.to_radians(),
+            ));
+            miner.straighten().is_some()
+        };
+        assert!(turns(8.0));
+        assert!(!turns(1.0));
+        assert!(!turns(8.0) && !turns(-15.0));
+        assert!(turns(30.0));
+    }
+
     #[test]
     fn it_does_not_hunt_for_the_last_liters() {
         let mut world = World::new(1);
