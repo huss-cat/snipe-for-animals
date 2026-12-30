@@ -2,7 +2,7 @@ use crate::integrity;
 use crate::sight::{Camera, Stream};
 use std::time::Duration;
 use wda_core::win::stream::{StreamOptions, WindowStream};
-use wda_core::win::{screen, window};
+use wda_core::win::{input, screen, window};
 use wda_core::{Image, Rect, Result};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -67,5 +67,11 @@ impl Roblox {
 
     pub fn is_focused(&self) -> bool {
         window::foreground() == Some(self.handle)
+    }
+
+    // The title bar belongs to the window too, and a click there could close it.
+    pub fn is_under_pointer(&self) -> Result<bool> {
+        let (x, y) = input::cursor_position()?;
+        Ok(self.client()?.contains(x, y) && window::at_point(x, y) == Some(self.handle))
     }
 }
