@@ -55,8 +55,9 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 - **The press costs about 20 s of every tank:** about 14 s to walk there and 6 s for its scene. Ending a tank near the press is already in the plan.
 - **How fast the crystals come back is the limit.** Always knowing which ones are back would save only 4 s a tank in the simulated mine, and a planner that compares many routes 8 crystals ahead was no faster than going round.
-- **The model misses five crystals** in a third to nearly all of the looks: numbers 5, 19, 20, 25 and 28, most of them pale in front of the green wall. It puts a box around them but scores it near zero, so they were probably not marked in its training pictures. Mirroring, more light or a lower cut-off don't help. Until there is a better model, `HARD_TO_SEE` names them, and Huss burns them where the table says they stand.
-- **The way isn't what costs the time.** One fixed loop, a shorter loop and the planner all take 126 to 128 s in the simulated mine.
+- **The model misses four crystals** in a third to nearly all of the looks: numbers 5, 19, 20 and 25, most of them pale in front of the green wall. It puts a box around them but scores it near zero, so they were probably not marked in its training pictures. Mirroring, more light or a lower cut-off don't help. Until there is a better model, `HARD_TO_SEE` names them, and Huss burns them where the table says they stand.
+- **The way counts.** Going to the next best crystal takes 112 s a tank in a simulated mine without luck. Planning the whole way up to the press takes 103 s. Planning two tanks ahead was no better.
+- **A busy computer.** When the picture came 0.2 s late, every turn looked like a wall, and Huss shook itself loose from nothing. Now it compares the picture with the keys it held 0.15 s before.
 - **Pressing at 96% saves about 8 s a tank.** The press pays for every liter, and the last few took 10 to 25 s to find.
 
 ## Rules for the feature
@@ -94,8 +95,8 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 - Hold the left button with the pointer on a crystal. The flame goes to the pointer. The game doesn't notice a pointer that is only placed somewhere, it needs real mouse movement. (seen)
 - A crystal in reach melts in 1.3 to 1.8 s. The tank rises 2.5 to 3.5 s after the start. (seen)
-- The flame melts a crystal to its end from up to about 9.5 floor tiles, measured to the middle. From 10 to 11 tiles it only takes the outside off: in 41 to 60% of the looks the crystal stopped shrinking there, and beyond 11 in 87%. (seen, 4 recordings)
-- A crystal in the flame gets smaller evenly, by about 40% of its size a second, and breaks at about 44%. When the flame leaves it earlier, it grows back within seconds. (seen)
+- The flame melts a crystal equally fast from up to 10.3 floor tiles, measured to the middle, and not at all from 10.6 on. (seen)
+- A crystal in the flame gets smaller evenly, by about 40% of its size a second, and breaks at about 42%. When the flame leaves it earlier, it stays as it is. (seen)
 - The smoke can hide it for a moment, so not seeing it doesn't mean that it is gone. (seen)
 - Big round rocks, the small pointed rock, the lamp pillars and loaded carts stop the flame. Ice, low fences, barrels and crates don't. (seen)
 - The outline around a crystal and the hand pointer also show on a crystal behind a rock, so they prove nothing. Only a shrinking crystal or a rising tank does. (maintainer)
@@ -108,6 +109,7 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 - The mine and its crystals were the same in all three visits we compared. (seen)
 - In all our recordings the camera looked the same way: 351 degrees in the table. (seen)
 - The camera stands about 15.3 tiles above the floor. The ceiling changes that by about 10% from place to place, so measure in floor tiles and never in pixels. (seen)
+- The game draws the bar with the items and the shop button in pixels, and smaller in windows under about 1,280 pixels wide. The slot of the item in hand is 65 pixels wide in larger windows. The tank grows with the window. (seen from 916 to 2,558 pixels)
 - Close to a wall below the character, the camera jumps right up to it and the picture is useless. Walk away from the wall and don't fire. Zooming in by 3 notches didn't help. (seen)
 - The character walks about 5.8 tiles a second. (seen and macro)
 
@@ -137,7 +139,7 @@ Crystals counted by eye on 12 pictures for each setting that the model wasn't tr
 - It follows up to 4,000 guesses of where it is and keeps the ones that fit what it sees. Each new guess explains something in the picture.
 - Once it was sure of its place, new guesses can only be as far away as it can have walked since, and they keep the way the camera looks.
 - Standing still shows the same picture again and again, so most of the proof comes from walking.
-- The camera usually looks 8 degrees to the left of the table's up. In four live tests it was turned by 5 to 20 degrees more, so it turns the view back when it is sure.
+- The camera usually looks 8 degrees to the left of the table's up. In four live tests it was turned by 5 to 20 degrees more, so it turns the view back once when it is sure. After that it ignores anything under 20 degrees, because nobody turns the camera while it plays.
 - When it isn't sure, and three times a second when it is, it compares what it sees with every place in the mine, whichever way the camera looks. If one place fits far better than all others, it is there. In four live tests that answer was right every time, about 650 looks. After a turn that it didn't know of, it found itself again within 1.5 s.
 - Turning the view also moved the pointer up a bit, which tilted the camera from 10 to 25 degrees. Then nothing was where it should be, and it walked into the tunnel. Every turn now pushes the view back down.
 - In five recordings of live tests it was right in 135 of 148 looks with 5 or more things in them.
@@ -159,6 +161,7 @@ It has no goblins, no other players and no real steps.
 - **A script that goes to the nearest pale yellow spot**, without a map or a model. Its best full tank took 302 s. It got stuck at walls and fired at nothing. Use nothing of it.
 - **A map stitched together from our own pictures.** It cost hours and still had seams. The table of the other macro was better.
 - **Walking back when the flame stops working**, and standing right beside a wall for crystal 26. Neither made a tank faster in the simulated mine.
-- **The shortest order for the round.** It takes 90 s instead of 102 s when every crystal always stands, but in the simulated mine it was slower and got lost once.
+- **One fixed order for the round**, however short. In the simulated mine it was slower than planning with what is back.
+- **Switching to the next crystal before the last one breaks.** How small they get before that differs too much.
 - **Making the statues smaller on the map.** Then it fired into them.
 - **Counting a crystal as failed as soon as it left the picture.** That blocked good crystals for a minute.
