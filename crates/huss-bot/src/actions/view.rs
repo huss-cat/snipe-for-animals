@@ -1,8 +1,9 @@
 use super::aim::Turn;
 use crate::controller::{Context, Halt, Outcome};
-use huss_input::{MouseButton, Press, glide_by, hold_only, move_by, scroll};
+use huss_input::{Gate, MouseButton, Press, glide_by, hold_only, scroll};
 use std::time::{Duration, Instant};
-use wda_core::Image;
+use wda_core::win::pointer::hold_pointer;
+use wda_core::{Image, Rect};
 
 const WHOLE_TILT: f64 = 170.0;
 const USUAL_TILT: f64 = 62.0;
@@ -17,10 +18,21 @@ fn middle(frame: &Image) -> (i32, i32) {
     (frame.width as i32 / 2, frame.height as i32 / 2)
 }
 
-// From the middle, half the height would reach the edge.
+// From the middle, half the height would reach the edge. Many PCs move the pointer further than this,
+// and there only the hold keeps it in the window. The game lifts a hold while the right button is down, so
+// it has to be set right before the move.
 fn inside_window(units: i32, height: u32) -> i32 {
     let most = height as i32 / 3;
     units.clamp(-most, most)
+}
+
+fn inner_half(client: Rect) -> Rect {
+    Rect::new(
+        client.x + client.width / 4,
+        client.y + client.height / 4,
+        client.width / 2,
+        client.height / 2,
+    )
 }
 
 // Nothing on the screen says how the camera stands. But its tilt and its distance both have an end, so
@@ -71,10 +83,12 @@ impl Context {
             hold_only(self, &[Press::Button(MouseButton::Right)])?;
             scroll(self, -NOTCH)?;
             self.grab()?;
-            move_by(self, 0, inside_window(tilt, frame.height))?;
+            let hold = hold_pointer(inner_half(self.roblox().client()?))?;
+            self.send(|| hold.move_by(0, inside_window(tilt, frame.height)))?;
             scroll(self, -NOTCH)?;
             let frame = self.grab()?;
             hold_only(self, &[])?;
+            drop(hold);
             if is_there(&frame).map_err(Halt::Unreadable)? {
                 return Ok(true);
             }
