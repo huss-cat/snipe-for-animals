@@ -67,6 +67,14 @@ The first command shoots in every zone and keeps what the scope showed at the sh
 
 The second command names the animal in every picture and counts the right, wrong and unsure answers. **Strays seen** are animals of another zone that it recognized as such, and **own refused** are animals of the zone that it took for strays. The pictures stay out of git.
 
+## Measure how fast the model runs
+
+```sh
+cargo run --release -p huss-bot --example bench -- "samples/Bear/<picture>.png"
+```
+
+It times each step of a look, on the graphics card and on the processor, at three window heights. Leave the PC alone while it runs, and compare only numbers from the same PC and the same picture.
+
 ## Read a problem report
 
 Problem reports reach the maintainers in Discord as `.zip` files. To unpack one into pictures and a timeline:
