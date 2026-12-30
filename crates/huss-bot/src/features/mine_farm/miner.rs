@@ -279,10 +279,12 @@ impl Miner {
             at,
             ..self.pose.unwrap_or_else(|| Pose::level(at, yaw))
         };
-        let goals: Vec<Spot> = [CLEAR_ROOM, 1.0]
+        // Better a few spots than a crystal that it never gets to.
+        let goals = [(CLEAR_ROOM, 4), (1.0, 4), (STARTS_CLEAR, 1)]
             .into_iter()
-            .map(|room| {
-                self.mine
+            .find_map(|(room, least)| {
+                let goals: Vec<Spot> = self
+                    .mine
                     .squares_around(crystal, STANDS_WITHIN)
                     .filter(|&at| {
                         apart(at, crystal) > TOO_CLOSE
@@ -292,9 +294,9 @@ impl Miner {
                             && is_well_inside(view(at).place(crystal), STANDS_INSIDE)
                             && known.bad.iter().all(|&bad| apart(bad, at) > BAD_SPOT)
                     })
-                    .collect::<Vec<Spot>>()
+                    .collect();
+                (goals.len() >= least).then_some(goals)
             })
-            .find(|goals| goals.len() > 3)
             .unwrap_or_default();
         self.way_field(&goals, yaw)
     }
