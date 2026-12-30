@@ -4,6 +4,7 @@ use huss_bot::hotkey::Hotkey;
 use huss_bot::recorder::Recorder;
 use huss_bot::scope::animals::{living, named, rank};
 use huss_bot::scope::label::find_label;
+use huss_bot::scope::{is_scope_open, zoom_level};
 use huss_notifier::animals::{ANIMALS, MYSTERIES};
 use huss_notifier::game::{AREAS, RARITIES};
 use huss_notifier::spawns::Spawn;
@@ -44,6 +45,7 @@ const WRONG_ZONE: &str = "Wrong catch";
 const FRAME_WIDTH: u32 = 960;
 const PICTURE_GAP: Duration = Duration::from_millis(500);
 const ANNOUNCE_EVERY: Duration = Duration::from_mins(3);
+const TURN: f64 = 0.03;
 
 static CAUGHT: Mutex<Vec<(usize, Option<&'static str>)>> = Mutex::new(Vec::new());
 static FOLDER: Mutex<PathBuf> = Mutex::new(PathBuf::new());
@@ -255,6 +257,55 @@ impl Drop for Restore {
     }
 }
 
+#[derive(Default)]
+struct Travel {
+    is_open: bool,
+    direction: f64,
+    farthest: f64,
+    turns: Vec<u32>,
+}
+
+impl Travel {
+    fn follow(&mut self, frame: &Image) {
+        if !is_scope_open(frame) {
+            self.is_open = false;
+            return;
+        }
+        let Some(level) = zoom_level(frame) else {
+            return;
+        };
+        if !self.is_open {
+            self.is_open = true;
+            self.direction = 0.0;
+            self.farthest = level;
+            self.turns.push(0);
+            return;
+        }
+        let moved = level - self.farthest;
+        if moved * self.direction > 0.0 {
+            self.farthest = level;
+        } else if moved.abs() > TURN {
+            if self.direction != 0.0
+                && let Some(turns) = self.turns.last_mut()
+            {
+                *turns += 1;
+            }
+            self.direction = moved.signum();
+            self.farthest = level;
+        }
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "Scope: {} visits, {} turns, most in one visit {}, in the first {}",
+            self.turns.len(),
+            self.turns.iter().sum::<u32>(),
+            self.turns.iter().max().copied().unwrap_or_default(),
+            self.turns.first().copied().unwrap_or_default()
+        )
+    }
+}
+
 struct Log {
     started: Instant,
     folder: PathBuf,
@@ -269,6 +320,7 @@ struct Log {
     problems: Vec<String>,
     has_ended: bool,
     frames: VecDeque<(Instant, Vec<u8>)>,
+    travel: Travel,
 }
 
 impl Log {
@@ -370,6 +422,7 @@ impl Log {
                 homes.len()
             ));
         }
+        self.say(&self.travel.line());
         self.say(&format!("{} problems", self.problems.len()));
     }
 }
@@ -391,6 +444,7 @@ fn follow_window(log: &Mutex<Log>) -> Result<()> {
     while window::exists(handle) {
         if stream.next_into(frame.seq, Duration::from_millis(200), &mut frame)? {
             let image = &frame.image;
+            lock(log).travel.follow(image);
             let width = FRAME_WIDTH.min(image.width);
             let small = image.resize(width, width * image.height / image.width.max(1))?;
             let jpeg = huss_notifier::jpeg(&small)?;
@@ -553,6 +607,7 @@ fn run(args: &Args) -> Result<bool> {
         problems: Vec::new(),
         has_ended: false,
         frames: VecDeque::new(),
+        travel: Travel::default(),
     }));
     record_frames(&log);
     let (shared, feature) = start(args, &folder, &log)?;
