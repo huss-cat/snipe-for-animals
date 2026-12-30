@@ -1,6 +1,6 @@
 use super::index_hunt::mystery::Mysteries;
 use super::{Stats, Target, Unit};
-use crate::actions::{Banner, ZoneMap, done};
+use crate::actions::{Banner, done};
 use crate::controller::{Context, Outcome};
 use crate::recorder::Trigger;
 use huss_notifier::animals::MYSTERIES;
@@ -24,7 +24,6 @@ const CATCHES_BETWEEN_LOOKS: u32 = 10;
 #[derive(Default)]
 struct Memory {
     last: Option<Banner>,
-    zones: Option<ZoneMap>,
     index: Option<Mysteries>,
     catches: u32,
 }
@@ -64,7 +63,7 @@ fn snipe(context: &Context, memory: &mut Memory) -> Outcome<bool> {
         Some(index) => index.missing.first().copied().unwrap_or_default(),
         None => context.choice(),
     };
-    let entry = Context::entry_for(next, memory.zones.as_ref());
+    let entry = context.entry_for(next);
     super::enter_range_and(context, entry, |frame| banner.read(frame))?;
     if let Some(name) = banner.name().filter(|name| MYSTERIES.contains(name)) {
         context.record();
@@ -72,22 +71,26 @@ fn snipe(context: &Context, memory: &mut Memory) -> Outcome<bool> {
             index.caught(name);
         }
     }
-    let zones = match &mut memory.zones {
-        Some(zones) => zones,
-        unknown => unknown.insert(context.map_zones()?),
-    };
+    if let Some(&zone) = memory
+        .index
+        .as_ref()
+        .and_then(|index| index.missing.first())
+    {
+        context.reaches(zone)?;
+    }
+    let end = context.range_end()?;
     let area = match &memory.index {
-        Some(index) => missing_zone(index, zones.deepest())?,
+        Some(index) => missing_zone(index, end)?,
         None => context.choice(),
     };
-    context.zoom_to_area(area, zones)?;
+    context.zoom_to_area(area)?;
     let doing = match &memory.index {
         Some(index) => {
             let sniping = format!(
                 "Sniping in {} for the {} your index misses",
                 AREAS[area], MYSTERIES[area]
             );
-            match beyond(index, zones.deepest()) {
+            match beyond(index, end) {
                 beyond if beyond.is_empty() => sniping,
                 beyond => format!("{sniping}. Beyond your range: {beyond}"),
             }

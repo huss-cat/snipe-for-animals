@@ -11,6 +11,7 @@ use crate::recorder::{Event, FEATURE_THREAD, Recorder, Report, Trigger};
 use crate::relaunch::{Desktop, Look, Relaunch, Work};
 use crate::roblox::{self, Roblox};
 use crate::scope::animals::Detector;
+use crate::scope::place::Reach;
 use crate::sight::{Camera, Eyes, FRAME_POLL, Seen, Stream, Streamed, rest_after};
 use huss_input::{Gate, Key};
 use huss_notifier::spawns::Spawn;
@@ -946,6 +947,7 @@ pub struct Shared {
     player_input: Mutex<Instant>,
     detector: Kept<Detector>,
     eye: Kept<Eye>,
+    reach: Mutex<Reach>,
     inner: Mutex<Inner>,
 }
 
@@ -1236,6 +1238,13 @@ impl Context {
         }
         let eye = self.shared.eye.get(Eye::load)?;
         Ok(self.eye.get_or_init(|| eye))
+    }
+
+    pub(crate) fn reach(&self) -> MutexGuard<'_, Reach> {
+        self.shared
+            .reach
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn is_on(&self, id: &str) -> bool {
@@ -1551,6 +1560,7 @@ pub fn start(
         player_input: Mutex::new(Instant::now()),
         detector: Kept(Mutex::new(None)),
         eye: Kept(Mutex::new(None)),
+        reach: Mutex::new(Reach::default()),
         inner: Mutex::new(Inner {
             state: State::new(features, &saved),
             published: None,
@@ -1798,6 +1808,7 @@ pub(crate) mod tests {
             player_input: Mutex::new(Instant::now()),
             detector: Kept(Mutex::new(None)),
             eye: Kept(Mutex::new(None)),
+            reach: Mutex::new(Reach::default()),
             inner: Mutex::new(Inner {
                 state: State::new(features, &Saved::default()),
                 published: None,
