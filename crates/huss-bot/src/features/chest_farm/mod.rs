@@ -54,11 +54,12 @@ const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
 
+// The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
     left: 0.38,
     top: 0.06,
     width: 0.24,
-    height: 0.07,
+    height: 0.20,
     ocr_heights: &[110.0, 160.0],
     ink: Ink::Bright(140),
 };
