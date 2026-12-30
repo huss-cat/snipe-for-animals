@@ -36,6 +36,8 @@ const SEEN_BEFORE_TURNING: usize = 3;
 const SAME_CRYSTAL: f64 = 2.0 * TILE;
 const NEAR_CRYSTAL: f64 = 3.0 * TILE;
 const LOOKS_GONE: u32 = 4;
+// Only its own flame melts them, and the model misses some for a while.
+const LOOKS_LOST: u32 = 30;
 const CLEAR_ROOM: f64 = 1.2;
 const MELTS_IN: f64 = 1.8;
 const SHRINKS: f64 = 0.94;
@@ -488,7 +490,7 @@ impl Miner {
             if known.looks_gone >= LOOKS_GONE {
                 known.empty_at = self.now;
             }
-            if known.looks_gone >= LOOKS_GONE && !matches!(known.there, There::Gone(_)) {
+            if known.looks_gone >= LOOKS_LOST && !matches!(known.there, There::Gone(_)) {
                 known.there = There::Gone(self.now - 20.0);
             }
         }
@@ -1657,6 +1659,7 @@ mod tests {
         let mut world = World::new(1);
         let mut miner = miner_at(&mut world, (-0.3, 0.2));
         miner.burn = None;
+        miner.goal = Some(15);
         let start = miner.pose.expect("a place").at;
         for _ in 0..(2.5 / LOOK) as usize {
             miner.next(&Look::default(), LOOK);
