@@ -1,4 +1,4 @@
-use super::{describe, reports, store};
+use super::report::{describe, reports, store};
 use huss_notifier::{Answer, Upload, Uploader};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
