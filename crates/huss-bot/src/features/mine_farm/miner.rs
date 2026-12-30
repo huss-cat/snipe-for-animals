@@ -7,6 +7,7 @@ use super::map::{
 use super::place::{Kind, Pose};
 use super::tracker::Tracker;
 use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
+use std::collections::VecDeque;
 use std::f64::consts::PI;
 
 // In tiles a second.
@@ -66,6 +67,8 @@ const FAR_COSTS: f64 = 0.4;
 const TURNING_COSTS: f64 = 0.125;
 const CLOSER: f64 = 5.0;
 const STEP_AHEAD: f64 = 1.2 * TILE;
+// From the key to the picture that shows it. On a busy computer it takes even longer.
+const KEYS_LATE: f64 = 0.15;
 const HIT_AGAIN: f64 = 1.5;
 const SHUT_FOR: f64 = 45.0;
 const STUCK_AFTER: f64 = 1.6;
@@ -205,6 +208,8 @@ pub struct Miner {
     costs: Vec<u32>,
     made_for: (u32, i32),
     path: Pathfinder,
+    // The ways it held, and since when.
+    held: VecDeque<(f64, Way)>,
     now: f64,
     last: Look,
     way: Way,
@@ -301,6 +306,7 @@ impl Miner {
             costs: vec![1; mine.count()],
             made_for: (u32::MAX, 0),
             path: Pathfinder::default(),
+            held: VecDeque::new(),
             now: 0.0,
             last: Look::default(),
             way: (0, 0),
@@ -409,8 +415,18 @@ impl Miner {
             .collect();
     }
 
+    // The picture shows what the keys did a moment ago.
+    fn way_in_picture(&mut self) -> Way {
+        let then = self.now - KEYS_LATE;
+        while self.held.get(1).is_some_and(|next| next.0 <= then) {
+            self.held.pop_front();
+        }
+        let held = self.held.front().filter(|held| held.0 <= then);
+        held.map_or((0, 0), |held| held.1)
+    }
+
     // How far it walked is what the things it sees moved. With nothing in sight it goes by its keys.
-    fn walked(&self, look: &Look, seconds: f64) -> Place {
+    fn walked(&self, look: &Look, way: Way, seconds: f64) -> Place {
         let middles = |look: &Look| {
             look.crystals
                 .iter()
@@ -431,7 +447,7 @@ impl Miner {
         {
             return moved(&kinds);
         }
-        let (across, down) = (f64::from(self.way.0), f64::from(self.way.1));
+        let (across, down) = (f64::from(way.0), f64::from(way.1));
         let far = SPEED * TILE * seconds / across.hypot(down).max(1.0);
         let pose = self.pose.unwrap_or_else(|| Pose::level((0.0, 0.0), 0.0));
         let ahead =
@@ -953,18 +969,19 @@ impl Miner {
         toward(to)
     }
 
-    fn get_unstuck(&mut self, pose: Pose, has_hit: bool, is_standing: bool) -> bool {
+    fn get_unstuck(&mut self, pose: Pose, hit: Option<Way>) -> bool {
+        let is_standing = self.way == (0, 0);
         if apart(pose.at, self.stood.0) > STUCK_WITHIN || self.burn.is_some() || is_standing {
             self.stood = (pose.at, self.now);
         }
         let is_stuck = self.now - self.stood.1 > STUCK_AFTER;
-        if !has_hit && !is_stuck {
+        if hit.is_none() && !is_stuck {
             return false;
         }
         let is_again = self.now - self.hit_at < HIT_AGAIN;
         self.hit_at = self.now;
         if is_again || is_stuck {
-            let ahead = step_from(pose, self.way, STEP_AHEAD);
+            let ahead = step_from(pose, hit.unwrap_or(self.way), STEP_AHEAD);
             self.mine.shut(ahead, self.now + SHUT_FOR);
             self.path.forget_walls();
             self.stood.1 = self.now;
@@ -1035,6 +1052,7 @@ impl Miner {
     }
 
     pub fn next(&mut self, look: &Look, seconds: f64) -> Act {
+        self.held.push_back((self.now, self.way));
         self.now += seconds;
         self.mine.reopen(self.now);
         // The press plays a scene. The character stands where it was afterwards, and the tank is empty.
@@ -1055,10 +1073,11 @@ impl Miner {
             };
             self.way = (0, 0);
         }
-        let walked = self.walked(look, seconds);
+        let way_then = self.way_in_picture();
+        let walked = self.walked(look, way_then, seconds);
         let has_hit = self.path.feel_walls(
             Walked {
-                way: self.way,
+                way: way_then,
                 moved: walked,
                 seconds,
                 speed: SPEED * TILE_IN_PICTURE,
@@ -1099,7 +1118,7 @@ impl Miner {
         let (way, jumps) = match self.pose {
             Some(pose) if self.is_blind(pose) => (self.wander(look, has_hit), false),
             Some(pose) => {
-                let jumps = self.get_unstuck(pose, has_hit, self.way == (0, 0));
+                let jumps = self.get_unstuck(pose, has_hit.then_some(way_then));
                 let way = self.walk(look, pose);
                 let is_shaking = self.now < self.shakes.1 && way != (0, 0);
                 (if is_shaking { self.shakes.0 } else { way }, jumps)
@@ -2014,7 +2033,7 @@ mod tests {
 
     fn follow(miner: &mut Miner, look: &Look, seconds: f64) {
         miner.now += seconds;
-        let walked = miner.walked(look, seconds);
+        let walked = miner.walked(look, miner.way, seconds);
         miner.find_place(look, walked, seconds);
         miner.last = look.clone();
     }
