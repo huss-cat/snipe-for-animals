@@ -100,6 +100,13 @@ test("a feature waiting for Roblox focus says how to resume", () => {
   expect(rowLine(paused, shown)?.text).toBe("Click into Roblox to resume");
 });
 
+test("outside Snipe For Animals the card says to open it", () => {
+  const paused = { ...mysteryFarm, state: "paused" as const };
+  const shown = snapshot([autoTrain, paused], { roblox: "elsewhere" });
+  expect(rowState(paused, shown)).toBe("on");
+  expect(bottomLine(shown)?.text).toBe("Open Snipe For Animals to start");
+});
+
 test("an off feature says what it will catch, also for Mysteries not in the index", () => {
   const target = {
     id: "mystery-farm",

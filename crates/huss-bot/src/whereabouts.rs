@@ -1,13 +1,114 @@
-use std::path::Path;
-use std::time::SystemTime;
+use crate::disconnect::{is_game_log, logs_folder};
+use crate::roblox;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const HOME_PAGE: &str = "[FLog::SingleSurfaceApp] setStage: (stage:LuaApp)";
+const JOINED: &str = "Report game_join_loadtime: ";
+const UNIVERSE: &str = "universeid:";
+const SNIPE_FOR_ANIMALS: &str = "10776692342";
+const CONNECTED: &str = "Connection accepted from";
+const LOG_CREATED_WITHIN: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+enum Place {
+    #[default]
+    Unknown,
+    HomePage,
+    SnipeForAnimals,
+    AnotherGame,
+}
+
+impl Place {
+    fn after(self, line: &str) -> Self {
+        if line.contains(HOME_PAGE) {
+            return Self::HomePage;
+        }
+        if let Some((_, report)) = line.split_once(JOINED) {
+            let universe = report
+                .split_once(UNIVERSE)
+                .and_then(|(_, rest)| rest.split(',').next());
+            return match universe {
+                None => Self::Unknown,
+                Some(SNIPE_FOR_ANIMALS) => Self::SnipeForAnimals,
+                Some(_) => Self::AnotherGame,
+            };
+        }
+        // The log names the game before it connects. If it didn't, its text changed and can't be trusted.
+        if self == Self::HomePage && line.contains(CONNECTED) {
+            return Self::Unknown;
+        }
+        self
+    }
+}
+
+struct Log {
+    window: isize,
+    reader: BufReader<File>,
+    line: Vec<u8>,
+    place: Place,
+}
+
+impl Log {
+    fn read_on(&mut self) {
+        while self
+            .reader
+            .read_until(b'\n', &mut self.line)
+            .is_ok_and(|read| read > 0)
+            && self.line.ends_with(b"\n")
+        {
+            self.place = self.place.after(&String::from_utf8_lossy(&self.line));
+            self.line.clear();
+        }
+    }
+}
 
 #[derive(Default)]
-pub struct Whereabouts;
+pub struct Whereabouts(Option<Log>);
 
 impl Whereabouts {
-    fn is_elsewhere_in(&mut self, _window: isize, _logs: &Path, _started: SystemTime) -> bool {
-        false
+    pub fn is_elsewhere(&mut self, window: isize) -> bool {
+        let started =
+            roblox::open_for(window).and_then(|open_for| SystemTime::now().checked_sub(open_for));
+        let (Some(logs), Some(started)) = (logs_folder(), started) else {
+            return false;
+        };
+        self.is_elsewhere_in(window, &logs, started)
     }
+
+    fn is_elsewhere_in(&mut self, window: isize, logs: &Path, started: SystemTime) -> bool {
+        if self.0.as_ref().is_none_or(|log| log.window != window) {
+            self.0 = log_since(logs, started)
+                .and_then(|path| File::open(path).ok())
+                .map(|file| Log {
+                    window,
+                    reader: BufReader::new(file),
+                    line: Vec::new(),
+                    place: Place::default(),
+                });
+        }
+        self.0.as_mut().is_some_and(|log| {
+            log.read_on();
+            matches!(log.place, Place::HomePage | Place::AnotherGame)
+        })
+    }
+}
+
+fn log_since(folder: &Path, started: SystemTime) -> Option<PathBuf> {
+    fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_game_log(path))
+        .filter_map(|path| {
+            let created = fs::metadata(&path).and_then(|meta| meta.created()).ok()?;
+            let delay = created.duration_since(started).ok()?;
+            (delay < LOG_CREATED_WITHIN).then_some((delay, path))
+        })
+        .min()
+        .map(|(_, path)| path)
 }
 
 #[cfg(test)]

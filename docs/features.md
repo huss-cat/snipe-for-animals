@@ -93,7 +93,7 @@ If Roblox crashes or loses the connection while a feature is on, Huss opens the 
 
 ## Virtual machines and Remote Desktop
 
-Features run only while Roblox has focus. In a virtual machine, leave Huss and Roblox running at the machine's console. A Remote Desktop session locks the screen when you disconnect, and the features stop.
+Features run only in Snipe For Animals and while Roblox has focus. On Roblox's home page or in another game they wait, and the card says to open Snipe For Animals. In a virtual machine, leave Huss and Roblox running at the machine's console. A Remote Desktop session locks the screen when you disconnect, and the features stop.
 
 ## Rare spawn alerts
 
