@@ -21,7 +21,7 @@ export const autoTrain: FeatureSnapshot = {
   state: "off",
   stats: null,
   status: "",
-  error: null,
+  ending: null,
   target: 0,
   targets: [only("auto-train")],
   hotkeyTaken: false,

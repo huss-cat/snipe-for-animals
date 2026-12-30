@@ -1,6 +1,6 @@
 use super::index_hunt::mystery::Mysteries;
 use super::{Stats, Target, Unit};
-use crate::actions::{Banner, ZoneMap, failed};
+use crate::actions::{Banner, done};
 use crate::controller::{Context, Outcome};
 use crate::recorder::Trigger;
 use huss_notifier::animals::MYSTERIES;
@@ -24,16 +24,15 @@ const CATCHES_BETWEEN_LOOKS: u32 = 10;
 #[derive(Default)]
 struct Memory {
     last: Option<Banner>,
-    zones: Option<ZoneMap>,
     index: Option<Mysteries>,
     catches: u32,
 }
 
 fn missing_zone(index: &Mysteries, deepest: usize) -> Outcome<usize> {
     match index.missing.first() {
-        None => failed("Your Mystery index is finished"),
+        None => done("Your Mystery index is finished"),
         Some(&zone) if zone <= deepest => Ok(zone),
-        Some(_) => failed(format!(
+        Some(_) => done(format!(
             "Every Mystery up to {} is in your index. Still missing beyond your range: {}",
             AREAS[deepest],
             beyond(index, deepest)
@@ -64,7 +63,7 @@ fn snipe(context: &Context, memory: &mut Memory) -> Outcome<bool> {
         Some(index) => index.missing.first().copied().unwrap_or_default(),
         None => context.choice(),
     };
-    let entry = Context::entry_for(next, memory.zones.as_ref());
+    let entry = context.entry_for(next);
     super::enter_range_and(context, entry, |frame| banner.read(frame))?;
     if let Some(name) = banner.name().filter(|name| MYSTERIES.contains(name)) {
         context.record();
@@ -72,22 +71,26 @@ fn snipe(context: &Context, memory: &mut Memory) -> Outcome<bool> {
             index.caught(name);
         }
     }
-    let zones = match &mut memory.zones {
-        Some(zones) => zones,
-        unknown => unknown.insert(context.map_zones()?),
-    };
+    if let Some(&zone) = memory
+        .index
+        .as_ref()
+        .and_then(|index| index.missing.first())
+    {
+        context.reaches(zone)?;
+    }
+    let end = context.range_end()?;
     let area = match &memory.index {
-        Some(index) => missing_zone(index, zones.deepest())?,
+        Some(index) => missing_zone(index, end)?,
         None => context.choice(),
     };
-    context.zoom_to_area(area, zones)?;
+    context.zoom_to_area(area)?;
     let doing = match &memory.index {
         Some(index) => {
             let sniping = format!(
                 "Sniping in {} for the {} your index misses",
                 AREAS[area], MYSTERIES[area]
             );
-            match beyond(index, zones.deepest()) {
+            match beyond(index, end) {
                 beyond if beyond.is_empty() => sniping,
                 beyond => format!("{sniping}. Beyond your range: {beyond}"),
             }
@@ -151,8 +154,9 @@ pub const TARGET: Target = Target {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::actions::failed;
+    use crate::controller::tests::{card_and_reports_after, offline};
+    use crate::controller::{End, Halt};
     use crate::text::scripted::FAILURE;
 
     fn unreadable() -> Halt {
@@ -167,9 +171,9 @@ mod tests {
 
     #[test]
     fn the_first_mystery_missing_in_your_range_is_farmed() {
-        let failure = |outcome: Outcome<usize>| match outcome {
-            Err(Halt::Failed(error)) => error.to_string(),
-            _ => panic!("not a failure"),
+        let message = |outcome: Outcome<usize>| match outcome {
+            Err(Halt::Done(message)) => message,
+            _ => panic!("not done"),
         };
         let mut index = Mysteries {
             missing: vec![4, 15, 18],
@@ -180,16 +184,41 @@ mod tests {
         assert_eq!(missing_zone(&index, 16).ok(), Some(15));
         assert_eq!(beyond(&index, 16), "Subzero");
         assert_eq!(
-            failure(missing_zone(&index, 14)),
+            message(missing_zone(&index, 14)),
             "Every Mystery up to Robot City is in your index. Still missing beyond your range: \
              Kingdom, Subzero"
         );
         index.caught("Gargoyle");
         index.caught("Frost Giant King");
         assert_eq!(
-            failure(missing_zone(&index, 18)),
+            message(missing_zone(&index, 18)),
             "Your Mystery index is finished"
         );
+    }
+
+    #[test]
+    fn a_finished_index_shows_on_the_card_without_a_report() {
+        let (card, reports) = card_and_reports_after("finished", |_| {
+            let index = Mysteries {
+                missing: vec![],
+                unlocked: None,
+            };
+            missing_zone(&index, 0).map(drop)
+        });
+        let card = card.expect("a message");
+        assert_eq!(card.end, End::Done);
+        assert_eq!(card.text, "Your Mystery index is finished");
+        assert_eq!(reports, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_feature_that_could_not_go_on_still_saves_a_report() {
+        let (card, reports) = card_and_reports_after("broken", |_| failed("Never saw the range"));
+        let card = card.expect("a message");
+        assert_eq!(card.end, End::Failed);
+        assert_eq!(card.text, "Never saw the range");
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].ends_with("-failed.zip"), "{reports:?}");
     }
 
     #[test]

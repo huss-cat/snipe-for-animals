@@ -40,7 +40,7 @@ With **Not in index**, Mystery reads the Mystery tab of your Animal Index and sn
 
 ### Rarity
 
-Rarity scans your deepest zone through the scope and shoots animals of the **Minimum rarity** you pick or rarer, the rarest first.
+Rarity scans your deepest zone through the scope and shoots animals of the **Minimum rarity** you pick or rarer, the rarest first. It shoots only animals of that zone, also when an animal of the zone before walks in with a fitting rarity.
 
 Rarity starts out picky. First it shoots only the two best rarities your deepest zone has. The longer it finds none, the more rarities it accepts, down to the minimum rarity you picked. Of animals of the same rarity, it prefers the one that earns the most.
 
@@ -130,6 +130,6 @@ While it knows the count, the tooltip and the next line of the menu say how many
 
 An installed Huss checks for a newer version when it starts and every hour after that. It downloads the update in the background and checks its signature. The card shows the download, then **Restart to update**, which installs the update at once while no feature is on.
 
-Otherwise Huss installs the update by itself once all of these have been true for a minute: no feature is on, settings are closed, and the card shows no error. When nobody has used Huss since it started, it doesn't wait for that minute. The installer starts Huss again when it finishes. If an install fails, **Retry update** tries again.
+Otherwise Huss installs the update by itself once all of these have been true for a minute: no feature is on, settings are closed, and the card shows no error and no message of a feature that is done. When nobody has used Huss since it started, it doesn't wait for that minute. The installer starts Huss again when it finishes. If an install fails, **Retry update** tries again.
 
 Huss Notifier checks for a newer version when it starts and every hour after that, and installs one as soon as it has downloaded it. It never updates into full Huss.

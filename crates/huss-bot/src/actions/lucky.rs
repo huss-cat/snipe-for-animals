@@ -406,7 +406,9 @@ mod tests {
             Err(Halt::Unreadable(error) | Halt::Failed(error) | Halt::Final(error)) => {
                 error.to_string()
             }
-            Err(Halt::Aborted | Halt::Disconnected | Halt::Crashed(_)) => "stopped".to_owned(),
+            Err(Halt::Aborted | Halt::Disconnected | Halt::Crashed(_) | Halt::Done(_)) => {
+                "stopped".to_owned()
+            }
             Ok(()) => "none".to_owned(),
         }
     }

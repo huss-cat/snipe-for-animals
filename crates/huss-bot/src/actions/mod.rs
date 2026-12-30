@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use wda_core::{Error, Image};
 
 pub mod aim;
-mod area;
 mod banner;
 mod catch_name;
 pub mod catch_screen;
@@ -33,7 +32,7 @@ pub use lucky::Lucky;
 pub use plot::index_button;
 pub use range::Entry;
 pub use range::is_scope_open;
-pub use zoom::{ZoneMap, zoom_level};
+pub use zoom::zoom_level;
 
 const PRESS_TRIES: u32 = 4;
 const PRESS_TIMEOUT: Duration = Duration::from_millis(1200);
@@ -96,7 +95,7 @@ impl Context {
         timeout: Duration,
     ) -> Outcome<Option<(i32, i32)>> {
         let mut last = None;
-        self.wait_for(
+        let still = self.wait_for(
             |frame| {
                 let now = find(frame)?;
                 let still = holds_still(last, now, frame.height);
@@ -104,7 +103,14 @@ impl Context {
                 Ok(still)
             },
             timeout,
-        )
+        )?;
+        if still.is_some() || last.is_none() {
+            return Ok(still);
+        }
+        // On a slow PC, one look can take longer than the timeout.
+        let frame = self.next_grab()?;
+        let now = find(&frame).map_err(Halt::Unreadable)?;
+        Ok(holds_still(last, now, frame.height))
     }
 
     pub fn hover(&self, (x, y): (i32, i32)) -> Outcome {
@@ -152,4 +158,26 @@ impl Context {
 
 pub fn failed<T>(reason: impl Into<String>) -> Outcome<T> {
     Err(Error::new(reason.into()).into())
+}
+
+pub fn done<T>(message: impl Into<String>) -> Outcome<T> {
+    Err(Halt::Done(message.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::tests::offline;
+
+    #[test]
+    fn a_button_is_found_when_one_look_takes_longer_than_the_timeout() {
+        let timeout = Duration::from_millis(50);
+        let slow_look = |_: &Image| {
+            std::thread::sleep(timeout * 2);
+            Ok(Some((10, 20)))
+        };
+        let offline = offline(&["welcome-back.png", "welcome-back.png"]);
+        let button = offline.context.wait_for_still(slow_look, timeout);
+        assert!(matches!(button, Ok(Some((10, 20)))));
+    }
 }

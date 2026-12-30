@@ -1,20 +1,17 @@
-use super::aim::FLOOR_AIM;
-use super::area::area_label;
+use super::aim::{FLOOR_AIM, Facing};
 use super::chat::is_chat_open;
-use super::range::Entry;
-use crate::controller::{Context, Outcome};
+use super::range::{Entry, is_scope_open};
+use crate::controller::{Context, Halt, Outcome};
+use crate::scope::place::{Reach, usable, votes, zones_on_slider, zoom_target};
 use huss_input::{Key, hold};
 use huss_notifier::game::AREAS;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wda_core::{Error, Image};
 
 const ZOOM_PER_SECOND: f64 = 0.600;
-// Measured in all 19 zones: at this spot the zone starts right in front of the scope.
-const BEFORE_AREA: f64 = 0.5;
-const BEYOND_DEEPEST: f64 = 0.2;
 const LONG_ENOUGH_TO_AIM: f64 = 0.25;
 const AIM_TIME: Duration = Duration::from_millis(300);
-const ROLL_ON: f64 = 0.04;
+const ROLL_ON: f64 = 0.08;
 const FRAMES_AT_REST: u32 = 2;
 const NUDGES: u32 = 4;
 const AT_LEVEL: f64 = 0.01;
@@ -22,14 +19,12 @@ const END: f64 = 0.98;
 const MOVING: f64 = 0.005;
 const STARTS_WITHIN: Duration = Duration::from_millis(300);
 const END_TIMEOUT: Duration = Duration::from_secs(4);
-const AREA_TRIES: u32 = 5;
-const SHORT_STEP: f64 = 0.5;
-const SMALL_STEP: f64 = 0.2;
-const STEPS_BACK: u32 = 7;
 const INSIDE: f64 = 0.15;
-const AREA_TIMEOUT: Duration = Duration::from_millis(1500);
-const NAME_TIMEOUT: Duration = Duration::from_millis(400);
 const SLIDER_TIMEOUT: Duration = Duration::from_secs(5);
+const LOOKS: u32 = 5;
+const FEWEST_ANIMALS: usize = 3;
+const DIRECTIONS: [f64; 3] = [0.0, 330.0, -330.0];
+const MEASURE_TIMEOUT: Duration = Duration::from_secs(15);
 
 const CLOSE_THE_CHAT: &str =
     "The Roblox chat is open and can cover the zoom slider. Close it, then start again";
@@ -41,7 +36,7 @@ const SEARCH_MARGIN: f64 = 0.03;
 
 fn is_knob_red(pixel: &[u8]) -> bool {
     let (blue, green, red) = (pixel[0], pixel[1], pixel[2]);
-    red > 200 && green < 120 && blue < 120
+    red > 200 && green < red / 2 && blue < 120
 }
 
 pub fn zoom_level(frame: &Image) -> Option<f64> {
@@ -63,51 +58,6 @@ pub fn zoom_level(frame: &Image) -> Option<f64> {
 
 fn zoom_time(distance: f64) -> Duration {
     Duration::from_secs_f64(distance.abs() / ZOOM_PER_SECOND)
-}
-
-pub struct ZoneMap {
-    deepest: usize,
-    proven: [Option<f64>; AREAS.len()],
-}
-
-impl ZoneMap {
-    pub fn new(deepest: usize) -> Self {
-        Self {
-            deepest,
-            proven: [None; AREAS.len()],
-        }
-    }
-
-    pub fn deepest(&self) -> usize {
-        self.deepest
-    }
-
-    fn level(&self, area: usize) -> f64 {
-        self.proven[area].unwrap_or_else(|| zoom_target(area, self.deepest))
-    }
-}
-
-// The slider covers the zones the player's range reaches, from the second one on.
-fn zones_on_slider(deepest: usize) -> f64 {
-    deepest as f64 + BEYOND_DEEPEST
-}
-
-fn zoom_target(area: usize, deepest: usize) -> f64 {
-    ((area as f64 - BEFORE_AREA) / zones_on_slider(deepest)).clamp(0.0, 1.0)
-}
-
-// The name only shows when the scope enters a zone. Without one it is still in the last one, a bit
-// short of the next. A name of the zone beside it means that its border is close.
-fn correction(
-    seen: Option<usize>,
-    last: Option<usize>,
-    area: usize,
-    deepest: usize,
-) -> Option<(usize, f64)> {
-    let here = seen.or(last)?;
-    let zones = area as f64 - here as f64;
-    let step = zones - zones.signum() * SHORT_STEP;
-    Some((here, step / zones_on_slider(deepest)))
 }
 
 fn at_rest() -> impl FnMut(&Image) -> bool {
@@ -142,7 +92,8 @@ impl Context {
         })
     }
 
-    // The scope rolls on a little after the key goes up.
+    // The scope rolls on by up to 0.072 after the key goes up. Stopping short only needs a nudge on, and
+    // too far would need one back.
     fn zoom_toward_and(&self, level: f64, meanwhile: impl FnOnce() -> Outcome) -> Outcome {
         let Some(start) = self.zoom_now()? else {
             return meanwhile();
@@ -259,149 +210,120 @@ impl Context {
         Err(Error::new(reason).into())
     }
 
-    pub fn zoom_to_deepest(&self) -> Outcome<Option<usize>> {
+    fn aim_at_floor(&self) -> Outcome {
+        if self.aims_down.replace(true) {
+            return Ok(());
+        }
+        self.aim_down(FLOOR_AIM, AIM_TIME)
+    }
+
+    fn look_at_place(&self) -> Outcome<bool> {
+        let Some(level) = self.level_at_rest()? else {
+            return Ok(false);
+        };
+        let detector = self.detector()?;
+        let mut sums = [0.0; AREAS.len()];
+        let mut is_clear = false;
+        for _ in 0..LOOKS {
+            let frame = self.next_grab()?;
+            if !is_scope_open(&frame) {
+                return Ok(false);
+            }
+            let seen = detector.look(&frame).map_err(Halt::Unreadable)?.animals();
+            is_clear |= usable(&seen) >= FEWEST_ANIMALS;
+            for (sum, vote) in sums.iter_mut().zip(votes(&seen, level)) {
+                *sum += vote;
+            }
+        }
+        if !is_clear {
+            return Ok(false);
+        }
+        let visit = sums.map(|sum| sum / f64::from(LOOKS));
+        Ok(self.reach().add(visit))
+    }
+
+    pub fn range_end(&self) -> Outcome<usize> {
+        let known = self.reach().end();
+        if let Some(end) = known {
+            return Ok(end);
+        }
         loop {
             if self.open_scope()?.is_some() {
                 self.status("Zooming to max range");
-                self.zoom_to_end(Duration::ZERO, || Ok(()))?;
-                let area = self.wait_for(area_label, AREA_TIMEOUT)?;
-                if area.is_some() || self.open_scope()?.is_some() {
-                    return Ok(area);
+                self.zoom_to_end(AIM_TIME, || self.aim_at_floor())?;
+                if self.open_scope()?.is_some() {
+                    break;
                 }
             }
             self.respawn()?;
             self.enter_range()?;
         }
-    }
-
-    // The name of the zone before can still show when the scope reaches the end.
-    fn deepest_name(&self) -> Outcome<Option<usize>> {
-        let mut deepest = None;
-        self.wait_until(
-            |frame| {
-                deepest = area_label(frame)?.max(deepest);
-                Ok(deepest == Some(AREAS.len() - 1))
-            },
-            AREA_TIMEOUT,
-        )?;
-        Ok(deepest)
-    }
-
-    fn step_until(&self, step: f64, is_there: impl Fn(usize) -> bool) -> Outcome<bool> {
-        for _ in 0..STEPS_BACK {
-            self.zoom_by(step)?;
-            self.wait_for_zoom_to_rest()?;
-            if self.wait_until(
-                |frame| Ok(area_label(frame)?.is_some_and(&is_there)),
-                NAME_TIMEOUT,
-            )? {
-                return Ok(true);
+        let mut facing = Facing::ahead();
+        for across in DIRECTIONS {
+            facing.turn_to(self, (across, 0.0))?;
+            self.look_at_place()?;
+        }
+        facing.turn_to(self, (0.0, 0.0))?;
+        let deadline = Instant::now() + MEASURE_TIMEOUT;
+        loop {
+            let known = self.reach().end();
+            if let Some(end) = known {
+                return Ok(end);
             }
+            if Instant::now() >= deadline {
+                return self.give_up_zooming("Can't tell how far your range reaches");
+            }
+            self.look_at_place()?;
         }
-        Ok(false)
     }
 
-    // The name shows in the whole zone, but only where it begins is the zone in front of the scope.
-    fn back_to_start(&self, area: usize, deepest: usize) -> Outcome {
-        let step = SMALL_STEP / zones_on_slider(deepest);
-        let reached = self.level_at_rest()?;
-        let is_at_start = self.step_until(-step, |name| name < area)?
-            && self.step_until(step, |name| name >= area)?;
-        if let Some(level) = reached.filter(|_| !is_at_start) {
-            self.nudge_to(level)?;
+    // The range can grow while Huss runs, so a zone beyond the known end gets a fresh look.
+    pub fn reaches(&self, area: usize) -> Outcome<bool> {
+        if area <= self.range_end()? {
+            return Ok(true);
         }
-        Ok(())
+        *self.reach() = Reach::default();
+        Ok(area <= self.range_end()?)
     }
 
-    pub fn map_zones(&self) -> Outcome<ZoneMap> {
-        let first = self.zoom_to_deepest()?;
-        let deepest = self
-            .deepest_name()?
-            .max(first)
-            .ok_or_else(|| Error::new("Can't read the zone name in the scope"))?;
-        let mut map = ZoneMap::new(deepest);
-        if deepest > 0 {
-            map.proven[deepest] = Some(1.0);
-        }
-        Ok(map)
-    }
-
-    pub fn entry_for(area: usize, map: Option<&ZoneMap>) -> Entry {
-        if map.is_none_or(|map| area > 0 && area == map.deepest) {
+    pub fn entry_for(&self, area: usize) -> Entry {
+        let end = self.reach().end();
+        if end.is_none_or(|end| area > 0 && area == end) {
             Entry::ZoomingIn
         } else {
             Entry::Still
         }
     }
 
-    pub fn zoom_to_area(&self, area: usize, map: &mut ZoneMap) -> Outcome {
-        let deepest = map.deepest;
-        if area > deepest {
-            let (wanted, last) = (AREAS[area], AREAS[deepest]);
+    fn travel_to(&self, area: usize) -> Outcome {
+        let end = self.range_end()?;
+        if area >= end && area > 0 {
+            return self.zoom_to_end(AIM_TIME, || self.aim_at_floor());
+        }
+        let level = if area == 0 {
+            0.0
+        } else {
+            zoom_target(area, end) + INSIDE / zones_on_slider(end)
+        };
+        self.zoom_toward_and(level, || self.aim_at_floor())?;
+        self.nudge_to(level)
+    }
+
+    pub fn zoom_to_area(&self, area: usize) -> Outcome {
+        if !self.reaches(area)? {
+            let (wanted, last) = (AREAS[area], AREAS[self.range_end()?]);
             let error = format!("Your range ends in {last} and doesn't reach {wanted}");
             return Err(Error::new(error).into());
         }
         self.status(format!("Zooming to {}", AREAS[area]));
-        let aim = || {
-            if self.aims_down.replace(true) {
-                return Ok(());
-            }
-            self.aim_down(FLOOR_AIM, AIM_TIME)
-        };
-        if area == deepest && area > 0 {
-            self.zoom_to_end(AIM_TIME, aim)?;
-        } else {
-            self.zoom_toward_and(map.level(area), aim)?;
-            self.nudge_to(map.level(area))?;
+        self.travel_to(area)?;
+        if self.open_scope()?.is_none() {
+            return Ok(());
         }
-        let mut corrections = 0;
-        let mut last = None;
-        loop {
-            let mut seen = None;
-            let timeout = if map.proven[area].is_some() {
-                NAME_TIMEOUT
-            } else {
-                AREA_TIMEOUT
-            };
-            let is_there = self.wait_until(
-                |frame| {
-                    seen = area_label(frame)?.or(seen);
-                    Ok(seen == Some(area))
-                },
-                timeout,
-            )?;
-            // The name fades. At a spot where it was right before, only another name counts.
-            if is_there || (seen.is_none() && map.proven[area].is_some()) {
-                if map.proven[area].is_none() {
-                    let mut inside = 0.0;
-                    if area > 0 {
-                        self.back_to_start(area, deepest)?;
-                        inside = INSIDE / zones_on_slider(deepest);
-                    }
-                    map.proven[area] = self.level_at_rest()?.map(|level| level + inside);
-                }
-                return Ok(());
-            }
-            if self.open_scope()?.is_none() {
-                return Ok(());
-            }
-            if corrections == AREA_TRIES {
-                return self.give_up_zooming(format!("Couldn't zoom to {}", AREAS[area]));
-            }
-            corrections += 1;
-            map.proven[area] = None;
-            let now = self.level_at_rest()?.unwrap_or(0.0);
-            let Some((here, step)) = correction(seen, last, area, deepest) else {
-                // Leaving the zone and coming back makes the game show its name again.
-                let away = if area == 0 { 1.0 } else { -1.0 } / zones_on_slider(deepest);
-                self.nudge_to((now + away).clamp(0.0, 1.0))?;
-                self.nudge_to(now)?;
-                continue;
-            };
-            self.status(format!("{}, zooming to {}", AREAS[here], AREAS[area]));
-            self.nudge_to((now + step).clamp(0.0, 1.0))?;
-            last = Some(here);
+        if self.look_at_place()? {
+            self.travel_to(area)?;
         }
+        Ok(())
     }
 }
 
@@ -419,16 +341,9 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_the_zone_before_can_still_show_at_the_end_of_the_range() {
-        let scope = offline(&["area-alien-planet.jpg", "area-subzero.jpg"]);
-        let deepest = scope.context.deepest_name();
-        assert_eq!(deepest.ok().flatten(), Some(AREAS.len() - 1));
-    }
-
-    #[test]
     fn a_scope_that_was_left_is_entered_again_before_zooming() {
         let left = offline(&["plot.jpg"; 6]);
-        assert!(left.context.zoom_to_deepest().is_err());
+        assert!(left.context.range_end().is_err());
         assert_eq!(left.status(), "Respawning");
     }
     use huss_fixtures::at_sizes;
@@ -448,59 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn the_spots_are_the_measured_ones() {
-        let measured = [
-            (1, 0.036),
-            (3, 0.146),
-            (5, 0.246),
-            (9, 0.470),
-            (13, 0.692),
-            (17, 0.908),
-        ];
-        for (area, level) in measured {
-            let off = (zoom_target(area, 18) - level).abs();
-            assert!(off < 0.01, "{}: {off}", AREAS[area]);
-        }
-    }
-
-    #[test]
-    fn a_shorter_range_puts_the_same_zone_further_up_the_slider() {
-        let desert = 4;
-        assert!((zoom_target(desert, 18) - 0.2).abs() < 0.01);
-        assert!((zoom_target(desert, 8) - 0.43).abs() < 0.01);
-        for deepest in 1..AREAS.len() {
-            assert!(zoom_target(0, deepest).abs() < f64::EPSILON);
-            let levels: Vec<f64> = (0..=deepest)
-                .map(|area| zoom_target(area, deepest))
-                .collect();
-            assert!(levels.is_sorted() && levels[deepest] <= 1.0, "{levels:?}");
-        }
-    }
-
-    #[test]
-    fn a_zone_that_was_found_is_found_at_the_same_spot_again() {
-        let (jungle, desert) = (3, 4);
-        let mut map = ZoneMap::new(18);
-        map.proven[desert] = Some(0.23);
-        assert!((map.level(desert) - 0.23).abs() < f64::EPSILON);
-        assert!((map.level(jungle) - zoom_target(jungle, 18)).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn a_zoom_that_ends_short_of_the_zone_goes_on_without_a_name() {
-        let (jungle, desert) = (3, 4);
-        let (here, step) = correction(Some(jungle), None, desert, 18).expect("a step");
-        assert!(here == jungle && step > 0.0);
-        let (here, short) = correction(None, Some(jungle), desert, 18).expect("a step");
-        assert!(here == jungle && short > 0.0);
-        let (_, far) = correction(Some(0), None, desert, 18).expect("a step");
-        assert!(far > 3.0 * step);
-        let (_, back) = correction(None, Some(desert), jungle, 18).expect("a step");
-        assert!(back < 0.0);
-        assert_eq!(correction(None, None, desert, 18), None);
-    }
-
-    #[test]
     fn a_small_window_can_put_the_knob_beside_the_expected_column() {
         let mut frame = Image::new(1278, 688, vec![0; 1278 * 688 * 4]).expect("blank frame");
         assert_eq!(zoom_level(&frame), None);
@@ -508,6 +370,27 @@ mod tests {
             frame.data[(437 * 1278 + column) * 4 + 2] = 255;
         }
         assert_eq!(zoom_level(&frame), Some(0.0));
+    }
+
+    #[test]
+    fn an_orange_wall_behind_the_slider_is_not_the_knob() {
+        let mut frame = Image::new(1276, 783, vec![0; 1276 * 783 * 4]).expect("blank frame");
+        let mut paint = |row: usize, [red, green, blue]: [u8; 3]| {
+            let offset = (row * 1276 + 71) * 4;
+            frame.data[offset..offset + 3].copy_from_slice(&[blue, green, red]);
+        };
+        for wall in [
+            [201, 112, 22],
+            [201, 107, 11],
+            [214, 114, 18],
+            [202, 106, 6],
+        ] {
+            paint(244, wall);
+            paint(331, [255, 91, 44]);
+            paint(332, [246, 78, 15]);
+        }
+        let level = zoom_level(&frame).expect("a knob");
+        assert!((level - 0.658).abs() < 0.01, "{level}");
     }
 
     #[test]

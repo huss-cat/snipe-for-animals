@@ -1,7 +1,7 @@
 use super::mystery_farm::farm;
 use super::{Stats, Target, rare_spawns};
 use crate::actions::hunt::{Hunter, Look, Wanted};
-use crate::actions::{Entry, ZoneMap, failed};
+use crate::actions::{Entry, done};
 use crate::controller::{Context, Outcome};
 use crate::scope::animals::{named, rank};
 use huss_notifier::animals::ANIMALS;
@@ -19,7 +19,6 @@ const ALMOST_NEVER: usize = 11;
 const LONG_SEARCHES: usize = 4;
 
 struct Memory {
-    zones: Option<ZoneMap>,
     done: BTreeSet<usize>,
     goal: Option<Goal>,
     shown: Option<Shown>,
@@ -88,7 +87,7 @@ fn rounds_for(need: &[&'static str]) -> usize {
     }
 }
 
-fn hunt(context: &Context, goal: &Goal, zones: &mut ZoneMap) -> Outcome<Look> {
+fn hunt(context: &Context, goal: &Goal) -> Outcome<Look> {
     let doing = format!(
         "Looking for {} in {}",
         goal.need.join(", "),
@@ -108,7 +107,7 @@ fn hunt(context: &Context, goal: &Goal, zones: &mut ZoneMap) -> Outcome<Look> {
             if context.rare_catches() != caught {
                 return Ok(Look::Nothing);
             }
-            context.zoom_to_area(goal.zone, zones)?;
+            context.zoom_to_area(goal.zone)?;
             hunter = Hunter::new(context, doing.clone())?;
         }
         if hunter.look_around(&wanted)? == Look::Closed {
@@ -134,25 +133,21 @@ fn catch(context: &Context, memory: &mut Memory) -> Outcome<bool> {
     let Some(goal) = &memory.goal else {
         return Ok(true);
     };
-    let entry = Context::entry_for(goal.zone, memory.zones.as_ref());
+    let entry = context.entry_for(goal.zone);
     super::enter_range(context, entry)?;
     if memory.has_missed_a_catch(context) {
         memory.goal = None;
         context.respawn()?;
         return Ok(true);
     }
-    let zones = match &mut memory.zones {
-        Some(zones) => zones,
-        unknown => unknown.insert(context.map_zones()?),
-    };
-    if goal.zone > zones.deepest() {
+    if !context.reaches(goal.zone)? {
         let next = AREAS[goal.zone];
-        return failed(format!(
+        return done(format!(
             "Your index is finished up to your range. The next zone is {next}"
         ));
     }
-    context.zoom_to_area(goal.zone, zones)?;
-    if hunt(context, goal, zones)? == Look::Nothing {
+    context.zoom_to_area(goal.zone)?;
+    if hunt(context, goal)? == Look::Nothing {
         memory.goal = None;
         memory.is_forced = true;
         context.respawn()?;
@@ -172,7 +167,6 @@ fn catch(context: &Context, memory: &mut Memory) -> Outcome<bool> {
 
 fn run(context: &Context) -> Outcome {
     let mut memory = Memory {
-        zones: None,
         done: BTreeSet::new(),
         goal: None,
         shown: None,
@@ -246,20 +240,12 @@ mod tests {
             zone: AREAS.len() - 1,
             need: vec!["Frost Hydra"],
         };
-        assert!(
-            hunt(
-                &searching.context,
-                &goal,
-                &mut ZoneMap::new(AREAS.len() - 1)
-            )
-            .is_err()
-        );
+        assert!(hunt(&searching.context, &goal).is_err());
         assert!(searching.is_reopening());
     }
 
     fn hunting(need: &[&'static str]) -> Memory {
         Memory {
-            zones: None,
             done: BTreeSet::new(),
             goal: Some(Goal {
                 zone: AREAS.len() - 1,

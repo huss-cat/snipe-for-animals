@@ -17,7 +17,7 @@ const autoTrain: FeatureSnapshot = {
   state: "off",
   stats: null,
   status: "",
-  error: null,
+  ending: null,
   target: 0,
   targets: [],
   hotkeyTaken: false,
@@ -56,11 +56,14 @@ const snapshot = (features: readonly FeatureSnapshot[], change: Partial<Snapshot
 });
 
 test("a failed feature says it stopped on its own row while another feature runs", () => {
-  const failed = { ...mysteryFarm, error: "Never saw the catch screen after shooting" };
+  const failed = {
+    ...mysteryFarm,
+    ending: { end: "failed" as const, text: "Never saw the catch screen after shooting" },
+  };
   const shown = snapshot([{ ...autoTrain, state: "running" }, failed]);
   expect(rowLine(failed, shown)).toEqual({
     text: "Stopped. Never saw the catch screen after shooting.",
-    failed: true,
+    end: "failed",
   });
   expect(statsFeature(shown, "auto-train")?.id).toBe("mystery-farm");
 });
@@ -68,9 +71,17 @@ test("a failed feature says it stopped on its own row while another feature runs
 test("a failed feature tells the player what to do about it", () => {
   const failed = {
     ...mysteryFarm,
-    error: "Lucky Snipe stayed on after Q. Press Q in the scope to turn it off",
+    ending: {
+      end: "failed" as const,
+      text: "Lucky Snipe stayed on after Q. Press Q in the scope to turn it off",
+    },
   };
   expect(rowLine(failed, snapshot([failed]))?.text).toContain("Press Q in the scope");
+});
+
+test("a feature with nothing left to do shows its message without an error", () => {
+  const done = { ...mysteryFarm, ending: { end: "done" as const, text: "Your index is finished" } };
+  expect(rowLine(done, snapshot([done]))).toEqual({ text: "Your index is finished.", end: "done" });
 });
 
 test("a running feature shows the bot's own status and the others wait", () => {
