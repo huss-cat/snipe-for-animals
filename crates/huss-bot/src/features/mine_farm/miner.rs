@@ -113,6 +113,9 @@ const WANDERS_AHEAD: f64 = 8.0;
 const LONGEST_SCENE: f64 = 9.0;
 const SCENE_STARTS: f64 = 0.6;
 const SAME_PLACE: f64 = 0.02;
+// It slides on after it pressed. In 23 real scenes nothing looked this similar before 3 s.
+const SLID_ON: f64 = 0.06;
+const SLIDES_UNTIL: f64 = 2.5;
 // The flame takes a crystal down to this share of its size, evenly and in so many seconds. Then it breaks.
 const BREAKS_AT: f64 = 0.42;
 const WHOLE_MELTS_IN: f64 = 3.0;
@@ -1049,11 +1052,11 @@ impl Miner {
     }
 
     // The scene of the press shows the mine from somewhere else.
-    fn sees_the_same(&self, look: &Look) -> bool {
+    fn sees_the_same(&self, look: &Look, within: f64) -> bool {
         let (before, now) = (seen_things(&self.last), seen_things(look));
         let is_there = |&&(kind, place): &&(Kind, Place)| {
             now.iter()
-                .any(|&(other, at)| other == kind && apart(at, place) < SAME_PLACE)
+                .any(|&(other, at)| other == kind && apart(at, place) < within)
         };
         let same = before.iter().filter(is_there).count();
         same > 1 && same * 2 > before.len()
@@ -1097,7 +1100,12 @@ impl Miner {
         if let Some(pressed_at) = self.pressed_at {
             let time = self.now - pressed_at;
             let is_empty = look.tank < self.last.tank - 0.3;
-            let has_failed = time > SCENE_STARTS && self.sees_the_same(look);
+            let within = if time < SLIDES_UNTIL {
+                SLID_ON
+            } else {
+                SAME_PLACE
+            };
+            let has_failed = time > SCENE_STARTS && self.sees_the_same(look, within);
             if !is_empty && !has_failed && time < LONGEST_SCENE {
                 return Act::default();
             }
