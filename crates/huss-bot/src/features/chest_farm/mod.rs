@@ -37,6 +37,8 @@ const ON_TARGET: f64 = 0.02;
 const CLEAR_LOOKS: u32 = 4;
 const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
 const VIEW_TIMEOUT: Duration = Duration::from_secs(5);
+// This one also waits for the cutscene of the chest, and a slow PC needs 3 s for the camera alone.
+const FIRST_VIEW_TIMEOUT: Duration = Duration::from_secs(12);
 // The blinking before the first hit makes the piles seem up to 12% larger or smaller.
 const SAME_SIZE: f64 = 0.15;
 const FADES_IN: Duration = Duration::from_secs(1);
@@ -45,6 +47,7 @@ const PILES_IN_VIEW: usize = 6;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
 const BACK_TIMEOUT: Duration = Duration::from_secs(20);
+const WAY_BACK_TIMEOUT: Duration = Duration::from_secs(10);
 const HATCH_TRIES: u32 = 6;
 const CLICK_AGAIN: Duration = Duration::from_millis(150);
 const HATCH_STARTS: Duration = Duration::from_millis(1200);
@@ -74,7 +77,7 @@ fn leaves_room(context: &Context, eye: &Eye) -> Outcome<bool> {
     match context.go_to_plot() {
         Err(Halt::Failed(_))
             if in_room(&*context.grab()?).map_err(Halt::Unreadable)?
-                || look_from_above(context, eye)? =>
+                || look_from_above(context, eye, VIEW_TIMEOUT)? =>
         {
             Ok(false)
         }
@@ -208,11 +211,12 @@ fn go_in(context: &Context, eye: &Eye) -> Outcome<bool> {
     if has_ended != Some(true) {
         return Ok(false);
     }
-    Ok(look_from_above(context, eye)? || in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
+    Ok(look_from_above(context, eye, FIRST_VIEW_TIMEOUT)?
+        || in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
 }
 
 // The piles keep their size once the camera is as far away as it goes.
-fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
+fn look_from_above(context: &Context, eye: &Eye, timeout: Duration) -> Outcome<bool> {
     let mut last = 0.0_f64;
     context.look_from_above(
         |frame| {
@@ -222,7 +226,7 @@ fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
             last = size;
             Ok(is_still && room.piles_from_above() >= PILES_IN_VIEW)
         },
-        VIEW_TIMEOUT,
+        timeout,
     )
 }
 
@@ -235,8 +239,19 @@ fn presses(step: Step) -> Vec<Press> {
     held
 }
 
+// The banner of another player's catch hides the words for 4 s. After a round, the way back to the plot
+// takes 6 s.
 fn has_ended(context: &Context) -> Outcome<bool> {
-    Ok(!in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
+    let is_back = context.wait_for(
+        |frame| {
+            if in_room(frame)? {
+                return Ok(Some(false));
+            }
+            Ok(on_plot(frame)?.then_some(true))
+        },
+        WAY_BACK_TIMEOUT,
+    )?;
+    Ok(is_back == Some(true))
 }
 
 fn play(context: &Context, eye: &Eye) -> Outcome {
@@ -250,8 +265,16 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let room = eye.room(&frame).map_err(Halt::Unreadable)?;
         if room.piles.is_empty() {
             looks_without_room += 1;
-            if looks_without_room >= LOOKS_WITHOUT_ROOM && has_ended(context)? {
-                break;
+            if looks_without_room >= LOOKS_WITHOUT_ROOM
+                && !in_room(&frame).map_err(Halt::Unreadable)?
+            {
+                hold_only(context, &[])?;
+                if has_ended(context)? {
+                    break;
+                }
+                looks_without_room = 0;
+                last = Instant::now();
+                continue;
             }
         } else {
             looks_without_room = 0;
@@ -263,7 +286,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         // it, a wall is still in the way.
         if walker.is_lost() {
             hold_only(context, &[])?;
-            if look_from_above(context, eye)? {
+            if look_from_above(context, eye, VIEW_TIMEOUT)? {
                 walker = Walker::default();
             } else {
                 walker.walk_on();
