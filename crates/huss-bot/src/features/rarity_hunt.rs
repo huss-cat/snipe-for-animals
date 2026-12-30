@@ -73,7 +73,11 @@ fn catch(context: &Context) -> Outcome<bool> {
     context.reconnect_when_due()?;
     context.equip_when_due()?;
     super::enter_range(context, Entry::ZoomingIn)?;
-    let zone = context.range_end()?;
+    let mut zone = context.range_end()?;
+    if wanted > best_in(zone) {
+        context.reaches(zone + 1)?;
+        zone = context.range_end()?;
+    }
     if wanted > best_in(zone) {
         let rarity = rarity_name(wanted);
         return failed(format!("{} has no {rarity} animals", AREAS[zone]));
