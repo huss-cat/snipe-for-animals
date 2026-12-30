@@ -40,7 +40,7 @@ With **Not in index**, Mystery reads the Mystery tab of your Animal Index and sn
 
 ### Rarity
 
-Rarity scans your deepest zone through the scope and shoots animals of the **Minimum rarity** you pick or rarer, the rarest first.
+Rarity scans your deepest zone through the scope and shoots animals of the **Minimum rarity** you pick or rarer, the rarest first. It shoots only animals of that zone, also when an animal of the zone before walks in with a fitting rarity.
 
 Rarity starts out picky. First it shoots only the two best rarities your deepest zone has. The longer it finds none, the more rarities it accepts, down to the minimum rarity you picked. Of animals of the same rarity, it prefers the one that earns the most.
 

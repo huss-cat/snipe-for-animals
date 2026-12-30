@@ -75,24 +75,7 @@ pub(crate) fn find_words<'word, T>(
     })
 }
 
-const STRAY_LETTERS: usize = 4;
 const CENTER_SLACK: f64 = 0.04;
-
-pub fn find_any_line(
-    frame: &Image,
-    region: &Region,
-    lines: &[&str],
-) -> wda_core::Result<Option<usize>> {
-    read_region(frame, region, |result, _, _| {
-        result.lines.iter().find_map(|read| {
-            let read = letters(&read.text);
-            lines.iter().position(|line| {
-                let line = letters(line);
-                read.contains(&line) && read.len() <= line.len() + STRAY_LETTERS
-            })
-        })
-    })
-}
 
 pub fn read_centered_lines(frame: &Image, region: &Region) -> wda_core::Result<Vec<String>> {
     let area = region.within(frame);
@@ -451,7 +434,6 @@ pub(crate) mod scripted {
 mod tests {
     use super::scripted::{FAILURE, Read, WORD_CENTER, left, reads};
     use super::*;
-    use huss_fixtures::load;
 
     const THREE_SCALES: Region = Region {
         left: 0.0,
@@ -479,7 +461,6 @@ mod tests {
         reads(&[Read::Word("CLAIM")]);
         let frame = blank(1, 1);
         assert!(failure(find_word(&frame, &narrow, "CLAIM")).contains("outside"));
-        assert!(failure(find_any_line(&frame, &narrow, &["CLAIM"])).contains("outside"));
         assert_eq!(left(), 1);
     }
 
@@ -488,11 +469,6 @@ mod tests {
         let frame = blank(40, 40);
         reads(&[Read::Fail]);
         assert_eq!(failure(find_word(&frame, &THREE_SCALES, "CLAIM")), FAILURE);
-        reads(&[Read::Fail]);
-        assert_eq!(
-            failure(find_any_line(&frame, &THREE_SCALES, &["CLAIM"])),
-            FAILURE
-        );
     }
 
     #[test]
@@ -501,11 +477,6 @@ mod tests {
         reads(&[Read::Miss, Read::Word("OTHER"), Read::Miss]);
         assert_eq!(
             find_word(&frame, &THREE_SCALES, "CLAIM").expect("a clean read"),
-            None
-        );
-        reads(&[Read::Miss, Read::Word("OTHER"), Read::Miss]);
-        assert_eq!(
-            find_any_line(&frame, &THREE_SCALES, &["CLAIM"]).expect("a clean read"),
             None
         );
         assert_eq!(left(), 0);
@@ -520,12 +491,6 @@ mod tests {
             Some(WORD_CENTER)
         );
         assert_eq!(left(), 1);
-        reads(&[Read::Miss, Read::Word("CLAIM"), Read::Fail]);
-        assert_eq!(
-            find_any_line(&frame, &THREE_SCALES, &["CLAIM"]).expect("a clean read"),
-            Some(0)
-        );
-        assert_eq!(left(), 1);
     }
 
     #[test]
@@ -534,12 +499,6 @@ mod tests {
         reads(&[Read::Miss, Read::Fail, Read::Word("CLAIM")]);
         assert_eq!(failure(find_word(&frame, &THREE_SCALES, "CLAIM")), FAILURE);
         assert_eq!(left(), 1);
-        reads(&[Read::Miss, Read::Fail, Read::Word("CLAIM")]);
-        assert_eq!(
-            failure(find_any_line(&frame, &THREE_SCALES, &["CLAIM"])),
-            FAILURE
-        );
-        assert_eq!(left(), 1);
     }
 
     #[test]
@@ -547,42 +506,5 @@ mod tests {
         reads(&[Read::Word("SHOOT'AN")]);
         let found = find_word(&blank(100, 100), &THREE_SCALES, "SHOOT");
         assert_eq!(found.expect("a clean read"), Some(WORD_CENTER));
-    }
-
-    #[test]
-    fn text_that_is_small_for_its_window_is_read() {
-        for (name, area) in [
-            ("area-alien-planet.jpg", "Alien Planet"),
-            ("area-farm.jpg", "Farm"),
-            ("area-circus.jpg", "Circus"),
-            ("area-swamp-no-lucky-snipe.png", "Swamp"),
-        ] {
-            let picture = load(name);
-            let (width, height) = (picture.width, picture.height);
-            let label = picture
-                .crop(Rect::new(
-                    (width * 3 / 10) as i32,
-                    (height / 20) as i32,
-                    (width * 4 / 10) as i32,
-                    (height * 3 / 10) as i32,
-                ))
-                .expect("the label");
-            let mut window = blank(label.width * 5 / 2, label.height * 5 / 2);
-            let row = label.width as usize * 4;
-            for (index, pixels) in label.data.chunks_exact(row).enumerate() {
-                let start = (index * window.width as usize) * 4;
-                window.data[start..start + row].copy_from_slice(pixels);
-            }
-            let region = Region {
-                ocr_heights: &[316.0],
-                ink: Ink::Bright(200),
-                ..THREE_SCALES
-            };
-            assert_eq!(
-                find_any_line(&window, &region, &[area]).expect("a clean read"),
-                Some(0),
-                "{name}"
-            );
-        }
     }
 }

@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use wda_core::{Error, Image};
 
 pub mod aim;
-mod area;
 mod banner;
 mod catch_name;
 pub mod catch_screen;
@@ -33,7 +32,7 @@ pub use lucky::Lucky;
 pub use plot::index_button;
 pub use range::Entry;
 pub use range::is_scope_open;
-pub use zoom::{ZoneMap, zoom_level};
+pub use zoom::zoom_level;
 
 const PRESS_TRIES: u32 = 4;
 const PRESS_TIMEOUT: Duration = Duration::from_millis(1200);
