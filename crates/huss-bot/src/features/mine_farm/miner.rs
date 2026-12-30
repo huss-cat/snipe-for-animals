@@ -71,6 +71,7 @@ const FIRST_MISS: f64 = 20.0;
 const BLIND_AFTER: f64 = 0.4;
 const LIGHT_COUNTS: f64 = 3.0;
 const BLIND_AFTER_KNOWN: f64 = 1.0;
+const BLIND_AFTER_IN_THE_OPEN: f64 = 3.0;
 const TRIES_A_WAY_FOR: f64 = 1.5;
 const OUT_OF_THE_DARK: [Way; 4] = [(1, -1), (-1, -1), (0, -1), (1, 0)];
 const TURNS_FROM: f64 = 7.0;
@@ -779,6 +780,16 @@ impl Miner {
         self.thought_at = f64::NEG_INFINITY;
     }
 
+    // Away from the walls there can be nothing to see for a while, and it still knows the way.
+    fn is_blind(&self, pose: Pose) -> bool {
+        let after = if is_dark(&self.mine, pose.at, pose.yaw) {
+            BLIND_AFTER_KNOWN
+        } else {
+            BLIND_AFTER_IN_THE_OPEN
+        };
+        self.blind_for > after
+    }
+
     // Straight at what it sees, until it knows where it is.
     fn wander(&mut self, look: &Look, has_hit: bool) -> Way {
         // Beside a wall the camera is right behind the character, and up in the picture leads away from it.
@@ -921,7 +932,7 @@ impl Miner {
             self.start_burning(look, self.pose);
         }
         let (way, jumps) = match self.pose {
-            Some(_) if self.blind_for > BLIND_AFTER_KNOWN => (self.wander(look, has_hit), false),
+            Some(pose) if self.is_blind(pose) => (self.wander(look, has_hit), false),
             Some(pose) => {
                 let jumps = self.get_unstuck(pose, has_hit, self.way == (0, 0));
                 (self.walk(look, pose), jumps)
