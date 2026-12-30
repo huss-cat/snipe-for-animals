@@ -2,9 +2,9 @@ use super::{Feature, Stats, Target};
 use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
 use crate::actions::cutscene::shows_bars;
-use crate::actions::is_scope_open;
 use crate::actions::plot::on_plot;
 use crate::actions::walk::keys;
+use crate::actions::{failed, is_scope_open};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
@@ -53,6 +53,7 @@ const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
 const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
+const STILL_IN_ROOM: &str = "Couldn't leave the treasure room";
 
 // The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
@@ -66,6 +67,17 @@ const BEST_EGG: Region = Region {
 
 fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
+}
+
+// In the room, a respawn leads back to its entrance.
+fn go_to_plot(context: &Context) -> Outcome {
+    let outcome = context.go_to_plot();
+    if matches!(outcome, Err(Halt::Failed(_)))
+        && in_room(&*context.grab()?).map_err(Halt::Unreadable)?
+    {
+        return failed(STILL_IN_ROOM);
+    }
+    outcome
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +109,7 @@ fn look_for_chest(context: &Context) -> Outcome<Option<Chest>> {
 
 // While it waits, another feature can have the game.
 fn wait_for_chest(context: &Context) -> Outcome<bool> {
-    context.go_to_plot()?;
+    go_to_plot(context)?;
     let mut awake = Instant::now();
     loop {
         context.status("Waiting for the next chest");
@@ -109,7 +121,7 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
         if awake.elapsed() > STAY_AWAKE {
             context.respawn()?;
             context.wait_for_spawn()?;
-            context.go_to_plot()?;
+            go_to_plot(context)?;
             awake = Instant::now();
         }
     }
@@ -315,7 +327,10 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
             return Ok(true);
         }
         context.retry(NO_ROOM);
-        context.go_to_plot()?;
+        match context.go_to_plot() {
+            Err(Halt::Failed(_)) => return failed(NO_ROOM),
+            outcome => outcome?,
+        }
         if !context.wait_until(can_enter, SEES_CORNER)? {
             break;
         }
