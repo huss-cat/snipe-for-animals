@@ -40,9 +40,9 @@ fn least_rank_in(round: usize, wanted: usize, best: usize) -> usize {
     }
 }
 
-fn worth(animal: &Animal, least: usize) -> Option<f64> {
+fn worth(animal: &Animal, least: usize, zone: usize) -> Option<f64> {
     let rank = rank(animal);
-    (rank >= least).then(|| rank as f64 * 100.0 + animal.income.log10())
+    (rank >= least && area(animal) == zone).then(|| rank as f64 * 100.0 + animal.income.log10())
 }
 
 fn hunt(context: &Context, wanted: usize, zone: usize) -> Outcome<bool> {
@@ -58,7 +58,7 @@ fn hunt(context: &Context, wanted: usize, zone: usize) -> Outcome<bool> {
         }
         let least = least_rank_in(round, wanted, best);
         let wanted = Wanted {
-            worth: &|animal| worth(animal, least),
+            worth: &|animal| worth(animal, least, zone),
             zones: zone.saturating_sub(1)..=zone,
         };
         if hunter.look_around(&wanted)? == Look::Closed {
@@ -120,5 +120,16 @@ mod tests {
             "Cosmic"
         );
         assert_eq!(least_rank_in(PICKY_ROUNDS, any, RAREST_THAT_WALKS), any);
+    }
+
+    #[test]
+    fn an_animal_of_the_zone_before_is_worth_nothing_whatever_its_rarity() {
+        let subzero = AREAS.len() - 1;
+        let before = ANIMALS.iter().filter(|animal| area(animal) == subzero - 1);
+        for animal in before {
+            assert_eq!(worth(animal, 0, subzero), None, "{}", animal.name);
+        }
+        let mut own = ANIMALS.iter().filter(|animal| area(animal) == subzero);
+        assert!(own.all(|animal| worth(animal, 0, subzero).is_some()));
     }
 }
