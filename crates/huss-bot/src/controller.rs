@@ -1536,12 +1536,9 @@ impl Context {
         let run = self.run;
         self.shared.lock().state.features[run.feature].targets[run.target].id
     }
-}
 
-impl Gate for Context {
-    type Error = Halt;
-
-    fn send(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+    #[track_caller]
+    fn let_through(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
         let caller = Location::caller();
         self.keep_seen();
         let inner = self.shared.lock();
@@ -1557,6 +1554,19 @@ impl Gate for Context {
         drop(inner);
         self.released();
         Ok(sent?)
+    }
+}
+
+impl Gate for Context {
+    type Error = Halt;
+
+    fn send(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+        self.let_through(|| {
+            if cfg!(test) {
+                return Err(wda_core::Error::new("A test can't send real input"));
+            }
+            input()
+        })
     }
 
     fn released(&self) {
@@ -2082,6 +2092,18 @@ pub(crate) mod tests {
         let (_abort, receiver) = mpsc::channel();
         let context = context(0, Signal(receiver));
         assert!(matches!(move_by(&context, 0, 0), Err(Halt::Aborted)));
+    }
+
+    #[test]
+    fn a_test_never_sends_real_input() {
+        let offline = playing(Vec::new(), true);
+        let sent = Cell::new(false);
+        let outcome = offline.context.send(|| {
+            sent.set(true);
+            Ok(())
+        });
+        assert!(!sent.get());
+        assert!(matches!(outcome, Err(Halt::Failed(_))));
     }
 
     #[test]
@@ -2975,14 +2997,14 @@ pub(crate) mod tests {
         }
 
         fn click_here(&self, context: &Context) -> Outcome {
-            context.send(|| {
+            context.let_through(|| {
                 hold(&self.clicks).push(*hold(&self.shown));
                 Ok(())
             })
         }
 
         fn tap(&self, context: &Context, key: Key) -> Outcome {
-            context.send(|| {
+            context.let_through(|| {
                 hold(&self.keys).push((key, *hold(&self.shown)));
                 Ok(())
             })
@@ -2994,7 +3016,7 @@ pub(crate) mod tests {
         }
 
         fn click(&self, context: &Context, _: (i32, i32)) -> Outcome {
-            context.send(|| {
+            context.let_through(|| {
                 hold(&self.clicks).push(*hold(&self.shown));
                 Ok(())
             })?;
