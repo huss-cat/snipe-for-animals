@@ -1270,6 +1270,44 @@ mod tests {
     }
 
     #[test]
+    fn smoke_over_a_crystal_does_not_end_the_burn() {
+        let mut miner = Miner::new();
+        let pose = Pose::level((1.45, 0.6), Pose::usual().yaw);
+        let middle = pose.place(CRYSTALS[20]);
+        let shown = |size: f64| Look {
+            crystals: vec![Crystal { middle, size }],
+            ..Look::default()
+        };
+        miner.pose = Some(pose);
+        miner.start_burning(&shown(0.11), miner.pose);
+        // It shrinks evenly and breaks at less than half its size.
+        for number in 0..27 {
+            miner.now += LOOK;
+            let share = 1.0 - f64::from(number) * LOOK / 3.0;
+            miner.keep_burning(&shown(0.11 * share), (0.0, 0.0));
+        }
+        let hidden_for = |miner: &mut Miner, looks: u32| {
+            for _ in 0..looks {
+                miner.now += LOOK;
+                miner.keep_burning(&Look::default(), (0.0, 0.0));
+            }
+            miner.burn.is_some()
+        };
+        assert!(hidden_for(&mut miner, 12), "it gave up in the smoke");
+        assert!(!hidden_for(&mut miner, 20), "it burns on for nothing");
+        assert!(matches!(miner.crystals[20].there, There::Gone(_)));
+    }
+
+    // 243 crystals in our recordings.
+    #[test]
+    fn it_does_not_expect_a_crystal_too_early() {
+        for (seconds, share) in [(45.0, 0.02), (60.0, 0.33), (70.0, 0.53), (90.0, 0.89)] {
+            let guess = regrown(seconds);
+            assert!((guess - share).abs() < 0.05, "{guess} after {seconds} s");
+        }
+    }
+
+    #[test]
     fn it_walks_on_after_it_shut_itself_in() {
         let mut miner = Miner::new();
         let pose = Pose::level((2.08, 1.44), Pose::usual().yaw);
