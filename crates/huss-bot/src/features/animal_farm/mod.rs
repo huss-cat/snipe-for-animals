@@ -1,7 +1,7 @@
 use super::{Feature, Stats, Target, chest_farm};
 use crate::actions::aim::Turn;
 use crate::actions::cutscene::{is_black, shows_bars};
-use crate::actions::failed;
+use crate::actions::done;
 use crate::actions::plot::on_plot;
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
@@ -145,7 +145,7 @@ fn spawn(context: &Context) -> Outcome {
 // The pistol's view doesn't show whether a Lucky Snipe is on.
 fn run(context: &Context) -> Outcome {
     if context.rare_spawns().left_on {
-        return failed(LUCKY_LEFT_ON);
+        return done(LUCKY_LEFT_ON);
     }
     let mut failures = 0;
     context.detector()?;
