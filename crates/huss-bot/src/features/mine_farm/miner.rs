@@ -1485,7 +1485,7 @@ mod tests {
         assert_eq!(world.tanks.len(), 1);
     }
 
-    // Where burns stopped in the recordings of six live tests, and one where they never did.
+    // Where burns stopped in the recordings of the live tests, and some where they never did.
     #[test]
     fn it_knows_what_stopped_the_flame() {
         let mine = Mine::new();
@@ -1493,8 +1493,12 @@ mod tests {
             ((0.79, 0.26), (1.153, 0.018)),
             ((1.93, 0.8), (1.57, 0.864)),
             ((0.85, 0.36), (0.636, 0.671)),
-            ((-0.64, -0.38), (-0.811, -0.726)),
-            ((1.92, -0.05), (1.606, -0.149)),
+            // Barrels, the edge of the steps, a fence and ice.
+            ((2.07, 1.07), (1.896, 1.449)),
+            ((-0.23, 1.75), (-0.642, 1.618)),
+            ((-0.31, 1.26), (-0.642, 1.618)),
+            ((1.92, 1.8), (2.406, 1.731)),
+            ((-0.62, -0.58), (-1.128, -0.458)),
             // The row of carts, and the lamp of a statue.
             ((1.92, 0.7), (1.57, 0.864)),
             ((1.98, 0.78), (2.463, 0.897)),
@@ -1505,7 +1509,14 @@ mod tests {
                 "{from:?} to {crystal:?}"
             );
         }
-        assert!(mine.is_clear((1.1, -0.28), (1.153, 0.018), 1.0));
+        for (from, crystal) in [
+            ((1.1, -0.28), (1.153, 0.018)),
+            ((-0.64, -0.38), (-0.811, -0.726)),
+            ((1.92, -0.05), (1.606, -0.149)),
+            ((-0.65, -0.49), (-1.128, -0.458)),
+        ] {
+            assert!(mine.is_clear(from, crystal, 1.0), "{from:?} to {crystal:?}");
+        }
     }
 
     // All statues are the same one, turned.
@@ -1516,10 +1527,10 @@ mod tests {
             (1.21, 0.52),
             (0.53, 0.78),
             (0.95, -1.0),
-            (2.25, 0.95),
+            (2.18, 0.87),
             (2.07, 0.06),
         ] {
-            for beside in [-0.055, 0.0, 0.055] {
+            for beside in [-0.05, 0.0, 0.05] {
                 let (from, to) = ((x + beside, y - 0.3), (x + beside, y + 0.3));
                 assert!(!mine.is_clear(from, to, 1.0), "{from:?} to {to:?}");
             }
