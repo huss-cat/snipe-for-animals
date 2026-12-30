@@ -288,7 +288,7 @@ body {
 .item[data-state="running"] {
   background: var(--hover);
 }
-.item[data-failed="true"] {
+.item[data-end] {
   height: auto;
   min-height: 60px;
   padding-block: 3px;
@@ -352,7 +352,7 @@ body {
   grid-template-rows: 1fr;
   opacity: 1;
 }
-.item[data-failed="true"] .detail {
+.item[data-end="failed"] .detail {
   animation: shake 360ms ease-out;
 }
 .item .lines {
@@ -367,16 +367,18 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.item .text[data-failed] {
+.item .text[data-end] {
   display: block;
   overflow-wrap: anywhere;
   text-wrap: pretty;
+}
+.item .text[data-end="failed"] {
   color: var(--bad);
 }
 .item .text.next {
   animation: text-in 280ms var(--ease-out);
 }
-.item .text.next[data-failed] {
+.item .text.next[data-end] {
   animation: fade-in 280ms ease-out;
 }
 .item .text.last {

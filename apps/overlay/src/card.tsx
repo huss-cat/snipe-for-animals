@@ -44,10 +44,10 @@ const icons: Record<string, Icon> = {
   "index-hunt": BookIcon,
 };
 
-function Shortcut({ keys, isOn, failed }: { keys: string; isOn: boolean; failed: boolean }) {
+function Shortcut({ keys, isOn, ended }: { keys: string; isOn: boolean; ended: boolean }) {
   const [shown, setShown] = useState({ isOn, presses: 0 });
-  // A feature that fails turns itself off, so nobody pressed its key.
-  if (shown.isOn !== isOn) setShown({ isOn, presses: shown.presses + (failed ? 0 : 1) });
+  // A feature that ends turns itself off, so nobody pressed its key.
+  if (shown.isOn !== isOn) setShown({ isOn, presses: shown.presses + (ended ? 0 : 1) });
   return (
     <kbd key={shown.presses} className="hot" data-pressed={shown.presses > 0 || undefined}>
       {keys.split(/(?<=\+)/u).map((part) => (
@@ -60,8 +60,7 @@ function Shortcut({ keys, isOn, failed }: { keys: string; isOn: boolean; failed:
   );
 }
 
-const isSameLine = (one: Line, other: Line) =>
-  one.text === other.text && one.failed === other.failed;
+const isSameLine = (one: Line, other: Line) => one.text === other.text && one.end === other.end;
 
 function Detail({ line }: { line: Line | undefined }) {
   const { value, last, turn, isGone } = useSwap(line, isSameLine);
@@ -69,12 +68,7 @@ function Detail({ line }: { line: Line | undefined }) {
     <span className="detail" data-open={!isGone || undefined} aria-live="polite">
       <span className="lines">
         {last && (
-          <span
-            key={`last-${turn}`}
-            className="text last"
-            data-failed={last.failed || undefined}
-            aria-hidden
-          >
+          <span key={`last-${turn}`} className="text last" data-end={last.end} aria-hidden>
             {last.text}
           </span>
         )}
@@ -82,7 +76,7 @@ function Detail({ line }: { line: Line | undefined }) {
           <span
             key={turn}
             className={turn > 0 ? "text next" : "text"}
-            data-failed={value.failed || undefined}
+            data-end={value.end}
             aria-hidden={isGone}
           >
             {value.text}
@@ -111,7 +105,7 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
     </>
   );
   return (
-    <div className="item" data-state={rowState(feature, snapshot)} data-failed={line?.failed}>
+    <div className="item" data-state={rowState(feature, snapshot)} data-end={line?.end}>
       {feature.targets.length > 1 ? (
         <button
           type="button"
@@ -131,7 +125,7 @@ function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapsh
       <Shortcut
         keys={feature.hotkey}
         isOn={feature.state !== "off"}
-        failed={feature.error !== null}
+        ended={feature.ending !== null}
       />
     </div>
   );

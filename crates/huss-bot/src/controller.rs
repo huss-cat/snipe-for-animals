@@ -36,17 +36,33 @@ pub enum Halt {
     Failed(wda_core::Error),
     Final(wda_core::Error),
     Crashed(String),
+    Done(String),
 }
 
-struct Failure {
-    detail: String,
-    shown: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum End {
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ending {
+    pub(crate) end: End,
+    pub(crate) text: String,
+}
+
+struct Stop {
+    ending: Ending,
+    failure: Option<String>,
 }
 
 impl Halt {
-    fn failure(&self) -> Option<Failure> {
-        let (detail, shown) = match self {
-            Self::Failed(error) | Self::Final(error) => (error.to_string(), error.to_string()),
+    fn stop(self) -> Option<Stop> {
+        let (text, failure) = match self {
+            Self::Failed(error) | Self::Final(error) => {
+                (error.to_string(), Some(error.to_string()))
+            }
             Self::Unreadable(error) => {
                 let is_missing_language = error.to_string().contains("no OCR language");
                 let shown = if is_missing_language {
@@ -55,17 +71,26 @@ impl Halt {
                     "Couldn't read the screen"
                 };
                 (
-                    format!("Couldn't read the screen: {error}"),
                     shown.to_owned(),
+                    Some(format!("Couldn't read the screen: {error}")),
                 )
             }
             Self::Crashed(message) => (
-                format!("Huss hit a bug: {message}"),
                 "Huss hit a bug".to_owned(),
+                Some(format!("Huss hit a bug: {message}")),
             ),
+            Self::Done(message) => (message, None),
             Self::Aborted | Self::Disconnected => return None,
         };
-        Some(Failure { detail, shown })
+        let end = if failure.is_some() {
+            End::Failed
+        } else {
+            End::Done
+        };
+        Some(Stop {
+            ending: Ending { end, text },
+            failure,
+        })
     }
 }
 
@@ -178,7 +203,7 @@ pub struct FeatureSnapshot {
     state: FeatureState,
     stats: Option<StatsSnapshot>,
     status: String,
-    error: Option<String>,
+    ending: Option<Ending>,
     hotkey_taken: bool,
     target: usize,
     targets: Vec<TargetSnapshot>,
@@ -341,7 +366,7 @@ struct Slot {
     // Until then it has nothing to do, and leaves the game to another feature that is on.
     rests_until: Option<Instant>,
     status: String,
-    error: Option<String>,
+    ending: Option<Ending>,
     hotkey: Hotkey,
     taken: bool,
     target: usize,
@@ -408,7 +433,7 @@ impl State {
                     enabled: false,
                     rests_until: None,
                     status: String::new(),
-                    error: None,
+                    ending: None,
                     hotkey: std::iter::once(feature.id)
                         .chain(feature.targets.iter().map(|target| target.id))
                         .find_map(|id| saved.hotkeys.get(id).copied())
@@ -558,7 +583,7 @@ impl State {
             && target != self.slots[index].target
         {
             self.slots[index].target = target;
-            self.slots[index].error = None;
+            self.slots[index].ending = None;
         }
     }
 
@@ -637,7 +662,7 @@ impl State {
         let slot = &mut self.slots[index];
         slot.enabled = !slot.enabled;
         slot.rests_until = None;
-        slot.error = None;
+        slot.ending = None;
         if slot.enabled {
             for progress in &mut slot.targets {
                 progress.start_over(Instant::now());
@@ -645,15 +670,15 @@ impl State {
         }
     }
 
-    fn finish(&mut self, run: Run, error: Option<String>) {
+    fn finish(&mut self, run: Run, ending: Option<Ending>) {
         let slot = &mut self.slots[run.feature];
         slot.status.clear();
         if let Some(run_time) = &mut slot.targets[run.target].run_time {
             run_time.stop(Instant::now());
         }
-        if let Some(error) = error {
+        if ending.is_some() {
             slot.enabled = false;
-            slot.error = Some(error);
+            slot.ending = ending;
         }
         self.running = None;
     }
@@ -712,7 +737,7 @@ impl State {
             || self
                 .slots
                 .iter()
-                .any(|slot| slot.enabled || slot.error.is_some())
+                .any(|slot| slot.enabled || slot.ending.is_some())
     }
 
     fn can_install(&self) -> bool {
@@ -849,7 +874,7 @@ impl State {
                             }
                         }),
                         status: slot.status.clone(),
-                        error: slot.error.clone(),
+                        ending: slot.ending.clone(),
                         hotkey_taken: slot.taken,
                         target: slot.target,
                         targets: feature
@@ -1672,16 +1697,13 @@ fn spawn(
         let _ = huss_input::release_held();
         context.close_eyes();
         context.shared.recorder.watch(0);
-        let failure = outcome.err().and_then(|halt| halt.failure());
-        if failure.is_some() {
+        let stop = outcome.err().and_then(Halt::stop);
+        if stop.as_ref().is_some_and(|stop| stop.failure.is_some()) {
             context.shared.forget_models();
         }
-        let failure =
-            failure.filter(|_| !context.signal.is_aborted() && context.window.is_focused());
-        let trigger = match &failure {
-            Some(failure) => Some(Trigger::Failed {
-                error: failure.detail.clone(),
-            }),
+        let stop = stop.filter(|_| !context.signal.is_aborted() && context.window.is_focused());
+        let trigger = match &stop {
+            Some(stop) => stop.failure.clone().map(|error| Trigger::Failed { error }),
             None if !context.shared.lock().state.slots[run.feature].enabled => {
                 Some(Trigger::TurnedOff)
             }
@@ -1689,7 +1711,7 @@ fn spawn(
         };
         context
             .shared
-            .update(|state| state.finish(run, failure.map(|failure| failure.shown)));
+            .update(|state| state.finish(run, stop.map(|stop| stop.ending)));
         if let Some(trigger) = trigger {
             context.save_report(trigger);
         }
@@ -1756,6 +1778,13 @@ pub(crate) mod tests {
         }],
         ..FARM
     }];
+
+    fn failed(text: &str) -> Ending {
+        Ending {
+            end: End::Failed,
+            text: text.to_owned(),
+        }
+    }
 
     fn shared(features: &'static [Feature]) -> Arc<Shared> {
         shared_in(features, std::env::temp_dir())
@@ -2024,11 +2053,11 @@ pub(crate) mod tests {
             ..FARM
         }];
         let mut state = State::new(TWO_TARGETS, &Saved::default());
-        state.finish(FIRST, Some("nothing left to catch".into()));
+        state.finish(FIRST, Some(failed("nothing left to catch")));
         state.aim("farm", 0);
-        assert!(state.snapshot().features[0].error.is_some());
+        assert!(state.snapshot().features[0].ending.is_some());
         state.aim("farm", 1);
-        assert_eq!(state.snapshot().features[0].error, None);
+        assert_eq!(state.snapshot().features[0].ending, None);
     }
 
     fn loaded(text: &str) -> State {
@@ -2192,7 +2221,7 @@ pub(crate) mod tests {
         assert!(!shared.update(|state| state.begin_update(later)));
         shared.show(None);
 
-        shared.update(|state| state.finish(FIRST, Some("capture failed".into())));
+        shared.update(|state| state.finish(FIRST, Some(failed("capture failed"))));
         let much_later = Instant::now() + UNUSED_BEFORE_UPDATE;
         assert!(
             !shared.update(|state| state.begin_update(much_later)),
@@ -2291,7 +2320,7 @@ pub(crate) mod tests {
         state.roblox = RobloxState::Focused;
         state.toggle(0);
         state.running = Some(FIRST);
-        state.finish(FIRST, Some("capture failed".into()));
+        state.finish(FIRST, Some(failed("capture failed")));
         assert_eq!(state.claim(), None);
     }
 
@@ -2426,7 +2455,7 @@ pub(crate) mod tests {
         state.toggle(0);
         assert_eq!(stats_at(&state, Instant::now()), None);
         state.claim();
-        state.finish(FIRST, Some("capture failed".into()));
+        state.finish(FIRST, Some(failed("capture failed")));
         let shown = stats_at(&state, Instant::now()).expect("stats after a failed run");
         assert_eq!((shown.label, shown.count, shown.tries), ("Caught", 0, None));
     }
@@ -2608,15 +2637,15 @@ pub(crate) mod tests {
         let mut state = State::new(FEATURES, &Saved::default());
         state.roblox = RobloxState::Focused;
         state.toggle(0);
-        state.finish(FIRST, Some("catch screen never appeared".into()));
+        state.finish(FIRST, Some(failed("catch screen never appeared")));
         assert_eq!(
-            state.snapshot().features[0].error.as_deref(),
-            Some("catch screen never appeared")
+            state.snapshot().features[0].ending,
+            Some(failed("catch screen never appeared"))
         );
         state.toggle(0);
         let feature = &state.snapshot().features[0];
         assert_eq!(feature.state, FeatureState::On);
-        assert_eq!(feature.error, None);
+        assert_eq!(feature.ending, None);
     }
 
     const SHOT: Target = Target {
@@ -3008,14 +3037,14 @@ pub(crate) mod tests {
             .state
             .slots
             .iter()
-            .map(|slot| slot.error.clone())
+            .map(|slot| Some(slot.ending.as_ref()?.text.clone()))
             .collect()
     }
 
     pub(crate) fn card_and_reports_after(
         test: &str,
         run: fn(&Context) -> Outcome,
-    ) -> (Option<String>, Vec<String>) {
+    ) -> (Option<Ending>, Vec<String>) {
         let reports = Reports::new(test);
         let targets = Box::leak(Box::new([Target { run, ..CATCH }]));
         let features = Box::leak(Box::new([Feature { targets, ..FARM }]));
@@ -3042,7 +3071,7 @@ pub(crate) mod tests {
         }
         let mut saved = reports.names();
         saved.retain(|name| !is_last(name));
-        (errors(&shared).remove(0), saved)
+        (shared.lock().state.slots[0].ending.clone(), saved)
     }
 
     #[test]
@@ -3187,9 +3216,9 @@ pub(crate) mod tests {
                 "Huss hit a bug: index out of bounds",
             ),
         ] {
-            let failure = halt.failure().expect("a failure");
-            assert_eq!(failure.shown, shown);
-            assert_eq!(failure.detail, detail);
+            let stop = halt.stop().expect("a failure");
+            assert_eq!(stop.ending, failed(shown));
+            assert_eq!(stop.failure.as_deref(), Some(detail));
         }
     }
 

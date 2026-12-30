@@ -2,7 +2,7 @@ use super::window::{
     IndexWindow, ROW_PITCH, Reward, SHOWN, Tab, Unlocked, ZONE_PITCH, animals_of, find, is_full,
     needed, owned,
 };
-use crate::actions::{failed, index_button};
+use crate::actions::{done, failed, index_button};
 use crate::controller::{Context, Halt, Outcome};
 use crate::sight::Seen;
 use huss_input::scroll;
@@ -333,7 +333,8 @@ fn claim_button(frame: &Image) -> wda_core::Result<Option<(i32, i32)>> {
     Ok((window.reward(frame)? == Some(Reward::Claim)).then(|| window.reward_button(frame)))
 }
 
-fn finished(waiting: &[&str], unclaimed: &[&str]) -> String {
+// A reward that Huss couldn't claim is a step that didn't work, so it is worth a report.
+fn finished<T>(waiting: &[&str], unclaimed: &[&str]) -> Outcome<T> {
     let missing = match waiting {
         [] => None,
         [name] => Some(format!(
@@ -346,10 +347,12 @@ fn finished(waiting: &[&str], unclaimed: &[&str]) -> String {
     };
     let zones = unclaimed.join(", ");
     match missing {
-        None if zones.is_empty() => "Your index is finished".to_owned(),
-        None => format!("Your index is finished, but claim the reward of {zones} yourself"),
-        Some(missing) if zones.is_empty() => missing,
-        Some(missing) => format!("{missing}. Claim the reward of {zones} yourself"),
+        None if zones.is_empty() => done("Your index is finished"),
+        None => failed(format!(
+            "Your index is finished, but claim the reward of {zones} yourself"
+        )),
+        Some(missing) if zones.is_empty() => done(missing),
+        Some(missing) => failed(format!("{missing}. Claim the reward of {zones} yourself")),
     }
 }
 
@@ -415,7 +418,7 @@ pub fn claim_and_find_goal(
         return Ok(goal);
     }
     if unread.is_empty() {
-        return failed(finished(&waiting, &unclaimed));
+        return finished(&waiting, &unclaimed);
     }
     failed(format!(
         "Couldn't read {} in the Animal Index",
@@ -461,17 +464,23 @@ mod tests {
 
     #[test]
     fn the_end_names_what_only_comes_announced_and_what_to_claim() {
-        assert_eq!(finished(&[], &[]), "Your index is finished");
+        let message =
+            |waiting: &[&str], unclaimed: &[&str]| match finished::<()>(waiting, unclaimed) {
+                Err(Halt::Done(message)) if unclaimed.is_empty() => message,
+                Err(Halt::Failed(error)) if !unclaimed.is_empty() => error.to_string(),
+                _ => panic!("only an unclaimed reward is a failure"),
+            };
+        assert_eq!(message(&[], &[]), "Your index is finished");
         assert_eq!(
-            finished(&["Frost Hydra"], &[]),
+            message(&["Frost Hydra"], &[]),
             "Only Frost Hydra is missing. It only comes as an announced spawn"
         );
         assert_eq!(
-            finished(&[], &["Farm"]),
+            message(&[], &["Farm"]),
             "Your index is finished, but claim the reward of Farm yourself"
         );
         assert_eq!(
-            finished(&["Ice Wyrm", "Frost Hydra"], &["Farm", "Snow"]),
+            message(&["Ice Wyrm", "Frost Hydra"], &["Farm", "Snow"]),
             "Only Ice Wyrm, Frost Hydra are missing. They only come as announced spawns. Claim \
              the reward of Farm, Snow yourself"
         );

@@ -19,6 +19,11 @@ export interface TargetSnapshot {
   readonly choice: number;
 }
 
+export interface Ending {
+  readonly end: "done" | "failed";
+  readonly text: string;
+}
+
 export interface FeatureSnapshot {
   readonly id: string;
   readonly name: string;
@@ -26,7 +31,7 @@ export interface FeatureSnapshot {
   readonly state: "off" | "on" | "running" | "paused";
   readonly stats: Stats | null;
   readonly status: string;
-  readonly error: string | null;
+  readonly ending: Ending | null;
   readonly target: number;
   readonly targets: readonly TargetSnapshot[];
   readonly hotkeyTaken: boolean;
@@ -80,7 +85,7 @@ export type RowState = "running" | "waiting" | "on" | "off";
 
 export interface Line {
   readonly text: string;
-  readonly failed: boolean;
+  readonly end?: Ending["end"];
 }
 
 export interface BottomLine {
@@ -159,26 +164,29 @@ function goalLine(feature: FeatureSnapshot): Line | undefined {
   if (zone === undefined) {
     const rarity = target.choice > 0 ? target.choices[target.choice] : undefined;
     const text = rarity === undefined ? target.goal : `${rarity} ${target.goal.toLowerCase()}`;
-    return { text, failed: false };
+    return { text };
   }
   const where = zone === notInIndex ? "not in your index" : `in ${zone}`;
-  return { text: `${target.goal} ${where}`, failed: false };
+  return { text: `${target.goal} ${where}` };
 }
 
 export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | undefined {
-  const { error } = feature;
-  if (error !== null) return { text: `Stopped. ${sentence(error)}`, failed: true };
-  if (feature.state === "running") return { text: feature.status || "Starting", failed: false };
+  const { ending } = feature;
+  if (ending !== null) {
+    const text = sentence(ending.text);
+    return { text: ending.end === "failed" ? `Stopped. ${text}` : text, end: ending.end };
+  }
+  if (feature.state === "running") return { text: feature.status || "Starting" };
   if (feature.state !== "paused") return goalLine(feature);
-  if (isBusy(snapshot)) return { text: "Waiting", failed: false };
+  if (isBusy(snapshot)) return { text: "Waiting" };
   if (snapshot.roblox === "missing" || snapshot.roblox === "reopening") {
     return goalLine(feature);
   }
   if (snapshot.settings.open === "targets") {
-    return { text: "Pick what to catch to resume", failed: false };
+    return { text: "Pick what to catch to resume" };
   }
   if (snapshot.roblox === "unfocused") {
-    return { text: "Click into Roblox to resume", failed: false };
+    return { text: "Click into Roblox to resume" };
   }
   return goalLine(feature);
 }
@@ -197,7 +205,7 @@ export const statsKey = ({ id, target }: FeatureSnapshot) => `${id}-${target}`;
 export function statsFeature(snapshot: Snapshot, lastId: string | undefined) {
   const { features } = snapshot;
   return (
-    features.find((feature) => feature.error !== null) ??
+    features.find((feature) => feature.ending !== null) ??
     features.find((feature) => feature.state === "running") ??
     features.find((feature) => feature.id === lastId)
   );
