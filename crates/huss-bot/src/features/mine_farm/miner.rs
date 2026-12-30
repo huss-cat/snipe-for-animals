@@ -11,9 +11,9 @@ use std::f64::consts::PI;
 const SPEED: f64 = 5.8;
 // In window heights.
 const TILE_IN_PICTURE: f64 = 0.0466;
-// The flame gets 11.7 tiles far, to the middle of a crystal.
-const REACH: f64 = 11.0 * TILE;
-const STANDS_WITHIN: f64 = 10.7 * TILE;
+// To the middle of a crystal. The flame touches it from 11 tiles, but the smaller it gets, the closer it has to be.
+const REACH: f64 = 9.2 * TILE;
+const STANDS_WITHIN: f64 = 8.9 * TILE;
 const TOO_CLOSE: f64 = 1.5 * TILE;
 const PRESS_FRONT: f64 = 1.3 * TILE;
 const PRESS_AREA: f64 = 6.0 * TILE;
@@ -992,8 +992,12 @@ mod tests {
     const REAL_YAW: f64 = 351.0;
     const PUSHED_IN: f64 = 2.3 * TILE;
     const TABLE_OFF: f64 = 0.4 * TILE;
-    const TRUE_REACH: f64 = 11.7 * TILE;
-    const TRUE_MELT: f64 = 1.6;
+    // To the middle of a whole crystal, and to the middle of one that is about to break.
+    const TRUE_REACH: (f64, f64) = (11.0 * TILE, 9.7 * TILE);
+    // How much of a crystal melts in a second, and grows back without the flame.
+    const TRUE_MELT: f64 = 0.41;
+    const TRUE_BREAK: f64 = 0.44;
+    const HEALS: f64 = 0.15;
     const LITERS: f64 = 1.0 / 30.0;
     const PRESS_SCENE: f64 = 6.0;
     const COLLECT_WITHIN: f64 = 3.0 * TILE;
@@ -1195,6 +1199,11 @@ mod tests {
             look
         }
 
+        fn reach_to(&self, number: usize) -> f64 {
+            let left = (self.crystals[number].0 - TRUE_BREAK) / (1.0 - TRUE_BREAK);
+            TRUE_REACH.1 + (TRUE_REACH.0 - TRUE_REACH.1) * left
+        }
+
         fn melt(&mut self, burns: Option<Place>) {
             self.flame = burns;
             let Some(to) = burns else { return };
@@ -1211,15 +1220,15 @@ mod tests {
                 (place.0 - self.pointer.0).hypot(place.1 - self.pointer.1) < POINTED
                     && self.crystals[number].0 > 0.0
                     && !self.stubborn.contains(&number)
-                    && apart(self.at, self.true_crystals[number]) < TRUE_REACH
+                    && apart(self.at, self.true_crystals[number]) < self.reach_to(number)
                     && self.mine.is_clear(self.at, self.true_crystals[number], 1.0)
             });
             let Some(number) = hit else {
                 return;
             };
             self.melted_at = self.now;
-            self.crystals[number].0 -= 0.6 * LOOK / TRUE_MELT;
-            if self.crystals[number].0 <= 0.4 {
+            self.crystals[number].0 -= (TRUE_MELT + HEALS) * LOOK;
+            if self.crystals[number].0 <= TRUE_BREAK {
                 let roll = self.dice.roll();
                 let back = grown_back(roll);
                 self.crystals[number] = (0.0, self.now + back);
@@ -1231,7 +1240,9 @@ mod tests {
         fn act(&mut self, act: Act) {
             self.now += LOOK;
             for crystal in &mut self.crystals {
-                if crystal.0 <= 0.0 && self.now > crystal.1 {
+                if crystal.0 > 0.0 {
+                    crystal.0 = (crystal.0 + HEALS * LOOK).min(1.0);
+                } else if self.now > crystal.1 {
                     *crystal = (1.0, 0.0);
                 }
             }
