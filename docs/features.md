@@ -4,7 +4,9 @@ This page explains how each part of Huss behaves. The [README](../README.md) has
 
 ## The card
 
-The card sits in the top-right corner of your main monitor and stays on top of other windows. It shows each feature's key and what the feature is doing, what Huss has caught since it opened, and whether Huss is watching for rare spawns.
+The card sits in the top-right corner of your main monitor and stays on top of other windows. It shows each feature's key and what the feature is doing, what Huss has caught since it opened, how much that is per hour, and whether Huss is watching for rare spawns.
+
+The number per hour is everything a feature has caught, divided by its run time. It shows after the first minute, because one early catch says little.
 
 The card never takes focus. It takes clicks only on its buttons, the zone picker and the settings panel. Everywhere else, clicks go through to the game. In the range the game holds the mouse, so press E to leave the range before you click the card.
 

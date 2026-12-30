@@ -146,6 +146,9 @@ test("stats stay on the last feature after it stops and hide until a feature has
   expect(statsFeature(stopped, undefined)).toBeUndefined();
 });
 
+const rate = (count: number, runSeconds: number) =>
+  statCards({ label: "Animals", count, tries: null, runSeconds })[1]?.note;
+
 test("stat cards show the count, the tries with correct singulars and the run time to the second", () => {
   const [mysteries, runTime] = statCards({
     label: "Mysteries",
@@ -154,7 +157,9 @@ test("stat cards show the count, the tries with correct singulars and the run ti
     runSeconds: 445_500,
   });
   expect(mysteries).toMatchObject({ label: "Mysteries", value: "18,342", note: "1 snipe" });
-  expect(runTime).toMatchObject({ value: "123h\u00A045m\u00A000s", note: null });
+  expect(runTime).toMatchObject({ value: "123h\u00A045m\u00A000s", note: "148 per hour" });
+  expect(rate(1, 11)).toBeNull();
+  expect(rate(2, 4320)).toBe("1.7 per hour");
   expect([0, 59, 2280, 4325].map((seconds) => formatRunTime(seconds))).toEqual([
     "0h\u00A000m\u00A000s",
     "0h\u00A000m\u00A059s",
