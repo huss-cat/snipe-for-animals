@@ -29,6 +29,8 @@ const PRESS_STARTS: Duration = Duration::from_millis(1500);
 // The tank is gone for a moment in the scene of the press on some PCs, and for good when the mine closes.
 const TANK_COMES_BACK: Duration = Duration::from_secs(8);
 const TAKES_IN_HAND: Duration = Duration::from_secs(1);
+// After two times it is again as it was, in case only the frame around it is hidden.
+const TAKES: u32 = 2;
 const WALKS_IN: Duration = Duration::from_secs(20);
 const READS_TIME_EVERY: Duration = Duration::from_secs(1);
 // The walk to the press takes up to 15 seconds, and its scene 6.
@@ -158,6 +160,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     let mut last = Instant::now();
     let mut pressed: Option<f64> = None;
     let mut is_burning = false;
+    let mut takes = 0;
     context.status("Melting crystals");
     loop {
         let frame = context.grab()?;
@@ -178,8 +181,11 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             context.record();
             context.status("Melting crystals");
         }
-        if !screen::has_item_in_hand(&frame) && pressed.is_none() {
+        if screen::has_item_in_hand(&frame) {
+            takes = 0;
+        } else if pressed.is_none() && takes < TAKES {
             is_burning = false;
+            takes += 1;
             take_flamethrower(context)?;
             continue;
         }

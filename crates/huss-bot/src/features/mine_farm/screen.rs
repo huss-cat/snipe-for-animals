@@ -25,12 +25,20 @@ const PROMPT: [f64; 4] = [0.3, 0.25, 0.6, 0.5];
 const PROMPT_SCALES: [f64; 2] = [2.0, 3.0];
 const CLOSING: [f64; 4] = [0.35, 0.0, 0.35, 0.12];
 const WORD_HEIGHTS: [f64; 2] = [60.0, 90.0];
-// The sides of the white frame around the item in hand.
-const ITEM_ROWS: (f64, f64) = (0.925, 0.97);
-const ITEM_BAR: f64 = 0.36;
-const ITEM_WIDE: (f64, f64) = (0.055, 0.075);
+const COUNTDOWN_HEIGHTS: [f64; 4] = [180.0, 220.0, 260.0, 320.0];
+// The game draws the bar with the items in pixels. From this width on it has its full size.
+const FULL_SIZE_FROM: f64 = 1280.0;
+// Other sizes to try, in twentieths.
+const ITEM_SIZES: std::ops::RangeInclusive<u32> = 10..=40;
+// The sides of the white frame around the item in hand, in pixels, and how far above the lower edge they are.
+const ITEM_WIDE: f64 = 65.0;
+const ITEM_ABOVE: f64 = 18.0;
+const ITEM_SIDE: (f64, f64) = (4.0, 52.0);
+const ITEM_BAR: f64 = 340.0;
 const ITEM_LOOKS: u32 = 24;
+const ITEM_MISSES: usize = 3;
 const ITEM_WHITE: u8 = 170;
+const SIDE_WIDE: f64 = 3.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -151,26 +159,33 @@ fn has_press(frame: &Image, column: u32) -> bool {
 
 // The game puts a white frame around the item in hand.
 pub fn has_item_in_hand(frame: &Image) -> bool {
+    let usual = (f64::from(frame.width) / FULL_SIZE_FROM).min(1.0);
+    let others = ITEM_SIZES.map(|size| f64::from(size) / 20.0);
+    std::iter::once(usual)
+        .chain(others)
+        .any(|size| has_item_frame(frame, size))
+}
+
+fn has_item_frame(frame: &Image, size: f64) -> bool {
     let (height, middle) = (f64::from(frame.height), f64::from(frame.width) / 2.0);
+    let (low, high) = (ITEM_SIDE.0 * size, ITEM_SIDE.1 * size);
     let is_side = |&column: &u32| {
         let is_white = |number: &u32| {
             let share = f64::from(*number) / f64::from(ITEM_LOOKS - 1);
-            let row = ITEM_ROWS.0 + (ITEM_ROWS.1 - ITEM_ROWS.0) * share;
-            let [blue, green, red, _] = frame.pixel(column, (row * height) as u32);
+            let above = ITEM_ABOVE + low + (high - low) * share;
+            let [blue, green, red, _] = frame.pixel(column, (height - above).max(0.0) as u32);
             blue.min(green).min(red) >= ITEM_WHITE
         };
-        (0..ITEM_LOOKS).filter(is_white).count() + 2 >= ITEM_LOOKS as usize
+        (0..ITEM_LOOKS).filter(is_white).count() + ITEM_MISSES >= ITEM_LOOKS as usize
     };
-    let from = (middle - ITEM_BAR * height).max(0.0) as u32;
-    let to = ((middle + ITEM_BAR * height) as u32).min(frame.width);
-    let sides: Vec<f64> = (from..to)
-        .filter(is_side)
-        .map(|column| f64::from(column) / height)
-        .collect();
-    let is_slot = |wide: f64| (ITEM_WIDE.0..ITEM_WIDE.1).contains(&wide);
-    sides
-        .iter()
-        .any(|left| sides.iter().any(|right| is_slot(right - left)))
+    let from = (middle - ITEM_BAR * size).max(0.0) as u32;
+    let to = ((middle + ITEM_BAR * size) as u32).min(frame.width);
+    let sides: Vec<u32> = (from..to).filter(is_side).collect();
+    let is_slot = |wide: u32| (f64::from(wide) - ITEM_WIDE * size).abs() < SIDE_WIDE;
+    sides.iter().enumerate().any(|(at, &left)| {
+        let rights = &sides[at..];
+        rights.iter().any(|&right| is_slot(right - left))
+    })
 }
 
 // The tunnel to the mine has the paw button, like the plot, but no blue index button.
@@ -212,15 +227,19 @@ pub fn can_collect(frame: &Image) -> Result<bool> {
     holds(frame, around, Ink::White(150), &PROMPT_SCALES, "COLLECT")
 }
 
-// ENDS IN and a time show at the top right in the last five minutes.
+// ENDS IN and a time show at the top right in the last five minutes. No text size reads the time in every window.
 pub fn closes_in(frame: &Image) -> Result<Option<u64>> {
     let corner = area(frame, true, CLOSING);
-    let scales = [180.0, 260.0].map(|height| height / f64::from(corner.height));
-    let lines = read_area(frame, corner, Ink::Bright(150), scales)?;
-    if !lines.iter().any(|line| letters(line).contains("ENDS")) {
-        return Ok(None);
+    let mut left = None;
+    for height in COUNTDOWN_HEIGHTS {
+        let scale = height / f64::from(corner.height);
+        let lines = read_area(frame, corner, Ink::Bright(150), [scale])?;
+        if !lines.iter().any(|line| letters(line).contains("ENDS")) {
+            break;
+        }
+        left = left.max(lines.iter().filter_map(|line| time_in(line)).max());
     }
-    Ok(lines.iter().filter_map(|line| time_in(line)).max())
+    Ok(left)
 }
 
 fn time_in(line: &str) -> Option<u64> {
