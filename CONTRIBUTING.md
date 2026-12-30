@@ -80,6 +80,37 @@ bun run fmt               # format TypeScript and Rust
 - **Code that needs a test goes in a crate under `crates/`**, never in `apps/*/src-tauri`. The tests skip the app crates because Tauri is slow to build, and the pre-push hook fails on a test there.
 - **Never skip a test, add a retry or push with `--no-verify` to get past a failed check.** Find out why it failed.
 
+## Rules for tests
+
+A test has to earn its place. A red check must always mean broken code, and no test is better than one that proves nothing.
+
+**Write a test only for one of these:**
+
+- A bug that happened. The test fails without the fix.
+- Something a player would notice or can't undo: a used up Lucky Snipe, a click outside Roblox, lost settings, a broken update.
+- A screen the bot reads, on a real picture of the game.
+- Something two programs must agree on, such as the signature of a report or the fields the card reads.
+
+**Before you keep it, break the code it guards and see it fail.** Say in the pull request what you broke. If it still passes, delete it.
+
+**Never write a test that:**
+
+- repeats a constant, a table or a formula from the code, or sets a value only to read it back.
+- checks the steps inside the code instead of the result. It must still pass after a refactor that changes nothing for the player.
+- checks what the compiler, the types or the linter already check.
+- fails for the same break as another test. Add a row to that test instead.
+- can pass without checking anything, such as an `assert!` inside an `if let`.
+
+**Every test:**
+
+- **gives the same result on a slow PC.** It never waits for real time to pass, compares how long something took, or counts what happened in a time. Hand the time in, or put old data in the storage. It may wait for something to happen. The limit for that is 60 seconds and only catches a hang.
+- **leaves the PC alone.** It sends no real input, reaches no server but its own, and writes only to its own temporary folder.
+- **takes less than a second.** If it can't, say why in the pull request. Load a model or read text at several sizes only when that is what the test is about.
+
+**A test that fails without a bug gets fixed or deleted before anything else is merged.** A retry, a skip or a looser check only hides it.
+
+**Delete a test when what it guards is gone or another test catches the same break.** Name that test in the pull request. Never delete one to turn a check green.
+
 ## Open a pull request
 
 1. Branch from the newest `main`.
