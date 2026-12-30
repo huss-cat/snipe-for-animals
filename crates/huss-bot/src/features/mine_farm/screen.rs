@@ -25,6 +25,12 @@ const PROMPT: [f64; 4] = [0.3, 0.25, 0.6, 0.5];
 const PROMPT_SCALES: [f64; 2] = [2.0, 3.0];
 const CLOSING: [f64; 4] = [0.35, 0.0, 0.35, 0.12];
 const WORD_HEIGHTS: [f64; 2] = [60.0, 90.0];
+// The sides of the white frame around the item in hand.
+const ITEM_ROWS: (f64, f64) = (0.925, 0.97);
+const ITEM_BAR: f64 = 0.36;
+const ITEM_WIDE: (f64, f64) = (0.055, 0.075);
+const ITEM_LOOKS: u32 = 24;
+const ITEM_WHITE: u8 = 170;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -143,6 +149,30 @@ fn has_press(frame: &Image, column: u32) -> bool {
     (0..PRESS_LOOKS).filter(is_golden).count() as f64 >= IS_PRESS * f64::from(PRESS_LOOKS)
 }
 
+// The game puts a white frame around the item in hand.
+pub fn has_item_in_hand(frame: &Image) -> bool {
+    let (height, middle) = (f64::from(frame.height), f64::from(frame.width) / 2.0);
+    let is_side = |&column: &u32| {
+        let is_white = |number: &u32| {
+            let share = f64::from(*number) / f64::from(ITEM_LOOKS - 1);
+            let row = ITEM_ROWS.0 + (ITEM_ROWS.1 - ITEM_ROWS.0) * share;
+            let [blue, green, red, _] = frame.pixel(column, (row * height) as u32);
+            blue.min(green).min(red) >= ITEM_WHITE
+        };
+        (0..ITEM_LOOKS).filter(is_white).count() + 2 >= ITEM_LOOKS as usize
+    };
+    let from = (middle - ITEM_BAR * height).max(0.0) as u32;
+    let to = ((middle + ITEM_BAR * height) as u32).min(frame.width);
+    let sides: Vec<f64> = (from..to)
+        .filter(is_side)
+        .map(|column| f64::from(column) / height)
+        .collect();
+    let is_slot = |wide: f64| (ITEM_WIDE.0..ITEM_WIDE.1).contains(&wide);
+    sides
+        .iter()
+        .any(|left| sides.iter().any(|right| is_slot(right - left)))
+}
+
 // The tunnel to the mine has the paw button, like the plot, but no blue index button.
 pub fn in_tunnel(frame: &Image) -> bool {
     let height = f64::from(frame.height);
@@ -237,6 +267,20 @@ mod tests {
             for frame in at_sizes(name) {
                 let found = (in_mine(&frame), in_tunnel(&frame));
                 assert_eq!(found, (mine, tunnel), "{name} at {}", frame.width);
+            }
+        }
+    }
+
+    #[test]
+    fn it_sees_whether_there_is_something_in_hand() {
+        for (name, has_item) in [
+            ("mine-above.jpg", true),
+            ("mine-tank-full.jpg", true),
+            ("mine-empty-hand.jpg", false),
+        ] {
+            for frame in at_sizes(name) {
+                let found = has_item_in_hand(&frame);
+                assert_eq!(found, has_item, "{name} at {}", frame.width);
             }
         }
     }

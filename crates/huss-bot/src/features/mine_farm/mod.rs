@@ -4,7 +4,7 @@ use crate::actions::walk::{Place, keys};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 pub use eye::Eye;
-use huss_input::{Key, MouseButton, Point, Press, hold, hold_only, move_toward};
+use huss_input::{Key, MouseButton, Point, Press, hold, hold_only, move_toward, tap};
 use miner::{Act, Look, Miner};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,7 @@ const POINTER_IS_NEAR: f64 = 0.1;
 const PRESS_STARTS: Duration = Duration::from_millis(1500);
 // The tank is gone for a moment in the scene of the press on some PCs, and for good when the mine closes.
 const TANK_COMES_BACK: Duration = Duration::from_secs(8);
+const TAKES_IN_HAND: Duration = Duration::from_secs(1);
 const WALKS_IN: Duration = Duration::from_secs(20);
 const READS_TIME_EVERY: Duration = Duration::from_secs(1);
 // The walk to the press takes up to 15 seconds, and its scene 6.
@@ -112,6 +113,14 @@ fn act_on(context: &Context, act: Act, seconds: f64, is_burning: &mut bool) -> O
     hold_only(context, &held)
 }
 
+// The game has the flamethrower in the first slot, and usually in the hand of whoever comes in.
+fn take_flamethrower(context: &Context) -> Outcome {
+    hold_only(context, &[])?;
+    tap(context, Key::One)?;
+    context.wait_until(|frame| Ok(screen::has_item_in_hand(frame)), TAKES_IN_HAND)?;
+    Ok(())
+}
+
 fn collect(context: &Context) -> Outcome {
     context.status("Pressing the gold into coins");
     hold_only(context, &[])?;
@@ -168,6 +177,11 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             pressed = None;
             context.record();
             context.status("Melting crystals");
+        }
+        if !screen::has_item_in_hand(&frame) && pressed.is_none() {
+            is_burning = false;
+            take_flamethrower(context)?;
+            continue;
         }
         let view = eye.look(&frame).map_err(Halt::Unreadable)?;
         let look = Look {

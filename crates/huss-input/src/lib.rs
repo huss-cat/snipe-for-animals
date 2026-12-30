@@ -25,6 +25,7 @@ pub enum Key {
     R = 0x52,
     S = 0x53,
     W = 0x57,
+    One = 0x31,
     Enter = 0x0d,
     Escape = 0x1b,
     Space = 0x20,
@@ -32,7 +33,7 @@ pub enum Key {
 }
 
 impl Key {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::A,
         Self::D,
         Self::E,
@@ -40,6 +41,7 @@ impl Key {
         Self::R,
         Self::S,
         Self::W,
+        Self::One,
         Self::Enter,
         Self::Escape,
         Self::Space,
