@@ -1391,6 +1391,26 @@ mod tests {
         assert_eq!(world.tanks.len(), 1);
     }
 
+    // Where burns stopped in the recordings of six live tests, and one where they never did.
+    #[test]
+    fn it_knows_what_stopped_the_flame() {
+        let mine = Mine::new();
+        let stopped = [
+            ((0.79, 0.26), (1.153, 0.018)),
+            ((1.93, 0.8), (1.57, 0.864)),
+            ((0.85, 0.36), (0.636, 0.671)),
+            ((-0.64, -0.38), (-0.811, -0.726)),
+            ((1.92, -0.05), (1.606, -0.149)),
+        ];
+        for (from, crystal) in stopped {
+            assert!(
+                !mine.is_clear(from, crystal, 1.0),
+                "{from:?} to {crystal:?}"
+            );
+        }
+        assert!(mine.is_clear((1.1, -0.28), (1.153, 0.018), 1.0));
+    }
+
     // Only number 23 stands behind a statue.
     #[test]
     fn there_is_a_way_to_the_crystals() {
