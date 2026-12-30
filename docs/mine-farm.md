@@ -15,7 +15,7 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 | Average time for a tank               | 156 s (5 tanks in a row, 136 to 179 s) | 124 s                             | under 120 s |
 | Longest time in one place, no melting | 78 s, from a bug that is fixed since   | 7 s                               | 3 s         |
 
-The five tanks are from December 29, 2026, before the last fixes: it went back to crystals that were gone already, and shut itself in between squares it had bumped into. The last press before the mine closes worked, with about 10 s left.
+The five tanks are from December 29, 2026, before the last fixes: it went back to crystals that were gone already, and shut itself in between squares it had bumped into. The last press before the mine closes worked, with about 18 s left.
 
 ## What is in the code
 
