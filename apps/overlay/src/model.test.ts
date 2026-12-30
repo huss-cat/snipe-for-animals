@@ -122,6 +122,24 @@ test("an off feature says what it will catch, also for Mysteries not in the inde
   expect(rowLine(filling, snapshot([filling]))?.text).toBe("Mystery animals not in your index");
 });
 
+test("Mine farm says what starts when it is finished, and asks for it while the list is open", () => {
+  const target = {
+    id: "mine-farm",
+    name: "",
+    goal: "Start in the mine",
+    choiceName: "When finished",
+    choices: ["Nothing", "Animal farm"],
+    choice: 0,
+  };
+  const alone = { ...autoTrain, id: "mine-farm", targets: [target] };
+  expect(rowLine(alone, snapshot([alone]))?.text).toBe("Start in the mine");
+  const followed = { ...alone, targets: [{ ...target, choice: 1 }] };
+  const shown = snapshot([followed]);
+  expect(rowLine(followed, shown)?.text).toBe("Start in the mine. Then Animal farm");
+  const open = { ...shown, settings: { ...shown.settings, open: "next" as const } };
+  expect(rowLine(followed, open)?.text).toBe("Pick what starts when the mine closes");
+});
+
 test("stats stay on the last feature after it stops and hide until a feature has run", () => {
   const stopped = snapshot([autoTrain, mysteryFarm]);
   expect(statsFeature(stopped, "mystery-farm")?.stats?.count).toBe(2);

@@ -24,6 +24,8 @@ This file records the current design language and changes with it. When a rule h
 
 - **Auto catch is one feature with a target. Click its row to pick the target. While it is off, the line under its name says what it will catch, such as "Mystery animals in Snow".**
   Why: only one feature runs at a time, and separate rows for Mystery farm, Rarity hunt and Index hunt were hard to tell apart.
+- **What a feature needs for its next run is picked on its own row, not in Settings. Mine farm's row opens the list of what starts when the mine closes, and the line under its name says what was picked.**
+  Why: players pick it anew for each visit, right before they press the hotkey.
 - **Everything clickable changes on hover. Key caps are labels, not buttons, so they don't.**
   Why: without a hover state, players can't tell what they can click.
 

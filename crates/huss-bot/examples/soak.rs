@@ -23,9 +23,9 @@ use wda_core::win::window;
 use wda_core::{Error, Image, Rect, Result};
 
 const USAGE: &str =
-    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|zones>
+    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|mine-farm|zones>
   minutes=60    how long to run (zones runs until every zone is done)
-  zone=Subzero  the zone or lowest rarity to pick
+  zone=Subzero  the zone, lowest rarity or next feature to pick
   with=animal-farm  another feature to turn on as well
   equip=0       step of Equip best every
   rejoin=0      step of Rejoin every
@@ -509,7 +509,7 @@ fn place(handle: isize, size: Option<&str>) -> Result<Restore> {
     Ok(restore)
 }
 
-fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<(Arc<Shared>, &'static str)> {
+fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<Arc<Shared>> {
     let all = if args.target == "zones" {
         ZONES
     } else {
@@ -558,7 +558,20 @@ fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<(Arc<Share
         shared.toggle(other);
     }
     shared.toggle(feature.id);
-    Ok((shared, feature.id))
+    Ok(shared)
+}
+
+// Not only the feature of the run: Mine farm turns itself off and another one on.
+fn turned_on(shared: &Shared) -> Vec<String> {
+    let snapshot = shared
+        .latest()
+        .and_then(|snapshot| serde_json::to_value(snapshot).ok())
+        .unwrap_or_default();
+    let features = snapshot["features"].as_array().into_iter().flatten();
+    features
+        .filter(|feature| feature["state"] != "off")
+        .filter_map(|feature| Some(feature["id"].as_str()?.to_owned()))
+        .collect()
 }
 
 fn announce(shared: &Arc<Shared>, spawn: &str) -> Result<()> {
@@ -621,8 +634,8 @@ fn run(args: &Args) -> Result<bool> {
         travel: Travel::default(),
     }));
     record_frames(&log);
-    let (shared, feature) = start(args, &folder, &log)?;
-    let is_open_ended = ["index-hunt", "chest-farm"].contains(&args.target.as_str());
+    let shared = start(args, &folder, &log)?;
+    let is_open_ended = ["index-hunt", "chest-farm", "mine-farm"].contains(&args.target.as_str());
     let is_watching = args.target == "zones" && CATCHES.load(Ordering::Relaxed) == 0;
     let length = Duration::from_mins(minutes as u64);
     let mut reported = None;
@@ -630,9 +643,15 @@ fn run(args: &Args) -> Result<bool> {
         && (args.target == "zones" || started.elapsed() < length)
     {
         sleep(Duration::from_millis(200));
+        // Before the log is locked, because the controller locks the log while it holds its own state.
+        let is_off = turned_on(&shared).is_empty();
         let mut log = lock(&log);
         if log.has_ended {
             log.say("Stopped: the feature turned itself off");
+            break;
+        }
+        if is_off {
+            log.say("Stopped: nothing is on");
             break;
         }
         if folder.join("stop").exists() {
@@ -656,10 +675,9 @@ fn run(args: &Args) -> Result<bool> {
             log.problem("Nothing caught for two minutes");
         }
     }
-    if let Some(other) = args.text("with") {
-        shared.toggle(other);
+    for feature in turned_on(&shared) {
+        shared.toggle(&feature);
     }
-    shared.toggle(feature);
     sleep(Duration::from_secs(1));
     let mut log = lock(&log);
     log.summary();

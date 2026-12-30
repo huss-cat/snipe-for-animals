@@ -120,7 +120,9 @@ impl Pathfinder {
         })
     }
 
-    pub fn feel_walls(&mut self, walked: Walked, held_by: HeldBy) {
+    // Returns whether it just walked against one.
+    pub fn feel_walls(&mut self, walked: Walked, held_by: HeldBy) -> bool {
+        let mut has_hit_wall = false;
         for number in 0..2 {
             let along = axis(walked.moved, number);
             for (toward, wall) in [-1.0, 1.0].into_iter().zip(&mut self.walls[number]) {
@@ -168,8 +170,10 @@ impl Pathfinder {
             };
             if has_bumped && held_by == HeldBy::Nothing {
                 self.walls[number][side(way)] = Some(0.0);
+                has_hit_wall = true;
             }
         }
+        has_hit_wall
     }
 
     // A wall it felt can be a mistake. Returns whether it knew any.

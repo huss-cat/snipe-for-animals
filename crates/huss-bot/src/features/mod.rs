@@ -9,6 +9,7 @@ mod animal_farm;
 mod auto_train;
 pub(crate) mod chest_farm;
 mod index_hunt;
+pub(crate) mod mine_farm;
 mod mystery_farm;
 pub(crate) mod rare_spawns;
 mod rarity_hunt;
@@ -83,6 +84,7 @@ pub const ALL: &[Feature] = &[
     },
     animal_farm::FEATURE,
     chest_farm::FEATURE,
+    mine_farm::FEATURE,
 ];
 
 pub const EQUIP_EVERY: [u32; 11] = [0, 1, 2, 3, 5, 10, 15, 20, 25, 50, 100];

@@ -18,7 +18,7 @@ This page explains how the code is laid out, how a feature is built, and the too
 | `scripts`                | The scripts behind the root commands, such as `release` and `land`                  |
 | `tools/animals`          | Python scripts that train the animal model. See [Model training](model-training.md) |
 
-The animal model is `crates/huss-bot/model/animals.onnx`.
+The animal model is `crates/huss-bot/model/animals.onnx`. Mine farm isn't finished, and [Mine farm](mine-farm.md) holds everything known about it.
 
 ## How Huss sees the game
 

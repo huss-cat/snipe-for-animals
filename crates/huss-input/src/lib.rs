@@ -25,6 +25,7 @@ pub enum Key {
     R = 0x52,
     S = 0x53,
     W = 0x57,
+    One = 0x31,
     Enter = 0x0d,
     Escape = 0x1b,
     Space = 0x20,
@@ -34,7 +35,7 @@ pub enum Key {
 }
 
 impl Key {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::A,
         Self::D,
         Self::E,
@@ -42,6 +43,7 @@ impl Key {
         Self::R,
         Self::S,
         Self::W,
+        Self::One,
         Self::Enter,
         Self::Escape,
         Self::Space,
@@ -307,6 +309,30 @@ pub fn move_along<G: Gate>(gate: &G, path: &[Point]) -> std::result::Result<(), 
 #[track_caller]
 pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::Error> {
     move_along(gate, &line(Point::cursor()?, target))
+}
+
+// One step of at most so many pixels, for a pointer that follows something. Returns whether it got there.
+#[track_caller]
+pub fn move_toward<G: Gate>(
+    gate: &G,
+    target: Point,
+    most: f64,
+) -> std::result::Result<bool, G::Error> {
+    let from = Point::cursor()?;
+    let far = from.distance_to(target);
+    if far <= most {
+        jump(gate, target)?;
+        return Ok(true);
+    }
+    let share = most / far;
+    jump(
+        gate,
+        Point::new(
+            from.x + (target.x - from.x) * share,
+            from.y + (target.y - from.y) * share,
+        ),
+    )?;
+    Ok(false)
 }
 
 #[track_caller]

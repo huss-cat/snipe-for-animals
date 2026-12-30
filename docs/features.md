@@ -73,6 +73,18 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 - It turns the view so that it looks down from above. Leave the camera alone during a round.
 - Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
 
+## Mine farm
+
+**It works only at the lowest graphics.** Huss sets them itself, see [Graphics](#graphics), but only while Graphics Mode is on Manual. At higher settings the crystals look different, and Huss misses many of them.
+
+Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the tank is full, presses the tank into coins, and goes on until the mine closes. It never buys anything.
+
+- Turn shift lock off, and leave the camera alone. It looks down from above and turns the view the way it needs it.
+- If it walks out into the tunnel, it walks back in.
+- Click the Mine farm row to pick what starts when the mine closes, for example Animal farm. With **Nothing**, Mine farm only turns itself off.
+- Walk in again yourself when the next rift opens.
+- The mine closes for good on January 2, 2027 at 14:00 CET.
+
 ## Settings
 
 **Zone** and **Minimum rarity** are the same choices as in the Auto catch picker.

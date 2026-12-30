@@ -1,4 +1,11 @@
-import { animalFarm, autoCatch, autoTrain, chestFarm, targetsIn } from "./fixture-features";
+import {
+  animalFarm,
+  autoCatch,
+  autoTrain,
+  chestFarm,
+  mineFarm,
+  targetsIn,
+} from "./fixture-features";
 import type { FeatureSnapshot, Snapshot } from "./model";
 
 const sniping: FeatureSnapshot = {
@@ -27,7 +34,7 @@ const luckyRarities = ["ASCENDED", "INFINITE"];
 
 const base: Snapshot = {
   roblox: "focused",
-  features: [autoTrain, autoCatch, animalFarm, chestFarm],
+  features: [autoTrain, autoCatch, animalFarm, chestFarm, mineFarm],
   settings: {
     open: null,
     binding: null,
@@ -132,6 +139,7 @@ export const fixtures = {
     settings: { ...base.settings, open: "targets" },
     features: [{ ...autoTrain, state: "paused" }, autoCatch, animalFarm],
   },
+  next: { ...base, settings: { ...base.settings, open: "next" } },
   downloading: { ...farming, update: { state: "downloading", percent: 42 } },
   downloadingUnsized: { ...base, update: { state: "downloading", percent: null } },
   readyRunning: { ...farming, update: { state: "ready", version: "0.2.0" } },
