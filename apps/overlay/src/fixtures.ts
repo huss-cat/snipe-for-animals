@@ -1,4 +1,11 @@
-import { animalFarm, autoCatch, autoTrain, chestFarm, mineFarm, targetsIn } from "./fixture-features";
+import {
+  animalFarm,
+  autoCatch,
+  autoTrain,
+  chestFarm,
+  mineFarm,
+  targetsIn,
+} from "./fixture-features";
 import type { FeatureSnapshot, Snapshot } from "./model";
 
 const sniping: FeatureSnapshot = {
