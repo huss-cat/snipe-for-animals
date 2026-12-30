@@ -240,7 +240,7 @@ pub const FEATURE: Feature = Feature {
     targets: &[Target {
         id: "mine-farm",
         name: "",
-        goal: "Needs Low graphics",
+        goal: "Start in the mine",
         stats: Stats {
             label: "Tanks",
             tries: None,

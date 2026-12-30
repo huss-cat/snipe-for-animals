@@ -75,7 +75,7 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 
 ## Mine farm
 
-**It works only at Low graphics.** Set Graphics Quality to the lowest step in Roblox's settings before you turn it on. At higher settings the crystals look different, and Huss misses many of them.
+**It works only at the lowest graphics.** Huss sets them itself, see [Graphics](#graphics), but only while Graphics Mode is on Manual. At higher settings the crystals look different, and Huss misses many of them.
 
 Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the tank is full, presses the tank into coins, and goes on until the mine closes. It never buys anything.
 

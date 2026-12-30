@@ -126,16 +126,16 @@ test("Mine farm says what starts when it is finished, and asks for it while the 
   const target = {
     id: "mine-farm",
     name: "",
-    goal: "Needs Low graphics",
+    goal: "Start in the mine",
     choiceName: "When finished",
     choices: ["Nothing", "Animal farm"],
     choice: 0,
   };
   const alone = { ...autoTrain, id: "mine-farm", targets: [target] };
-  expect(rowLine(alone, snapshot([alone]))?.text).toBe("Needs Low graphics");
+  expect(rowLine(alone, snapshot([alone]))?.text).toBe("Start in the mine");
   const followed = { ...alone, targets: [{ ...target, choice: 1 }] };
   const shown = snapshot([followed]);
-  expect(rowLine(followed, shown)?.text).toBe("Needs Low graphics. Then Animal farm");
+  expect(rowLine(followed, shown)?.text).toBe("Start in the mine. Then Animal farm");
   const open = { ...shown, settings: { ...shown.settings, open: "next" as const } };
   expect(rowLine(followed, open)?.text).toBe("Pick what starts when the mine closes");
 });

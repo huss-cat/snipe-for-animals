@@ -86,7 +86,7 @@ export const mineFarm: FeatureSnapshot = {
   targets: [
     {
       ...only("mine-farm"),
-      goal: "Needs Low graphics",
+      goal: "Start in the mine",
       choiceName: "When finished",
       choices: ["Nothing", "Auto x2", "Auto catch", "Animal farm", "Chest farm"],
       choice: 3,

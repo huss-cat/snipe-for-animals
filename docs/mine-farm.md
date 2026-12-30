@@ -7,7 +7,7 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 ## Where it stands
 
 - **It plays the mine by itself** and is on the card. It has run in the game at Low graphics.
-- **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us.
+- **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us. Huss sets it at every start. In windows under about 900 pixels high, Roblox's messages about it cover the tank for some seconds, so Mine farm waits up to 10 s for the tank.
 - **The maintainer's bar for a release**, for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
 
 Live on December 30, 2026, 11 tanks in five rounds of 4 to 7 minutes:
