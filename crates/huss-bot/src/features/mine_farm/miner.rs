@@ -43,6 +43,8 @@ const BAD_SPOT: f64 = 2.5 * TILE;
 const FLIES_FOR: f64 = 4.2;
 const A_CRYSTAL: f64 = 1.0 / 30.0;
 const FULL: f64 = 0.999;
+// The press pays for every liter, so the last few aren't worth a walk.
+const ENOUGH: f64 = 0.955;
 const WORTH_IT: f64 = 0.35;
 const LOOKS_AHEAD: usize = 7;
 const WIDE_LOOK: usize = 5;
@@ -473,7 +475,7 @@ impl Miner {
     }
 
     fn needed(&self) -> f64 {
-        ((1.0 - self.last.tank) / A_CRYSTAL - self.flying.len() as f64).max(1.0)
+        ((ENOUGH - self.last.tank) / A_CRYSTAL - self.flying.len() as f64).max(1.0)
     }
 
     // The most crystals a second that it can melt from here, a few crystals ahead.
@@ -908,7 +910,7 @@ impl Miner {
             self.flying.clear();
         }
         // What it just melted is on its way to the tank. When that fills it, it goes already.
-        self.goes_to_press = look.tank + self.flying.len() as f64 * A_CRYSTAL >= FULL
+        self.goes_to_press = look.tank + self.flying.len() as f64 * A_CRYSTAL >= ENOUGH
             || look.is_closing && look.tank > 0.0;
         let is_close_to_press = self
             .pose
@@ -931,7 +933,7 @@ impl Miner {
         };
         self.last = look.clone();
         self.way = way;
-        let is_worth_it = look.tank >= FULL || look.is_closing && look.tank > 0.0;
+        let is_worth_it = look.tank >= ENOUGH || look.is_closing && look.tank > 0.0;
         let collects = look.can_collect && is_close_to_press && is_worth_it;
         if collects {
             self.pressed_at = Some(self.now);
@@ -1137,7 +1139,12 @@ mod tests {
 
         fn seen(&mut self) -> Look {
             let mut look = Look {
-                tank: self.tank,
+                // The bar looks the same from there on until it is full.
+                tank: if self.tank > 0.95 && self.tank < 1.0 {
+                    0.96
+                } else {
+                    self.tank
+                },
                 can_collect: apart(self.at, PRESS) < COLLECT_WITHIN,
                 ..Look::default()
             };
@@ -1291,6 +1298,11 @@ mod tests {
 
     fn visit(seed: u64, seconds: f64) -> World {
         let mut world = World::new(seed);
+        play(&mut world, seconds);
+        world
+    }
+
+    fn play(world: &mut World, seconds: f64) {
         let mut miner = Miner::new();
         let mut late = vec![Act::default(); LATE];
         while world.now < seconds {
@@ -1299,11 +1311,19 @@ mod tests {
             let act = late.remove(0);
             world.act(act);
         }
-        world
     }
 
     fn setting(name: &str, usual: u32) -> u32 {
         std::env::var(name).map_or(usual, |value| value.parse().expect("a whole number"))
+    }
+
+    #[test]
+    fn it_does_not_hunt_for_the_last_liters() {
+        let mut world = World::new(1);
+        world.tank = 0.96;
+        world.stubborn = (0..CRYSTALS.len()).collect();
+        play(&mut world, 60.0);
+        assert_eq!(world.tanks.len(), 1);
     }
 
     #[test]
