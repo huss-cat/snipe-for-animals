@@ -59,8 +59,10 @@ pub fn fit(seen: &[Spotted], place: f64) -> f64 {
         .sum()
 }
 
+// The next end is only `level` zones away, so a look near the start of the slider hardly tells the
+// ends apart and counts less.
 pub fn votes(seen: &[Spotted], level: f64) -> [f64; AREAS.len()] {
-    std::array::from_fn(|end| fit(seen, place(level, end)))
+    std::array::from_fn(|end| level * fit(seen, place(level, end)))
 }
 
 fn best(sums: &[f64]) -> usize {
@@ -180,12 +182,12 @@ mod tests {
             .map(|animal| standing(animal.name, 300.0))
             .take(3)
             .collect::<Vec<_>>();
+        assert_eq!(usable(&farm), 3);
         let votes = votes(&farm, 0.0);
         assert!(
-            votes[0] > 0.0
-                && votes
-                    .iter()
-                    .all(|vote| (vote - votes[0]).abs() < f64::EPSILON)
+            votes
+                .iter()
+                .all(|vote| (vote - votes[0]).abs() < f64::EPSILON)
         );
         let mut reach = Reach::default();
         reach.add(pointing_at(18));
