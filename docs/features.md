@@ -64,7 +64,7 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 
 - It can take turns with another feature. Turn on Animal farm as well, and it plays until the next chest is there. Huss reads that time from the countdown on your plot.
 - Turn shift lock off. With it, every move of the mouse turns the view.
-- It turns a Lucky Snipe off before it shoots the chest. The first pistol doesn't show whether one is on, but the Bandit Six does. So equip the Bandit Six when it takes turns with Animal farm.
+- A shot at the chest never uses a Lucky Snipe, so Chest farm leaves yours as it is.
 - It leaves a pile when an attack comes, and goes back afterwards.
 - It turns the view so that it looks down from above. Leave the camera alone during a round.
 - Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
@@ -81,7 +81,7 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 
 **Lucky Snipe on Ascended** and **Lucky Snipe on Infinite** show while Go for rare spawns is on. They use a Lucky Snipe on an announced animal of that rarity. Both are off until you set them, and no other rarity ever gets a Lucky Snipe. With none left, the game can offer to sell you one. So Huss presses Q only when the card at the right of the scope shows the Lucky Snipe off, with a digit in front of READY.
 
-A Lucky Snipe stays on after the shot it was used for, and you can turn one on by accident. So when the scope shows one on, Auto catch and Chest farm turn it off before they shoot, also with these settings off. When Huss can't tell whether it is off, it goes on. But when Huss itself may have left one on, also before a crash or a restart, or when one of these settings is on, it shoots nothing and stops the feature.
+A Lucky Snipe stays on after the shot it was used for, and you can turn one on by accident. So when the scope shows one on, Auto catch turns it off before it shoots, also with these settings off. When Huss can't tell whether it is off, it goes on. But when Huss itself may have left one on, also before a crash or a restart, or when one of these settings is on, it shoots nothing and stops the feature.
 
 **Overlay size** makes the card small, medium or large.
 
