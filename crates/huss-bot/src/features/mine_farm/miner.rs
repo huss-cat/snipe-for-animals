@@ -59,12 +59,11 @@ const A_CRYSTAL: f64 = 1.0 / 30.0;
 const ENOUGH: f64 = 0.955;
 const WORTH_IT: f64 = 0.35;
 const TURNS_FOR: f64 = 0.4;
-// In seconds.
-const ROUND_AHEAD: f64 = 60.0;
-const SHORT_ROUND: f64 = 12.0;
-// In seconds a crystal: for every second of walking to the first one, and for going the other way round.
-const FAR_COSTS: f64 = 0.4;
-const TURNING_COSTS: f64 = 0.125;
+// What it costs when the tank isn't full after a whole round, for each crystal, in seconds.
+const MISSING_COSTS: f64 = 8.0;
+const ROUNDS_TRIED: usize = 2;
+const STAYS_WITH_IT: f64 = 0.3;
+const SHORTER: f64 = 0.05;
 const CLOSER: f64 = 5.0;
 const STEP_AHEAD: f64 = 1.2 * TILE;
 // From the key to the picture that shows it. On a busy computer it takes even longer.
@@ -231,7 +230,8 @@ pub struct Miner {
     pressed_at: Option<f64>,
     wanders_until: f64,
     wanders: u32,
-    goes_back: bool,
+    // The order in which it wants to melt them.
+    plan: Vec<usize>,
     // Where it got caught, how often in a row, and when last.
     caught: (Spot, usize, f64),
     shakes: (Way, f64),
@@ -328,7 +328,7 @@ impl Miner {
             pressed_at: None,
             wanders_until: 0.0,
             wanders: 0,
-            goes_back: false,
+            plan: (0..CRYSTALS.len()).collect(),
             caught: ((0.0, 0.0), 0, f64::NEG_INFINITY),
             shakes: ((0, 0), f64::NEG_INFINITY),
             mine,
@@ -560,67 +560,68 @@ impl Miner {
         ((ENOUGH - self.last.tank) / A_CRYSTAL - self.flying.len() as f64).max(1.0)
     }
 
-    // How long a round from this crystal on takes, in the order of the table, and how many it melts.
-    fn round(
-        &self,
-        first: (usize, f64, f64),
-        goes_back: bool,
-        burning: Option<usize>,
-    ) -> (f64, f64) {
-        let count = CRYSTALS.len();
-        let (mut at, walk, chance) = first;
-        let (mut time, mut melts) = (walk + MELTS_IN * chance, chance);
-        for step in 1..count {
-            if time > ROUND_AHEAD || melts >= self.needed() {
+    // How long it takes to fill the tank in this order and to get to the press. The walks from here are in seconds.
+    fn time_for(&self, order: &[usize], from_here: &[f64]) -> f64 {
+        let needed = self.needed();
+        let mut last: Option<usize> = None;
+        let (mut time, mut melts) = (0.0, 0.0);
+        for &next in order {
+            if melts >= needed {
                 break;
             }
-            let step = if goes_back { count - step } else { step };
-            let next = (first.0 + step) % count;
-            let walk = self.between[at][next] / SPEED;
+            let walk = last.map_or(from_here[next], |last| self.between[last][next] / SPEED);
             let chance = self.chance(next, time + walk);
-            if burning == Some(next) || !walk.is_finite() || chance < WORTH_IT {
-                continue;
-            }
-            time += (walk + TURNS_FOR).max(MELTS_IN) * chance + walk * (1.0 - chance);
-            melts += chance;
-            at = next;
-        }
-        // The last one for this tank had better be close to the press.
-        if melts + 0.5 >= self.needed() {
-            time += self.to_press[at] / SPEED;
-        }
-        (time, melts)
-    }
-
-    // It keeps going round the mine, so that the crystals behind it have the time to come back.
-    fn choose(&mut self, pose: Pose) {
-        self.thought_at = self.now;
-        let burning = self.burn.as_ref().and_then(|burn| burn.known);
-        let mut best: Option<(f64, usize, bool)> = None;
-        for number in (0..CRYSTALS.len()).filter(|&number| burning != Some(number)) {
-            let left = self.mine.left(&self.crystals[number].field, pose.at);
-            let walk = left.unwrap_or(f64::INFINITY) / SPEED;
-            let chance = self.chance(number, walk);
             if !walk.is_finite() || chance < WORTH_IT {
                 continue;
             }
-            for goes_back in [false, true] {
-                let (time, melts) = self.round((number, walk, chance), goes_back, burning);
-                let turns = if goes_back == self.goes_back {
-                    0.0
-                } else {
-                    TURNING_COSTS
-                };
-                let cost = time.max(SHORT_ROUND) / melts + walk * FAR_COSTS + turns;
-                if best.is_none_or(|other| cost < other.0) {
-                    best = Some((cost, number, goes_back));
-                }
-            }
+            // While one melts, it already walks to the next.
+            let melting = if last.is_some() {
+                (walk + TURNS_FOR).max(MELTS_IN)
+            } else {
+                walk + MELTS_IN
+            };
+            time += melting * chance + walk * (1.0 - chance);
+            melts += chance;
+            last = Some(next);
         }
-        if let Some((_, _, goes_back)) = best {
-            self.goes_back = goes_back;
-        }
-        self.goal = best.map(|one| one.1);
+        let to_press = last.map_or(0.0, |last| self.to_press[last] / SPEED);
+        time + to_press.max(FLIES_FOR) + (needed - melts).max(0.0) * MISSING_COSTS
+    }
+
+    // Shortens the order it had, and the best ones that go round as the table does.
+    fn choose(&mut self, pose: Pose) {
+        self.thought_at = self.now;
+        let burning = self.burn.as_ref().and_then(|burn| burn.known);
+        let walk = |(number, known): (usize, &Known)| {
+            let left = self.mine.left(&known.field, pose.at);
+            let left = left.filter(|_| burning != Some(number));
+            left.map_or(f64::INFINITY, |left| left / SPEED)
+        };
+        let from_here: Vec<f64> = self.crystals.iter().enumerate().map(walk).collect();
+        let cost = |order: &[usize]| self.time_for(order, &from_here);
+        let count = CRYSTALS.len();
+        let round = |(first, step): (usize, usize)| -> Vec<usize> {
+            (0..count).map(|at| (first + at * step) % count).collect()
+        };
+        let mut starts: Vec<(f64, Vec<usize>)> = (0..count)
+            .flat_map(|first| [(first, 1), (first, count - 1)])
+            .map(round)
+            .map(|order| (cost(&order), order))
+            .collect();
+        starts.sort_by(|one, other| one.0.total_cmp(&other.0));
+        starts.truncate(ROUNDS_TRIED);
+        starts.push((cost(&self.plan) - STAYS_WITH_IT, self.plan.clone()));
+        let shorter = starts
+            .into_iter()
+            .map(|(time, order)| shorten(order, time, cost));
+        let Some((_, plan)) = shorter.min_by(|one, other| one.0.total_cmp(&other.0)) else {
+            return;
+        };
+        let is_there = |&&number: &&usize| {
+            from_here[number].is_finite() && self.chance(number, from_here[number]) >= WORTH_IT
+        };
+        self.goal = plan.iter().find(is_there).copied();
+        self.plan = plan;
     }
 
     fn start_burning(&mut self, look: &Look, pose: Option<Pose>) {
@@ -1169,6 +1170,35 @@ fn toward(place: Place) -> Way {
     let far = place.0.hypot(place.1).max(f64::EPSILON);
     let part = |one: f64| (one / far * 1.3).round() as i32;
     (part(place.0), part(place.1))
+}
+
+// Moves one crystal to another place, or goes a part of the way backward, as long as that makes it shorter.
+fn shorten(
+    mut order: Vec<usize>,
+    mut time: f64,
+    cost: impl Fn(&[usize]) -> f64,
+) -> (f64, Vec<usize>) {
+    loop {
+        let before = time;
+        for from in 0..order.len() {
+            for to in 0..order.len() {
+                let mut moved = order.clone();
+                let one = moved.remove(from);
+                moved.insert(to, one);
+                let mut turned = order.clone();
+                turned[from.min(to)..=from.max(to)].reverse();
+                for other in [moved, turned] {
+                    let needs = cost(&other);
+                    if needs < time {
+                        (time, order) = (needs, other);
+                    }
+                }
+            }
+        }
+        if time > before - SHORTER {
+            return (time, order);
+        }
+    }
 }
 
 // Where a crystal will be in the picture when the pointer gets there.
