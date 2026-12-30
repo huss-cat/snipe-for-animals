@@ -10,7 +10,7 @@ use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
 use crate::sight::Seen;
-use crate::text::{Ink, Region, find_any_word};
+use crate::text::{Ink, Region, find_word};
 use countdown::{can_enter, next_chest};
 use huss_input::{Key, MouseButton, Press, hold, hold_only};
 use room::Area;
@@ -53,31 +53,27 @@ const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
 const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
-const STILL_IN_ROOM: &str = "Couldn't leave the treasure room";
 
 // The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
     left: 0.38,
-    top: 0.06,
+    top: 0.02,
     width: 0.24,
-    height: 0.20,
-    ocr_heights: &[110.0, 160.0],
+    height: 0.24,
+    ocr_heights: &[132.0, 192.0],
     ink: Ink::Bright(140),
 };
 
 fn in_room(frame: &Image) -> wda_core::Result<bool> {
-    Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
+    Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
 }
 
 // In the room, a respawn leads back to its entrance.
-fn go_to_plot(context: &Context) -> Outcome {
-    let outcome = context.go_to_plot();
-    if matches!(outcome, Err(Halt::Failed(_)))
-        && in_room(&*context.grab()?).map_err(Halt::Unreadable)?
-    {
-        return failed(STILL_IN_ROOM);
+fn leaves_room(context: &Context) -> Outcome<bool> {
+    match context.go_to_plot() {
+        Err(Halt::Failed(_)) if in_room(&*context.grab()?).map_err(Halt::Unreadable)? => Ok(false),
+        outcome => outcome.map(|()| true),
     }
-    outcome
 }
 
 #[derive(Clone, Copy)]
@@ -109,7 +105,6 @@ fn look_for_chest(context: &Context) -> Outcome<Option<Chest>> {
 
 // While it waits, another feature can have the game.
 fn wait_for_chest(context: &Context) -> Outcome<bool> {
-    go_to_plot(context)?;
     let mut awake = Instant::now();
     loop {
         context.status("Waiting for the next chest");
@@ -121,7 +116,7 @@ fn wait_for_chest(context: &Context) -> Outcome<bool> {
         if awake.elapsed() > STAY_AWAKE {
             context.respawn()?;
             context.wait_for_spawn()?;
-            go_to_plot(context)?;
+            context.go_to_plot()?;
             awake = Instant::now();
         }
     }
@@ -327,9 +322,11 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
             return Ok(true);
         }
         context.retry(NO_ROOM);
-        match context.go_to_plot() {
+        match leaves_room(context) {
+            Ok(true) => {}
+            Ok(false) => return go_in(context, eye),
             Err(Halt::Failed(_)) => return failed(NO_ROOM),
-            outcome => outcome?,
+            Err(halt) => return Err(halt),
         }
         if !context.wait_until(can_enter, SEES_CORNER)? {
             break;
@@ -347,7 +344,7 @@ fn run(context: &Context) -> Outcome {
     let eye = context.eye()?;
     let mut has_shot = is_inside(&*context.grab()?).map_err(Halt::Unreadable)?;
     loop {
-        let is_in = if std::mem::take(&mut has_shot) {
+        let is_in = if std::mem::take(&mut has_shot) || !leaves_room(context)? {
             go_in(context, eye)?
         } else if wait_for_chest(context)? {
             enter(context, eye)?
@@ -418,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn a_respawn_that_stays_in_the_room_is_not_blamed_on_the_index_button() {
+    fn a_respawn_in_the_room_does_not_leave_it() {
         let room = "chest-room-lane.jpg";
         let stays = [
             Cue::Show(room),
@@ -426,10 +423,7 @@ mod tests {
             Cue::ShowUntil(Key::S, room),
         ];
         let offline = playing(stays, true);
-        let Err(Halt::Failed(error)) = wait_for_chest(&offline.context) else {
-            panic!("not a failure");
-        };
-        assert_eq!(error.to_string(), "Couldn't leave the treasure room");
+        assert!(matches!(leaves_room(&offline.context), Ok(false)));
     }
 
     #[test]
