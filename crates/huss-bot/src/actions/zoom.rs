@@ -372,6 +372,27 @@ mod tests {
     }
 
     #[test]
+    fn an_orange_wall_behind_the_slider_is_not_the_knob() {
+        let mut frame = Image::new(1276, 783, vec![0; 1276 * 783 * 4]).expect("blank frame");
+        let mut paint = |row: usize, [red, green, blue]: [u8; 3]| {
+            let offset = (row * 1276 + 71) * 4;
+            frame.data[offset..offset + 3].copy_from_slice(&[blue, green, red]);
+        };
+        for wall in [
+            [201, 112, 22],
+            [201, 107, 11],
+            [214, 114, 18],
+            [202, 106, 6],
+        ] {
+            paint(244, wall);
+            paint(331, [255, 91, 44]);
+            paint(332, [246, 78, 15]);
+        }
+        let level = zoom_level(&frame).expect("a knob");
+        assert!((level - 0.658).abs() < 0.01, "{level}");
+    }
+
+    #[test]
     fn the_slider_knob_gives_the_zoom_level() {
         for (name, expected) in [
             ("range.jpg", 0.0),
