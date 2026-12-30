@@ -2,15 +2,15 @@ use super::{Feature, Stats, Target};
 use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
 use crate::actions::cutscene::shows_bars;
-use crate::actions::is_scope_open;
 use crate::actions::plot::on_plot;
 use crate::actions::walk::keys;
+use crate::actions::{failed, is_scope_open};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::scope::label::find_label;
 use crate::scope::view::HEIGHT;
 use crate::sight::Seen;
-use crate::text::{Ink, Region, find_any_word};
+use crate::text::{Ink, Region, find_word};
 use countdown::{can_enter, next_chest};
 use huss_input::{Key, MouseButton, Press, hold, hold_only};
 use room::Area;
@@ -37,6 +37,8 @@ const ON_TARGET: f64 = 0.02;
 const CLEAR_LOOKS: u32 = 4;
 const ROOM_TIMEOUT: Duration = Duration::from_secs(12);
 const VIEW_TIMEOUT: Duration = Duration::from_secs(5);
+// This one also waits for the cutscene of the chest, and a slow PC needs 3 s for the camera alone.
+const FIRST_VIEW_TIMEOUT: Duration = Duration::from_secs(12);
 // The blinking before the first hit makes the piles seem up to 12% larger or smaller.
 const SAME_SIZE: f64 = 0.15;
 const FADES_IN: Duration = Duration::from_secs(1);
@@ -45,6 +47,7 @@ const PILES_IN_VIEW: usize = 6;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(150);
 const LOOKS_WITHOUT_ROOM: u32 = 20;
 const BACK_TIMEOUT: Duration = Duration::from_secs(20);
+const WAY_BACK_TIMEOUT: Duration = Duration::from_secs(10);
 const HATCH_TRIES: u32 = 6;
 const CLICK_AGAIN: Duration = Duration::from_millis(150);
 const HATCH_STARTS: Duration = Duration::from_millis(1200);
@@ -54,17 +57,32 @@ const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
 
+// The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
     left: 0.38,
-    top: 0.06,
+    top: 0.02,
     width: 0.24,
-    height: 0.07,
-    ocr_heights: &[110.0, 160.0],
+    height: 0.24,
+    ocr_heights: &[132.0, 192.0],
     ink: Ink::Bright(140),
 };
 
 fn in_room(frame: &Image) -> wda_core::Result<bool> {
-    Ok(find_any_word(frame, &BEST_EGG, &["BEST", "EGG"])?.is_some())
+    Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
+}
+
+// In the room, a respawn leads back to its entrance. The piles show the room also where the words can't
+// be read.
+fn leaves_room(context: &Context, eye: &Eye) -> Outcome<bool> {
+    match context.go_to_plot() {
+        Err(Halt::Failed(_))
+            if in_room(&*context.grab()?).map_err(Halt::Unreadable)?
+                || look_from_above(context, eye, VIEW_TIMEOUT)? =>
+        {
+            Ok(false)
+        }
+        outcome => outcome.map(|()| true),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -96,7 +114,6 @@ fn look_for_chest(context: &Context) -> Outcome<Option<Chest>> {
 
 // While it waits, another feature can have the game.
 fn wait_for_chest(context: &Context) -> Outcome<bool> {
-    context.go_to_plot()?;
     let mut awake = Instant::now();
     loop {
         context.status("Waiting for the next chest");
@@ -194,11 +211,12 @@ fn go_in(context: &Context, eye: &Eye) -> Outcome<bool> {
     if has_ended != Some(true) {
         return Ok(false);
     }
-    Ok(look_from_above(context, eye)? || in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
+    Ok(look_from_above(context, eye, FIRST_VIEW_TIMEOUT)?
+        || in_room(&*context.grab()?).map_err(Halt::Unreadable)?)
 }
 
 // The piles keep their size once the camera is as far away as it goes.
-fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
+fn look_from_above(context: &Context, eye: &Eye, timeout: Duration) -> Outcome<bool> {
     let mut last = 0.0_f64;
     context.look_from_above(
         |frame| {
@@ -208,7 +226,7 @@ fn look_from_above(context: &Context, eye: &Eye) -> Outcome<bool> {
             last = size;
             Ok(is_still && room.piles_from_above() >= PILES_IN_VIEW)
         },
-        VIEW_TIMEOUT,
+        timeout,
     )
 }
 
@@ -219,6 +237,21 @@ fn presses(step: Step) -> Vec<Press> {
         held.push(Press::Key(Key::Space));
     }
     held
+}
+
+// The banner of another player's catch hides the words for 4 s. After a round, the way back to the plot
+// takes 6 s.
+fn has_ended(context: &Context) -> Outcome<bool> {
+    let is_back = context.wait_for(
+        |frame| {
+            if in_room(frame)? {
+                return Ok(Some(false));
+            }
+            Ok(on_plot(frame)?.then_some(true))
+        },
+        WAY_BACK_TIMEOUT,
+    )?;
+    Ok(is_back == Some(true))
 }
 
 fn play(context: &Context, eye: &Eye) -> Outcome {
@@ -235,7 +268,13 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             if looks_without_room >= LOOKS_WITHOUT_ROOM
                 && !in_room(&frame).map_err(Halt::Unreadable)?
             {
-                break;
+                hold_only(context, &[])?;
+                if has_ended(context)? {
+                    break;
+                }
+                looks_without_room = 0;
+                last = Instant::now();
+                continue;
             }
         } else {
             looks_without_room = 0;
@@ -247,7 +286,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         // it, a wall is still in the way.
         if walker.is_lost() {
             hold_only(context, &[])?;
-            if look_from_above(context, eye)? {
+            if look_from_above(context, eye, VIEW_TIMEOUT)? {
                 walker = Walker::default();
             } else {
                 walker.walk_on();
@@ -314,7 +353,12 @@ fn enter(context: &Context, eye: &Eye) -> Outcome<bool> {
             return Ok(true);
         }
         context.retry(NO_ROOM);
-        context.go_to_plot()?;
+        match leaves_room(context, eye) {
+            Ok(true) => {}
+            Ok(false) => return go_in(context, eye),
+            Err(Halt::Failed(_)) => return failed(NO_ROOM),
+            Err(halt) => return Err(halt),
+        }
         if !context.wait_until(can_enter, SEES_CORNER)? {
             break;
         }
@@ -331,7 +375,7 @@ fn run(context: &Context) -> Outcome {
     let eye = context.eye()?;
     let mut has_shot = is_inside(&*context.grab()?).map_err(Halt::Unreadable)?;
     loop {
-        let is_in = if std::mem::take(&mut has_shot) {
+        let is_in = if std::mem::take(&mut has_shot) || !leaves_room(context, eye)? {
             go_in(context, eye)?
         } else if wait_for_chest(context)? {
             enter(context, eye)?
@@ -369,8 +413,8 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
-    use huss_fixtures::at_sizes;
+    use crate::controller::tests::{Cue, offline, playing};
+    use huss_fixtures::{at_sizes, load};
 
     #[test]
     fn only_the_room_shows_the_best_egg() {
@@ -387,6 +431,48 @@ mod tests {
                 assert_eq!(seen, expected, "{name} at {}px", frame.width);
             }
         }
+    }
+
+    #[test]
+    fn the_best_egg_is_lower_in_a_small_window_and_higher_in_a_large_one() {
+        for (name, expected) in [
+            ("chest-room-small-window.jpg", true),
+            ("chest-room-large-window.jpg", true),
+            ("chest-egg-hatching.jpg", false),
+        ] {
+            let seen = in_room(&load(name)).expect("a clean read");
+            assert_eq!(seen, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_plot_ends_a_round() {
+        let banner = "chest-room-banner.jpg";
+        let cutscene = "chest-way-back.jpg";
+        for (frames, expected) in [
+            ([banner, banner, "chest-room-lane.jpg"], false),
+            ([cutscene, cutscene, "plot.jpg"], true),
+        ] {
+            let offline = offline(&frames);
+            let has_ended = has_ended(&offline.context);
+            assert!(
+                matches!(has_ended, Ok(ended) if ended == expected),
+                "{frames:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_respawn_in_the_room_does_not_leave_it() {
+        let room = "chest-room-lane.jpg";
+        let stays = [
+            Cue::Show(room),
+            Cue::Show("menu-respawn.jpg"),
+            Cue::ShowUntil(Key::S, room),
+        ];
+        let offline = playing(stays, true);
+        let eye = Eye::load().expect("a model Windows can run");
+        assert!(matches!(leaves_room(&offline.context, &eye), Ok(false)));
     }
 
     #[test]
