@@ -10,12 +10,12 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 - **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us.
 - **It misses the bar for a release.** The maintainer set that bar for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
 
-|                                       | In the game                            | Simulated, 24 visits of 9 minutes | Bar         |
-| ------------------------------------- | -------------------------------------- | --------------------------------- | ----------- |
-| Average time for a tank               | 156 s (5 tanks in a row, 136 to 179 s) | 124 s                             | under 120 s |
-| Longest time in one place, no melting | 78 s, from a bug that is fixed since   | 7 s                               | 3 s         |
+|                                       | In the game, December 29, 2026  | Simulated, 24 visits of 9 minutes | Bar         |
+| ------------------------------------- | ------------------------------- | --------------------------------- | ----------- |
+| Average time for a tank               | 127 to 185 s                    | 131 s                             | under 120 s |
+| Longest time in one place, no melting | 2.5 s in the last 9 minutes     | 6 s                               | 3 s         |
 
-The five tanks are from December 29, 2026, before the last fixes: it went back to crystals that were gone already, and shut itself in between squares it had bumped into. The last press before the mine closes worked, with about 18 s left.
+The times in the game are from before the last fix, which makes Huss stand closer to the crystals. About a quarter of the burns failed before it. With the old distance the simulated mine took 166 s for a tank and the game 154 to 160 s, so the simulated numbers are close to the real ones now.
 
 ## What is in the code
 
@@ -26,6 +26,7 @@ The five tanks are from December 29, 2026, before the last fixes: it went back t
 | `features/mine_farm/place.rs`          | How a place in the picture and a place in the table belong together                              |
 | `features/mine_farm/tracker.rs`        | Where the character is, from the crystals, the lights and the press in the picture               |
 | `features/mine_farm/eye.rs`            | Runs the model on a frame                                                                        |
+| `features/mine_farm/lamp.rs`           | Finds the lights by their color, because the model misses some of them in the dark               |
 | `features/mine_farm/screen.rs`         | Reads the tank, the "COLLECT" prompt and the countdown, and tells the mine from the tunnel       |
 | `features/mine_farm/mod.rs`            | The loop: look, decide, press the keys                                                           |
 | `features/mine_farm/miner.rs`          | What to melt, where to walk and when to press. `Miner::next` takes a `Look` and returns an `Act` |
@@ -42,15 +43,15 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 ## What is left
 
-1. **A live test of the last fixes.** The five tanks above were played without them, so nobody has seen yet whether they make it faster.
+1. **A live test of the last fix**, the shorter distance to the crystals.
 2. **More speed.** See the next part.
 3. **An icon for the card.** It shows the bolt until a maintainer adds one.
 
 ## What costs the time
 
 - **The press costs about 20 s of every tank:** about 14 s to walk there and 6 s for its scene. Ending a tank near the press is already in the plan.
-- **The route isn't the problem.** A fixed round, the plan of the other macro and looking 6 crystals ahead all took about the same time.
-- **Wrong places in the table cost about 11 s a tank**, crystals that never melt about 12 s, and hidden obstacles about 5 s. Without any of them, a tank still took 124 s.
+- **The crystals are the limit.** 28 of them, of which half are back after 70 s, give about 15 a minute at most, and a tank needs about 30. Settings for the route change little.
+- **Pressing at 96% saves about 8 s a tank.** The press pays for every liter, and the last few took 10 to 25 s to find.
 
 ## Rules for the feature
 
@@ -59,7 +60,7 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 - Never buy anything.
 - Let go of every key and button as soon as the tank bar is gone.
 - When neither the tank bar nor the tunnel shows, stop with "Walk into the Goblin Mine first".
-- Only the model finds crystals. Don't add a check by color next to it.
+- Only the model finds crystals. Don't add a check by color next to it. The lights are different: they are found by color too.
 - The view is straight down, all the way out, and the camera doesn't turn. The model is trained for that view.
 - Shift lock has to be off.
 
@@ -87,10 +88,12 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 - Hold the left button with the pointer on a crystal. The flame goes to the pointer. The game doesn't notice a pointer that is only placed somewhere, it needs real mouse movement. (seen)
 - A crystal in reach melts in 1.3 to 1.8 s. The tank rises 2.5 to 3.5 s after the start. (seen)
-- The flame reaches 11.7 to 12.0 floor tiles, from the character to the middle of the crystal. Huss uses 11. (seen)
+- The flame melts a crystal to its end from up to about 9.5 floor tiles, measured to the middle. From 10 to 11 tiles it only takes the outside off: in 41 to 60% of the looks the crystal stopped shrinking there, and beyond 11 in 87%. (seen, 4 recordings)
+- A crystal in the flame gets smaller evenly, by about 40% of its size a second, and breaks at about 44%. When the flame leaves it earlier, it grows back within seconds. (seen)
+- The smoke can hide it for a moment, so not seeing it doesn't mean that it is gone. (seen)
 - Big round rocks, the small pointed rock, the lamp pillars and loaded carts stop the flame. Ice, low fences, barrels and crates don't. (seen)
 - The outline around a crystal and the hand pointer also show on a crystal behind a rock, so they prove nothing. Only a shrinking crystal or a rising tank does. (maintainer)
-- Most crystals are back after 48 to 60 s, some only after 100. (macro) We saw 52, 72 and 93 s.
+- A third of the crystals are back after 60 s, half after 70 s, 89% after 90 s and nearly all after 100 s. (seen, 243 crystals)
 - Crystals up on the steps often didn't melt from below. The edge of the step probably stops the flame, but that isn't checked for each one.
 - The blue ice is no crystal.
 
