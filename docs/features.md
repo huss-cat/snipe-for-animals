@@ -77,7 +77,8 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 - Turn shift lock off, and leave the camera alone. It looks down from above and turns the view the way it needs it.
 - If it walks out into the tunnel, it walks back in.
-- It turns itself off when the mine closes. Walk in again when the next rift opens.
+- Click the Mine farm row to pick what starts when the mine closes, for example Animal farm. With **Nothing**, Mine farm only turns itself off.
+- Walk in again yourself when the next rift opens.
 - The mine closes for good on January 2, 2027 at 14:00 CET.
 
 ## Settings
