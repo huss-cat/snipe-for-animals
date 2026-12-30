@@ -3,15 +3,13 @@ use super::area::area_label;
 use super::chat::is_chat_open;
 use super::range::Entry;
 use crate::controller::{Context, Outcome};
+use crate::scope::place::{zones_on_slider, zoom_target};
 use huss_input::{Key, hold};
 use huss_notifier::game::AREAS;
 use std::time::Duration;
 use wda_core::{Error, Image};
 
 const ZOOM_PER_SECOND: f64 = 0.600;
-// Measured in all 19 zones: at this spot the zone starts right in front of the scope.
-const BEFORE_AREA: f64 = 0.5;
-const BEYOND_DEEPEST: f64 = 0.2;
 const LONG_ENOUGH_TO_AIM: f64 = 0.25;
 const AIM_TIME: Duration = Duration::from_millis(300);
 const ROLL_ON: f64 = 0.04;
@@ -85,15 +83,6 @@ impl ZoneMap {
     fn level(&self, area: usize) -> f64 {
         self.proven[area].unwrap_or_else(|| zoom_target(area, self.deepest))
     }
-}
-
-// The slider covers the zones the player's range reaches, from the second one on.
-fn zones_on_slider(deepest: usize) -> f64 {
-    deepest as f64 + BEYOND_DEEPEST
-}
-
-fn zoom_target(area: usize, deepest: usize) -> f64 {
-    ((area as f64 - BEFORE_AREA) / zones_on_slider(deepest)).clamp(0.0, 1.0)
 }
 
 // The name only shows when the scope enters a zone. Without one it is still in the last one, a bit
@@ -445,36 +434,6 @@ mod tests {
         };
         assert_eq!(reason("zoom-full-chat.jpg"), CLOSE_THE_CHAT);
         assert_eq!(reason("zoom-full.jpg"), "Never zoomed in");
-    }
-
-    #[test]
-    fn the_spots_are_the_measured_ones() {
-        let measured = [
-            (1, 0.036),
-            (3, 0.146),
-            (5, 0.246),
-            (9, 0.470),
-            (13, 0.692),
-            (17, 0.908),
-        ];
-        for (area, level) in measured {
-            let off = (zoom_target(area, 18) - level).abs();
-            assert!(off < 0.01, "{}: {off}", AREAS[area]);
-        }
-    }
-
-    #[test]
-    fn a_shorter_range_puts_the_same_zone_further_up_the_slider() {
-        let desert = 4;
-        assert!((zoom_target(desert, 18) - 0.2).abs() < 0.01);
-        assert!((zoom_target(desert, 8) - 0.43).abs() < 0.01);
-        for deepest in 1..AREAS.len() {
-            assert!(zoom_target(0, deepest).abs() < f64::EPSILON);
-            let levels: Vec<f64> = (0..=deepest)
-                .map(|area| zoom_target(area, deepest))
-                .collect();
-            assert!(levels.is_sorted() && levels[deepest] <= 1.0, "{levels:?}");
-        }
     }
 
     #[test]
