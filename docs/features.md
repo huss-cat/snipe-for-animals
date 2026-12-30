@@ -70,13 +70,13 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 
 ## Mine farm
 
-Mine farm isn't finished and isn't in Huss yet. [Mine farm](mine-farm.md) says what is left.
-
 **It works only at Low graphics.** Set Graphics Quality to the lowest step in Roblox's settings before you turn it on. At higher settings the crystals look different, and Huss misses many of them.
 
 Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the tank is full, presses the tank into coins, and goes on until the mine closes. It never buys anything.
 
-- Turn shift lock off, and leave the camera alone. It looks down from above.
+- Turn shift lock off, and leave the camera alone. It looks down from above and turns the view the way it needs it.
+- If it walks out into the tunnel, it walks back in.
+- It turns itself off when the mine closes. Walk in again when the next rift opens.
 - The mine closes for good on January 2, 2027 at 14:00 CET.
 
 ## Settings
