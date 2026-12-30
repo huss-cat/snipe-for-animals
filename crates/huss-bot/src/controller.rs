@@ -396,6 +396,7 @@ struct State {
 
 const HAND_OVER_TIMEOUT: Duration = Duration::from_secs(90);
 const UNUSED_BEFORE_UPDATE: Duration = Duration::from_secs(60);
+const MODELS_KEPT: Duration = Duration::from_mins(5);
 
 impl State {
     fn new(features: &'static [Feature], saved: &Saved) -> Self {
@@ -750,10 +751,7 @@ impl State {
 
     fn begin_update(&mut self, now: Instant) -> bool {
         let asked = mem::take(&mut self.install_asked) && self.can_install();
-        let unused = !self.in_use()
-            && self
-                .last_used
-                .is_none_or(|last| now.duration_since(last) >= UNUSED_BEFORE_UPDATE);
+        let unused = self.is_unused_for(UNUSED_BEFORE_UPDATE, now);
         let version = match &self.update {
             UpdateState::Ready { version } if asked || unused => version.clone(),
             UpdateState::Failed { version } if asked => version.clone(),
@@ -761,6 +759,13 @@ impl State {
         };
         self.update = UpdateState::Installing { version };
         true
+    }
+
+    fn is_unused_for(&self, time: Duration, now: Instant) -> bool {
+        !self.in_use()
+            && self
+                .last_used
+                .is_none_or(|last| now.duration_since(last) >= time)
     }
 
     fn install_failed(&mut self) {
@@ -888,11 +893,34 @@ struct Inner {
     saved: Saved,
 }
 
+struct Kept<T>(Mutex<Option<Arc<T>>>);
+
+impl<T> Kept<T> {
+    fn get(&self, load: impl FnOnce() -> wda_core::Result<T>) -> wda_core::Result<Arc<T>> {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(model) = &*kept {
+            return Ok(Arc::clone(model));
+        }
+        let model = Arc::new(load()?);
+        *kept = Some(Arc::clone(&model));
+        Ok(model)
+    }
+
+    // A run may be loading it right now, and nothing waits for that.
+    fn forget(&self) {
+        if let Ok(mut kept) = self.0.try_lock() {
+            *kept = None;
+        }
+    }
+}
+
 pub struct Shared {
     publish: Publish,
     settings_path: PathBuf,
     recorder: Arc<Recorder>,
     player_input: Mutex<Instant>,
+    detector: Kept<Detector>,
+    eye: Kept<Eye>,
     inner: Mutex<Inner>,
 }
 
@@ -920,6 +948,17 @@ impl Shared {
             inner.saved = saved;
         }
         result
+    }
+
+    fn forget_models(&self) {
+        self.detector.forget();
+        self.eye.forget();
+    }
+
+    fn forget_unused_models(&self, now: Instant) {
+        if self.lock().state.is_unused_for(MODELS_KEPT, now) {
+            self.forget_models();
+        }
     }
 
     fn player_acted(&self) {
@@ -1124,8 +1163,8 @@ pub struct Context {
     run: Run,
     rare_catches: Cell<u32>,
     pub(crate) lucky: Cell<Lucky>,
-    detector: OnceCell<Detector>,
-    eye: OnceCell<Eye>,
+    detector: OnceCell<Arc<Detector>>,
+    eye: OnceCell<Arc<Eye>>,
     pub(crate) aims_down: Cell<bool>,
     integrity: Integrity,
     eyes: RefCell<Option<Eyes>>,
@@ -1162,7 +1201,7 @@ impl Context {
         if let Some(detector) = self.detector.get() {
             return Ok(detector);
         }
-        let detector = Detector::load()?;
+        let detector = self.shared.detector.get(Detector::load)?;
         Ok(self.detector.get_or_init(|| detector))
     }
 
@@ -1170,7 +1209,7 @@ impl Context {
         if let Some(eye) = self.eye.get() {
             return Ok(eye);
         }
-        let eye = Eye::load()?;
+        let eye = self.shared.eye.get(Eye::load)?;
         Ok(self.eye.get_or_init(|| eye))
     }
 
@@ -1485,6 +1524,8 @@ pub fn start(
         settings_path,
         recorder: Arc::new(recorder),
         player_input: Mutex::new(Instant::now()),
+        detector: Kept(Mutex::new(None)),
+        eye: Kept(Mutex::new(None)),
         inner: Mutex::new(Inner {
             state: State::new(features, &saved),
             published: None,
@@ -1575,6 +1616,7 @@ fn tick(shared: &Arc<Shared>, abort: &mut Option<Sender<()>>, relaunch: &mut Rel
     if stop {
         *abort = None;
     }
+    shared.forget_unused_models(Instant::now());
     shared.update(|state| {
         if let Some(roblox) = roblox
             && let Some(run) = state.claim()
@@ -1630,10 +1672,12 @@ fn spawn(
         let _ = huss_input::release_held();
         context.close_eyes();
         context.shared.recorder.watch(0);
-        let failure = outcome
-            .err()
-            .and_then(|halt| halt.failure())
-            .filter(|_| !context.signal.is_aborted() && context.window.is_focused());
+        let failure = outcome.err().and_then(|halt| halt.failure());
+        if failure.is_some() {
+            context.shared.forget_models();
+        }
+        let failure =
+            failure.filter(|_| !context.signal.is_aborted() && context.window.is_focused());
         let trigger = match &failure {
             Some(failure) => Some(Trigger::Failed {
                 error: failure.detail.clone(),
@@ -1723,6 +1767,8 @@ pub(crate) mod tests {
             settings_path: PathBuf::new(),
             recorder: Arc::new(Recorder::new(reports, String::new(), None).expect("a recorder")),
             player_input: Mutex::new(Instant::now()),
+            detector: Kept(Mutex::new(None)),
+            eye: Kept(Mutex::new(None)),
             inner: Mutex::new(Inner {
                 state: State::new(features, &Saved::default()),
                 published: None,
@@ -1742,6 +1788,11 @@ pub(crate) mod tests {
 
     fn run_to_end(features: &'static [Feature]) -> Arc<Shared> {
         let shared = shared(features);
+        run_on(&shared, features);
+        shared
+    }
+
+    fn run_on(shared: &Arc<Shared>, features: &'static [Feature]) {
         let claimed = shared.update(|state| {
             state.roblox = RobloxState::Focused;
             state.toggle(0);
@@ -1750,12 +1801,60 @@ pub(crate) mod tests {
         assert_eq!(claimed, Some(FIRST));
         let script = Script::new(1, [Cue::Show(RANGE)]);
         script.blurred.store(true, Ordering::SeqCst);
-        let _run = spawn(&shared, Box::new(script), &features[0].targets[0], FIRST);
+        let _run = spawn(shared, Box::new(script), &features[0].targets[0], FIRST);
         let deadline = Instant::now() + Duration::from_secs(5);
         while shared.lock().state.running.is_some() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn with_models(features: &'static [Feature]) -> Arc<Shared> {
+        let shared = shared(features);
+        shared.detector.get(Detector::load).expect("a model");
+        shared.eye.get(Eye::load).expect("a model");
         shared
+    }
+
+    fn kept_models(shared: &Shared) -> [bool; 2] {
+        [
+            hold(&shared.detector.0).is_some(),
+            hold(&shared.eye.0).is_some(),
+        ]
+    }
+
+    #[test]
+    fn a_new_run_uses_the_models_that_are_already_loaded() {
+        let shared = with_models(FEATURES);
+        let detector = hold(&shared.detector.0).clone().expect("a kept model");
+        let eye = hold(&shared.eye.0).clone().expect("a kept model");
+        let (_abort, receiver) = mpsc::channel();
+        let window = Box::new(Roblox { handle: 0 });
+        let context = Context::new(Signal(receiver), window, shared, FIRST);
+        let used = context.detector().ok().expect("a model");
+        assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
+        let used = context.eye().ok().expect("a model");
+        assert!(std::ptr::eq(used, Arc::as_ptr(&eye)));
+    }
+
+    #[test]
+    fn the_models_stay_loaded_until_huss_is_unused_for_five_minutes() {
+        let shared = with_models(FEATURES);
+        let much_later = || Instant::now() + MODELS_KEPT;
+        shared.toggle("farm");
+        shared.forget_unused_models(much_later());
+        assert_eq!(kept_models(&shared), [true; 2], "a feature is on");
+        shared.toggle("farm");
+        shared.forget_unused_models(Instant::now());
+        assert_eq!(kept_models(&shared), [true; 2], "it was on a moment ago");
+        shared.forget_unused_models(much_later());
+        assert_eq!(kept_models(&shared), [false; 2]);
+    }
+
+    #[test]
+    fn a_failed_run_loads_the_models_again_next_time() {
+        let shared = with_models(FAILS);
+        run_on(&shared, FAILS);
+        assert_eq!(kept_models(&shared), [false; 2]);
     }
 
     #[test]
