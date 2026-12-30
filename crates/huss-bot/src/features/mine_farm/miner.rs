@@ -125,7 +125,7 @@ pub struct Free {
 }
 
 impl Free {
-    pub const USUAL: Self = Self {
+    const USUAL: Self = Self {
         side: f64::INFINITY,
         top: f64::NEG_INFINITY,
     };

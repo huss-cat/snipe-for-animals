@@ -29,6 +29,10 @@ const WORD_HEIGHTS: [f64; 2] = [60.0, 90.0];
 const COUNTDOWN_HEIGHTS: [f64; 4] = [180.0, 220.0, 260.0, 320.0];
 // The game draws the shop button and the bar with the items in pixels. From this width on they have their full size.
 const FULL_SIZE_FROM: f64 = 1280.0;
+const SHOP_WIDE: f64 = 140.0;
+const TOP_BAR: f64 = 64.0;
+// In window heights.
+const TANK_WIDE: f64 = 0.13;
 // Other sizes to try, in twentieths.
 const ITEM_SIZES: std::ops::RangeInclusive<u32> = 10..=40;
 // The sides of the white frame around the item in hand, in pixels, and how far above the lower edge they are.
@@ -158,8 +162,14 @@ fn has_press(frame: &Image, column: u32) -> bool {
     (0..PRESS_LOOKS).filter(is_golden).count() as f64 >= IS_PRESS * f64::from(PRESS_LOOKS)
 }
 
-pub fn free(_: &Image) -> Free {
-    Free::USUAL
+// The shop is at the left, the tank at the right, and Roblox has its own buttons at the top.
+pub fn free(frame: &Image) -> Free {
+    let height = f64::from(frame.height);
+    let covered = (SHOP_WIDE * bar_size(frame) / height).max(TANK_WIDE);
+    Free {
+        side: f64::from(frame.width) / 2.0 / height - covered,
+        top: TOP_BAR / height - 0.5,
+    }
 }
 
 fn bar_size(frame: &Image) -> f64 {
