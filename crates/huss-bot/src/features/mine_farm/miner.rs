@@ -1922,6 +1922,22 @@ mod tests {
     }
 
     #[test]
+    fn it_presses_again_when_it_slid_on_after_the_press() {
+        let mut world = World::new(1);
+        let mut miner = miner_at(&mut world, (PRESS.0, PRESS.1 - 1.0 * TILE));
+        let look = |world: &mut World, can_collect: bool| Look {
+            tank: 0.96,
+            can_collect,
+            ..world.seen()
+        };
+        assert!((0..10).any(|_| miner.next(&look(&mut world, true), LOOK).collects));
+        world.at.0 += 0.7 * TILE;
+        let is_on_its_way = (0..(1.5 / LOOK) as usize)
+            .any(|_| miner.next(&look(&mut world, false), LOOK).way != (0, 0));
+        assert!(is_on_its_way, "it waits for nothing");
+    }
+
+    #[test]
     fn it_stops_before_it_presses() {
         let mut world = World::new(1);
         let mut miner = miner_at(&mut world, (PRESS.0, PRESS.1 - 4.0 * TILE));
