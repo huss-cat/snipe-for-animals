@@ -2,7 +2,7 @@ use crate::actions::walk::Place;
 use crate::model::{Model, Part};
 use wda_core::{Image, Result};
 
-const MODEL: &[u8] = include_bytes!("../../../model/chest.onnx");
+const MODEL: &[u8] = include_bytes!("../../../model/chest-farm.onnx");
 const WIDTH: u32 = 1024;
 const TALL: u32 = 640;
 const WHOLE_WINDOW: Part = Part {
