@@ -1,7 +1,9 @@
 // The choice of the next crystal, and walking on while one still burns, follow the Snipe For Animals Macro
 // by Jackappleteam, https://github.com/jackappleteam/snipe-for-animals-macro, under the GPL-3.0 in LICENSE
 // beside this file.
-use super::map::{CRYSTALS, Field, HARD_TO_SEE, LIGHTS, Mine, PRESS, Spot, TILE, along, apart};
+use super::map::{
+    CRYSTALS, Field, HARD_TO_SEE, LIGHTS, Mine, PRESS, PRESS_MIDDLE, Spot, TILE, along, apart,
+};
 use super::place::{Kind, Pose};
 use super::tracker::Tracker;
 use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
@@ -105,6 +107,8 @@ const KNOWS_PLACE: f64 = 0.5;
 const KEEPS_PLACE: f64 = 0.25;
 const WANDERS_AHEAD: f64 = 8.0;
 const LONGEST_SCENE: f64 = 9.0;
+const SCENE_STARTS: f64 = 0.6;
+const SAME_PLACE: f64 = 0.02;
 // The flame takes a crystal down to this share of its size, evenly and in so many seconds. Then it breaks.
 const BREAKS_AT: f64 = 0.42;
 const WHOLE_MELTS_IN: f64 = 3.0;
@@ -841,6 +845,9 @@ impl Miner {
         if look.can_collect && self.goes_to_press {
             return (0, 0);
         }
+        if self.goes_to_press && way == (0, 0) {
+            return toward(pose.place(PRESS_MIDDLE));
+        }
         // While something burns, it goes on as far as the flame still reaches it, or a bit to the side.
         beside(way)
             .into_iter()
@@ -943,11 +950,7 @@ impl Miner {
         if self.burn.is_some() {
             return (0, 0);
         }
-        let far = to.0.hypot(to.1);
-        (
-            (to.0 / far * 1.3).round() as i32,
-            (to.1 / far * 1.3).round() as i32,
-        )
+        toward(to)
     }
 
     fn get_unstuck(&mut self, pose: Pose, has_hit: bool, is_standing: bool) -> bool {
@@ -999,6 +1002,17 @@ impl Miner {
                 .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA)
     }
 
+    // The scene of the press shows the mine from somewhere else.
+    fn sees_the_same(&self, look: &Look) -> bool {
+        let (before, now) = (seen_things(&self.last), seen_things(look));
+        let is_there = |&&(kind, place): &&(Kind, Place)| {
+            now.iter()
+                .any(|&(other, at)| other == kind && apart(at, place) < SAME_PLACE)
+        };
+        let same = before.iter().filter(is_there).count();
+        same > 1 && same * 2 > before.len()
+    }
+
     // It has to be sure of the way the camera looks, and then assumes that it turned as asked.
     fn straighten(&mut self) -> Option<f64> {
         let pose = self.pose?;
@@ -1025,7 +1039,10 @@ impl Miner {
         self.mine.reopen(self.now);
         // The press plays a scene. The character stands where it was afterwards, and the tank is empty.
         if let Some(pressed_at) = self.pressed_at {
-            if look.tank >= self.last.tank - 0.3 && self.now - pressed_at < LONGEST_SCENE {
+            let time = self.now - pressed_at;
+            let is_empty = look.tank < self.last.tank - 0.3;
+            let has_failed = time > SCENE_STARTS && self.sees_the_same(look);
+            if !is_empty && !has_failed && time < LONGEST_SCENE {
                 return Act::default();
             }
             self.pressed_at = None;
@@ -1093,9 +1110,11 @@ impl Miner {
             }
         };
         self.last = look.clone();
-        self.way = way;
         let is_worth_it = is_enough || look.is_closing && look.tank > 0.0;
-        let collects = look.can_collect && is_close_to_press && is_worth_it;
+        // It slides on for a moment, and at the edge the prompt is gone again before the press starts.
+        let is_standing = self.way == (0, 0);
+        let collects = look.can_collect && is_close_to_press && is_worth_it && is_standing;
+        self.way = way;
         if collects {
             self.pressed_at = Some(self.now);
             self.burn = None;
@@ -1112,6 +1131,12 @@ impl Miner {
             turns: None,
         }
     }
+}
+
+fn toward(place: Place) -> Way {
+    let far = place.0.hypot(place.1).max(f64::EPSILON);
+    let part = |one: f64| (one / far * 1.3).round() as i32;
+    (part(place.0), part(place.1))
 }
 
 // Where a crystal will be in the picture when the pointer gets there.
