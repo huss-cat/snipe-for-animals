@@ -1,0 +1,1253 @@
+// The choice of the next crystal, and walking on while one still burns, follow the Snipe For Animals Macro
+// by Jackappleteam, https://github.com/jackappleteam/snipe-for-animals-macro, under the GPL-3.0 in LICENSE
+// beside this file.
+use super::map::{CRYSTALS, Field, LIGHTS, Mine, PRESS, Spot, TILE, along, apart};
+use super::place::{Kind, Pose};
+use crate::actions::walk::{HeldBy, Pathfinder, Place, Walked, Way, moved};
+use std::f64::consts::PI;
+
+// In tiles a second.
+const SPEED: f64 = 5.8;
+// In window heights.
+const TILE_IN_PICTURE: f64 = 0.0466;
+// The flame gets 11.7 tiles far, to the middle of a crystal.
+const REACH: f64 = 11.0 * TILE;
+const STANDS_WITHIN: f64 = 10.7 * TILE;
+const TOO_CLOSE: f64 = 1.5 * TILE;
+const PRESS_FRONT: f64 = 1.3 * TILE;
+const PRESS_AREA: f64 = 6.0 * TILE;
+// The pointer never goes on the buttons at the sides, at the top or at the bottom.
+const AIM_SIDE: f64 = 0.62;
+const AIM_TOP: f64 = -0.42;
+const AIM_BOTTOM: f64 = 0.33;
+// A wall that close behind the character pushes the camera in, and then it sees nothing.
+const STANDS_INSIDE: f64 = 0.06;
+const STARTS_INSIDE: f64 = 0.03;
+const STARTS_CLEAR: f64 = 1.15;
+// The pointer takes a moment to get there.
+const POINTER_ARRIVES: f64 = 0.5;
+const CAMERA_ROOM: [f64; 3] = [1.0 * TILE, 2.0 * TILE, 3.0 * TILE];
+const IN_THE_DARK: u32 = 4;
+const SAME_CRYSTAL: f64 = 2.0 * TILE;
+const LOOKS_GONE: u32 = 4;
+const CLEAR_ROOM: f64 = 1.2;
+const MELTS_IN: f64 = 1.8;
+const LEAST_BURN: f64 = 1.0;
+const SHRINKS: f64 = 0.94;
+const NO_SHRINKING: f64 = 0.8;
+const LONGEST_BURN: f64 = 3.5;
+const UNSEEN_FOR: f64 = 0.17;
+// From the picture to the pointer. Until then the character has walked on.
+const POINTER_LATE: f64 = 0.13;
+const BAD_SPOT: f64 = 2.5 * TILE;
+const FLIES_FOR: f64 = 4.2;
+const A_CRYSTAL: f64 = 1.0 / 30.0;
+const FULL: f64 = 0.999;
+const WORTH_IT: f64 = 0.35;
+const LOOKS_AHEAD: usize = 7;
+const WIDE_LOOK: usize = 5;
+const NARROW_LOOK: usize = 3;
+const TURNS_FOR: f64 = 0.4;
+const WAITS_FOR_MORE: f64 = 5.0;
+const CLOSER: f64 = 5.0;
+const STEP_AHEAD: f64 = 1.2 * TILE;
+const HIT_AGAIN: f64 = 1.5;
+const SHUT_FOR: f64 = 90.0;
+const STUCK_AFTER: f64 = 1.6;
+const STUCK_WITHIN: f64 = 1.0 * TILE;
+const WAITS_AT_GOAL: f64 = 0.7;
+const TRIES_AGAIN: f64 = 6.0;
+const WANDERS_FOR: f64 = 2.0;
+const LONGEST_SCENE: f64 = 9.0;
+const SAME_WAY: f64 = 0.995;
+const GUESSES_AGREE: usize = 4;
+const REMEMBERS_FOR: f64 = 2.0;
+const ENOUGH_TO_TELL: f64 = 1.0;
+const RIGHT_PLACE: f64 = 0.4;
+const SURE_PLACE: f64 = 0.85;
+const LOOKS_AGAIN_FOR: f64 = 15.0;
+const LOST_WITHIN: f64 = 3.0;
+const LOST_FARTHER: f64 = 0.7;
+const NEARLY_GONE: f64 = 0.55;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Crystal {
+    pub middle: Place,
+    pub size: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Look {
+    pub crystals: Vec<Crystal>,
+    pub lights: Vec<Place>,
+    // From 0 to 1.
+    pub tank: f64,
+    pub can_collect: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Act {
+    pub way: Way,
+    pub jumps: bool,
+    pub burns: Option<Place>,
+    pub collects: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum There {
+    Unknown,
+    Yes,
+    Gone(f64),
+}
+
+struct Known {
+    there: There,
+    looks_gone: u32,
+    // When it last looked and the crystal wasn't there.
+    empty_at: f64,
+    skip_until: f64,
+    misses: u32,
+    bad: Vec<Spot>,
+    field: Field,
+}
+
+struct Burn {
+    known: Option<usize>,
+    at: Spot,
+    place: Place,
+    since: f64,
+    first: f64,
+    best: f64,
+    best_at: f64,
+    seen_at: f64,
+}
+
+pub struct Miner {
+    mine: Mine,
+    pose: Option<Pose>,
+    crystals: Vec<Known>,
+    press: Field,
+    // The size of the way from one crystal to where the flame gets the next one.
+    between: Vec<Vec<f64>>,
+    to_press: Vec<f64>,
+    made_for: (u32, i32),
+    path: Pathfinder,
+    now: f64,
+    last: Look,
+    way: Way,
+    burn: Option<Burn>,
+    goal: Option<usize>,
+    thought_at: f64,
+    flying: Vec<f64>,
+    goes_to_press: bool,
+    last_pose: Option<Pose>,
+    lost_at: f64,
+    // Where its steps took it since it lost its place.
+    stepped: Option<Pose>,
+    guesses: Vec<Pose>,
+    right: f64,
+    due: f64,
+    hit_at: f64,
+    stood: (Spot, f64),
+    at_goal_since: Option<f64>,
+    missed_at: f64,
+    pressed_at: Option<f64>,
+    wanders_until: f64,
+    wanders: u32,
+}
+
+// Most of them are back after 48 to 60 seconds, some only after 100.
+fn regrown(seconds: f64) -> f64 {
+    match seconds {
+        ..48.0 => 0.0,
+        ..60.0 => (seconds - 48.0) * 0.055,
+        ..95.0 => 0.66 + (seconds - 60.0) * 0.004,
+        _ => (0.8 + (seconds - 95.0) * 0.015).min(0.95),
+    }
+}
+
+fn is_aimable(place: Place) -> bool {
+    is_well_inside(place, 0.0)
+}
+
+fn is_well_inside(place: Place, edge: f64) -> bool {
+    place.0.abs() < AIM_SIDE - edge && (AIM_TOP + edge..AIM_BOTTOM - edge).contains(&place.1)
+}
+
+fn seen_things(look: &Look) -> Vec<(Kind, Place)> {
+    let crystals = look.crystals.iter().map(|one| (Kind::Crystal, one.middle));
+    let lights = look.lights.iter().map(|&place| (Kind::Light, place));
+    crystals.chain(lights).collect()
+}
+
+fn is_dark(mine: &Mine, at: Spot, yaw: f64) -> bool {
+    CAMERA_ROOM
+        .iter()
+        .any(|&far| mine.is_wall(along(at, yaw + PI, far)))
+}
+
+impl Miner {
+    pub fn new() -> Self {
+        let mine = Mine::new();
+        let known = |_| Known {
+            there: There::Unknown,
+            looks_gone: 0,
+            empty_at: 0.0,
+            skip_until: 0.0,
+            misses: 0,
+            bad: Vec::new(),
+            field: mine.field(&[], |_| 1),
+        };
+        Self {
+            pose: None,
+            crystals: (0..CRYSTALS.len()).map(known).collect(),
+            press: mine.field(&[], |_| 1),
+            between: Vec::new(),
+            to_press: Vec::new(),
+            made_for: (u32::MAX, 0),
+            path: Pathfinder::default(),
+            now: 0.0,
+            last: Look::default(),
+            way: (0, 0),
+            burn: None,
+            goal: None,
+            thought_at: f64::NEG_INFINITY,
+            flying: Vec::new(),
+            goes_to_press: false,
+            last_pose: None,
+            lost_at: 0.0,
+            stepped: None,
+            guesses: Vec::new(),
+            right: 0.0,
+            due: 0.0,
+            hit_at: f64::NEG_INFINITY,
+            stood: ((0.0, 0.0), 0.0),
+            at_goal_since: None,
+            missed_at: f64::NEG_INFINITY,
+            pressed_at: None,
+            wanders_until: 0.0,
+            wanders: 0,
+            mine,
+        }
+    }
+
+    // Everywhere the flame gets to a crystal from, with the crystal well inside the picture and the camera
+    // out of the walls.
+    fn field_to(&self, number: usize, yaw: f64) -> Field {
+        let crystal = CRYSTALS[number];
+        let known = &self.crystals[number];
+        let view = |at: Spot| Pose {
+            at,
+            ..self.pose.unwrap_or_else(|| Pose::level(at, yaw))
+        };
+        let goals: Vec<Spot> = [CLEAR_ROOM, 1.0]
+            .into_iter()
+            .map(|room| {
+                self.mine
+                    .squares_around(crystal, STANDS_WITHIN)
+                    .filter(|&at| {
+                        apart(at, crystal) > TOO_CLOSE
+                            && !self.mine.is_tight(at)
+                            && !is_dark(&self.mine, at, yaw)
+                            && self.mine.is_clear(at, crystal, room)
+                            && is_well_inside(view(at).place(crystal), STANDS_INSIDE)
+                            && known.bad.iter().all(|&bad| apart(bad, at) > BAD_SPOT)
+                    })
+                    .collect::<Vec<Spot>>()
+            })
+            .find(|goals| goals.len() > 3)
+            .unwrap_or_default();
+        self.way_field(&goals, yaw)
+    }
+
+    fn way_field(&self, goals: &[Spot], yaw: f64) -> Field {
+        self.mine.field(goals, |at| {
+            if is_dark(&self.mine, at, yaw) {
+                IN_THE_DARK
+            } else {
+                1
+            }
+        })
+    }
+
+    fn make_fields(&mut self, yaw: f64) {
+        let made_for = (self.mine.changes, (yaw.to_degrees() / 10.0).round() as i32);
+        if made_for == self.made_for {
+            return;
+        }
+        self.made_for = made_for;
+        for number in 0..self.crystals.len() {
+            self.crystals[number].field = self.field_to(number, yaw);
+        }
+        let front: Vec<Spot> = self.mine.squares_around(PRESS, PRESS_FRONT).collect();
+        self.press = self.way_field(&front, yaw);
+        let to_press = |&from: &Spot| self.mine.left(&self.press, from).unwrap_or(f64::INFINITY);
+        self.to_press = CRYSTALS.iter().map(to_press).collect();
+        let left = |from: Spot, known: &Known| self.mine.left(&known.field, from);
+        self.between = CRYSTALS
+            .iter()
+            .map(|&from| {
+                self.crystals
+                    .iter()
+                    .map(|known| left(from, known).unwrap_or(f64::INFINITY))
+                    .collect()
+            })
+            .collect();
+    }
+
+    // How far it walked is what the things it sees moved. With nothing in sight it goes by its keys.
+    fn walked(&self, look: &Look, seconds: f64) -> Place {
+        let middles = |look: &Look| {
+            look.crystals
+                .iter()
+                .map(|one| one.middle)
+                .collect::<Vec<_>>()
+        };
+        let kinds = [
+            (middles(&self.last), middles(look)),
+            (self.last.lights.clone(), look.lights.clone()),
+        ];
+        if kinds
+            .iter()
+            .any(|(before, after)| !before.is_empty() && !after.is_empty())
+        {
+            return moved(&kinds);
+        }
+        let (across, down) = (f64::from(self.way.0), f64::from(self.way.1));
+        let far = SPEED * TILE * seconds / across.hypot(down).max(1.0);
+        let pose = self.pose.unwrap_or_else(|| Pose::level((0.0, 0.0), 0.0));
+        let ahead =
+            Pose { yaw: 0.0, ..pose }.place((pose.at.0 + across * far, pose.at.1 - down * far));
+        (ahead.0, ahead.1)
+    }
+
+    fn find_place(&mut self, look: &Look, walked: Place, seconds: f64) {
+        let seen = seen_things(look);
+        if let Some(pose) = &mut self.pose {
+            pose.at = pose.spot(walked);
+            let right = pose.follow(&seen);
+            let lights = LIGHTS
+                .iter()
+                .filter(|&&spot| is_well_inside(pose.place(spot), 0.05))
+                .count();
+            let keeps = (-seconds / REMEMBERS_FOR).exp();
+            let due = seen.len().max(lights / 3);
+            self.right = self.right * keeps + right as f64 * seconds;
+            self.due = self.due * keeps + due as f64 * seconds;
+            if self.due > ENOUGH_TO_TELL && self.right < RIGHT_PLACE * self.due {
+                self.stepped = self.pose.take();
+                self.lost_at = self.now;
+            } else if self.right > SURE_PLACE * self.due {
+                self.last_pose = self.pose;
+            }
+        }
+        if self.pose.is_none() {
+            // Someone turned the camera, or the first guesses were wrong.
+            if self.now - self.lost_at > LOOKS_AGAIN_FOR {
+                self.last_pose = None;
+                self.stepped = None;
+                self.lost_at = self.now;
+            }
+            // One picture often fits somewhere else too. Only the right way comes up again and again.
+            if self.last_pose.is_none()
+                && let Some(guess) = Pose::find(&self.mine, &seen)
+            {
+                self.guesses.push(guess);
+                let same = |other: &&Pose| (other.yaw - guess.yaw).cos() > SAME_WAY;
+                if self.guesses.iter().filter(same).count() >= GUESSES_AGREE {
+                    self.last_pose = Some(guess);
+                    self.lost_at = self.now;
+                    self.guesses.clear();
+                }
+            }
+            if let Some(pose) = &mut self.stepped {
+                pose.at = pose.spot(walked);
+            }
+            let room = (LOST_WITHIN + (self.now - self.lost_at) * LOST_FARTHER) * TILE;
+            let near = self
+                .stepped
+                .and_then(|pose| pose.find_near(&self.mine, &seen, room));
+            let anywhere = || self.last_pose?.find_again(&self.mine, &seen);
+            self.pose = near.or_else(anywhere);
+            if self.pose.is_some() {
+                self.made_for = (u32::MAX, 0);
+                (self.right, self.due) = (0.0, 0.0);
+            }
+        }
+    }
+
+    fn see_crystals(&mut self, look: &Look, pose: Pose) {
+        let burning = self.burn.as_ref().and_then(|burn| burn.known);
+        for (number, known) in self.crystals.iter_mut().enumerate() {
+            let place = pose.place(CRYSTALS[number]);
+            if !is_aimable(place) || burning == Some(number) {
+                continue;
+            }
+            let is_seen = look
+                .crystals
+                .iter()
+                .any(|one| apart(pose.spot(one.middle), CRYSTALS[number]) < SAME_CRYSTAL);
+            if is_seen {
+                known.looks_gone = 0;
+                known.there = There::Yes;
+                continue;
+            }
+            // Smoke and the flame hide what is behind them.
+            let is_hidden = self
+                .burn
+                .as_ref()
+                .is_some_and(|burn| (burn.place.0 - place.0).hypot(burn.place.1 - place.1) < 0.15);
+            if is_hidden || look.lights.is_empty() && look.crystals.is_empty() {
+                continue;
+            }
+            known.looks_gone += 1;
+            if known.looks_gone >= LOOKS_GONE {
+                known.empty_at = self.now;
+            }
+            if known.looks_gone >= LOOKS_GONE && !matches!(known.there, There::Gone(_)) {
+                known.there = There::Gone(self.now - 20.0);
+            }
+        }
+    }
+
+    // How likely a crystal is there in so many seconds.
+    fn chance(&self, number: usize, seconds: f64) -> f64 {
+        let known = &self.crystals[number];
+        match known.there {
+            _ if known.skip_until > self.now + seconds => 0.0,
+            There::Yes => 1.0,
+            There::Unknown => 0.8,
+            There::Gone(since) => {
+                let empty = regrown(known.empty_at.max(since) - since);
+                ((regrown(self.now - since + seconds) - empty) / (1.0 - empty)).max(0.0)
+            }
+        }
+    }
+
+    // The crystals it can reach soonest, with the seconds until then and how likely they are there.
+    fn soonest(
+        &self,
+        from: impl Fn(usize) -> f64,
+        after: f64,
+        taken: &[usize],
+    ) -> Vec<(usize, f64, f64)> {
+        let mut near: Vec<(usize, f64, f64)> = (0..CRYSTALS.len())
+            .filter(|number| !taken.contains(number))
+            .filter_map(|number| {
+                let walk = from(number) / SPEED;
+                let chance = self.chance(number, after + walk);
+                (walk.is_finite() && chance >= WORTH_IT).then_some((number, walk, chance))
+            })
+            .collect();
+        near.sort_by(|one, other| one.1.total_cmp(&other.1));
+        near.truncate(if taken.len() < 3 {
+            WIDE_LOOK
+        } else {
+            NARROW_LOOK
+        });
+        near
+    }
+
+    fn needed(&self) -> f64 {
+        ((1.0 - self.last.tank) / A_CRYSTAL - self.flying.len() as f64).max(1.0)
+    }
+
+    // The most crystals a second that it can melt from here, a few crystals ahead.
+    fn best_rate(&self, at: usize, time: f64, melts: f64, taken: &mut Vec<usize>) -> f64 {
+        // The last one for this tank had better be close to the press.
+        if melts + 0.5 >= self.needed() {
+            return melts / (time + self.to_press[at] / SPEED);
+        }
+        if taken.len() >= LOOKS_AHEAD {
+            return melts / time;
+        }
+        let next = self.soonest(|number| self.between[at][number], time, taken);
+        let mut best: f64 = melts / (time + if next.is_empty() { WAITS_FOR_MORE } else { 0.0 });
+        for (rank, (number, walk, chance)) in next.into_iter().enumerate() {
+            taken.push(number);
+            let rate = self.best_rate(
+                number,
+                time + (walk + TURNS_FOR).max(MELTS_IN),
+                melts + chance,
+                taken,
+            );
+            taken.pop();
+            best = if rank == 0 { rate } else { best.max(rate) };
+        }
+        best
+    }
+
+    fn choose(&mut self, pose: Pose) {
+        self.thought_at = self.now;
+        let burning = self.burn.as_ref().and_then(|burn| burn.known);
+        let mut taken: Vec<usize> = burning.into_iter().collect();
+        let left = |number: usize| {
+            self.mine
+                .left(&self.crystals[number].field, pose.at)
+                .unwrap_or(f64::INFINITY)
+        };
+        let mut best: Option<(f64, usize)> = None;
+        for (number, walk, chance) in self.soonest(left, 0.0, &taken) {
+            taken.push(number);
+            let rate = self.best_rate(number, (walk + TURNS_FOR).max(MELTS_IN), chance, &mut taken);
+            taken.pop();
+            if best.is_none_or(|other| rate > other.0) {
+                best = Some((rate, number));
+            }
+        }
+        self.goal = best.map(|one| one.1);
+    }
+
+    fn start_burning(&mut self, look: &Look, pose: Option<Pose>) {
+        let mut best: Option<(f64, Burn)> = None;
+        for one in &look.crystals {
+            let view = pose.unwrap_or_else(|| Pose::level((0.0, 0.0), 0.0));
+            let at = view.spot(one.middle);
+            let far = apart(at, view.at);
+            if far > REACH || !is_well_inside(one.middle, STARTS_INSIDE) {
+                continue;
+            }
+            let known = pose.and_then(|_| {
+                (0..CRYSTALS.len()).find(|&number| apart(CRYSTALS[number], at) < SAME_CRYSTAL)
+            });
+            // Without a place on the table, everything in reach is worth a try.
+            if pose.is_some() {
+                let Some(number) = known else { continue };
+                let crystal = &self.crystals[number];
+                if crystal.skip_until > self.now
+                    || crystal
+                        .bad
+                        .iter()
+                        .any(|&bad| apart(bad, view.at) < BAD_SPOT)
+                    || !self.mine.is_clear(view.at, CRYSTALS[number], STARTS_CLEAR)
+                {
+                    continue;
+                }
+            }
+            let is_goal = known.is_some() && known == self.goal;
+            let cost = far / TILE - if is_goal { 3.0 } else { 0.0 };
+            if best.as_ref().is_none_or(|other| cost < other.0) {
+                best = Some((
+                    cost,
+                    Burn {
+                        known,
+                        at,
+                        place: one.middle,
+                        since: self.now,
+                        first: one.size,
+                        best: one.size,
+                        best_at: self.now,
+                        seen_at: self.now,
+                    },
+                ));
+            }
+        }
+        self.burn = best.map(|one| one.1);
+    }
+
+    fn keep_burning(&mut self, look: &Look, walked: Place) {
+        let Some(burn) = &mut self.burn else { return };
+        burn.place = (burn.place.0 - walked.0, burn.place.1 - walked.1);
+        let away = |one: &Crystal| (one.middle.0 - burn.place.0).hypot(one.middle.1 - burn.place.1);
+        let seen = look
+            .crystals
+            .iter()
+            .min_by(|one, other| away(one).total_cmp(&away(other)))
+            .filter(|one| away(one) < 0.07);
+        if let Some(one) = seen {
+            burn.place = one.middle;
+            burn.seen_at = self.now;
+            if one.size < burn.best * SHRINKS {
+                burn.best = one.size;
+                burn.best_at = self.now;
+            }
+        }
+        let time = self.now - burn.since;
+        let is_small = burn.best < NEARLY_GONE * burn.first;
+        let unseen_for = self.now - burn.seen_at;
+        let is_gone = unseen_for > UNSEEN_FOR && time > LEAST_BURN
+            || unseen_for > UNSEEN_FOR / 2.0 && is_small;
+        let patience = if burn.best < burn.first {
+            0.0
+        } else {
+            POINTER_ARRIVES
+        };
+        let is_stuck = self.now - burn.best_at > NO_SHRINKING + patience && unseen_for < UNSEEN_FOR;
+        let is_out = !is_aimable(burn.place);
+        if !is_gone && !is_stuck && !is_out && time < LONGEST_BURN {
+            return;
+        }
+        let (known, here) = (burn.known, self.pose.map(|pose| pose.at));
+        self.burn = None;
+        if is_gone {
+            self.flying.push(self.now);
+        }
+        let (Some(number), Some(here)) = (known, here) else {
+            self.missed_at = if is_gone { self.missed_at } else { self.now };
+            return;
+        };
+        if is_out && !is_gone {
+            return;
+        }
+        if !is_gone {
+            self.give_up(number, here);
+            return;
+        }
+        let crystal = &mut self.crystals[number];
+        crystal.there = There::Gone(self.now);
+        crystal.misses = 0;
+        crystal.bad.clear();
+        self.thought_at = f64::NEG_INFINITY;
+        if self.goal == known {
+            self.goal = None;
+        }
+    }
+
+    // Whether the flame still gets there after a step that way.
+    fn keeps(&self, pose: Pose, way: Way) -> bool {
+        let Some(burn) = &self.burn else { return true };
+        let next = Pose {
+            at: step_from(pose, way, STEP_AHEAD),
+            ..pose
+        };
+        let crystal = burn.known.map_or(burn.at, |number| CRYSTALS[number]);
+        let far = apart(next.at, crystal);
+        (far < REACH || far < apart(pose.at, crystal))
+            && self.mine.is_clear(next.at, crystal, 1.0)
+            && is_well_inside(next.place(crystal), STARTS_INSIDE)
+    }
+
+    fn way_along(&self, field: &Field, pose: Pose) -> Option<Way> {
+        let left = self.mine.left(field, pose.at)?;
+        if left < 0.6 {
+            return Some((0, 0));
+        }
+        let goal = (left - CLOSER).max(0.4);
+        let is_inside = !self.mine.is_open(pose.at);
+        self.path.way_to(
+            |place| {
+                let spot = pose.spot(place);
+                if self.mine.is_open(spot) {
+                    Some(if self.mine.is_tight(spot) { 2 } else { 1 })
+                } else {
+                    (is_inside && !self.mine.is_wall(spot)).then_some(8)
+                }
+            },
+            |place| {
+                self.mine
+                    .left(field, pose.spot(place))
+                    .is_some_and(|left| left <= goal)
+            },
+            f64::INFINITY,
+        )
+    }
+
+    fn walk(&mut self, look: &Look, pose: Pose) -> Way {
+        self.make_fields(pose.yaw);
+        // Another one on the way burned it already, or it isn't there after all.
+        let burning = self.burn.as_ref().and_then(|burn| burn.known);
+        let is_over = self.goal.is_some_and(|goal| {
+            if burning == Some(goal) {
+                return true;
+            }
+            let left = self
+                .mine
+                .left(&self.crystals[goal].field, pose.at)
+                .unwrap_or(0.0);
+            self.chance(goal, left / SPEED) < WORTH_IT
+        });
+        if !self.goes_to_press && (self.goal.is_none() || is_over) {
+            self.choose(pose);
+        }
+        let field = |miner: &Self| {
+            if miner.goes_to_press {
+                miner.way_along(&miner.press, pose)
+            } else {
+                let number = miner.goal?;
+                miner.way_along(&miner.crystals[number].field, pose)
+            }
+        };
+        let mut way = field(self);
+        if way.is_none() && self.path.forget_walls() {
+            way = field(self);
+        }
+        if way.is_none()
+            && let Some(number) = self.goal.take()
+        {
+            self.crystals[number].skip_until = self.now + 20.0;
+        }
+        let way = way.unwrap_or_default();
+        self.leave_what_does_not_burn(way, pose);
+        if look.can_collect && self.goes_to_press {
+            return (0, 0);
+        }
+        // While something burns, it goes on as far as the flame still reaches it, or a bit to the side.
+        beside(way)
+            .into_iter()
+            .find(|&way| self.keeps(pose, way))
+            .unwrap_or_default()
+    }
+
+    // It stands where the flame should get to the crystal, sees it, and still nothing burns.
+    fn leave_what_does_not_burn(&mut self, way: Way, pose: Pose) {
+        let waits_for = self
+            .goal
+            .filter(|_| way == (0, 0) && self.burn.is_none() && !self.goes_to_press);
+        let Some(number) = waits_for else {
+            self.at_goal_since = None;
+            return;
+        };
+        if self.now - *self.at_goal_since.get_or_insert(self.now) > WAITS_AT_GOAL {
+            self.at_goal_since = None;
+            if self.crystals[number].there == There::Yes {
+                self.give_up(number, pose.at);
+            } else {
+                self.crystals[number].there = There::Gone(match self.crystals[number].there {
+                    There::Gone(since) => since,
+                    _ => self.now - 20.0,
+                });
+                self.crystals[number].empty_at = self.now;
+                self.goal = None;
+            }
+        }
+    }
+
+    fn give_up(&mut self, number: usize, here: Spot) {
+        let crystal = &mut self.crystals[number];
+        crystal.misses += 1;
+        crystal.skip_until = self.now + if crystal.misses > 1 { 60.0 } else { 1.0 };
+        crystal.bad.push(here);
+        self.made_for = (u32::MAX, 0);
+        self.goal = self.goal.filter(|&goal| goal != number);
+        self.thought_at = f64::NEG_INFINITY;
+    }
+
+    // Straight at what it sees, until it knows where it is.
+    fn wander(&mut self, look: &Look, has_hit: bool) -> Way {
+        if has_hit {
+            self.wanders_until = self.now + WANDERS_FOR;
+            self.wanders += 1;
+        }
+        let away = |one: &Crystal| one.middle.0.hypot(one.middle.1);
+        let nearest = look
+            .crystals
+            .iter()
+            .min_by(|one, other| away(one).total_cmp(&away(other)))
+            .map(|one| one.middle)
+            .filter(|place| place.0.hypot(place.1) > 0.2 && self.now > self.wanders_until);
+        let to = nearest.unwrap_or_else(|| {
+            let turn = ((self.now / 4.0).floor() + f64::from(self.wanders)) * 2.4;
+            (turn.cos(), turn.sin())
+        });
+        if self.burn.is_some() {
+            return (0, 0);
+        }
+        let far = to.0.hypot(to.1);
+        (
+            (to.0 / far * 1.3).round() as i32,
+            (to.1 / far * 1.3).round() as i32,
+        )
+    }
+
+    fn get_unstuck(&mut self, pose: Pose, has_hit: bool, is_standing: bool) -> bool {
+        if apart(pose.at, self.stood.0) > STUCK_WITHIN || self.burn.is_some() || is_standing {
+            self.stood = (pose.at, self.now);
+        }
+        let is_stuck = self.now - self.stood.1 > STUCK_AFTER;
+        if !has_hit && !is_stuck {
+            return false;
+        }
+        let is_again = self.now - self.hit_at < HIT_AGAIN;
+        self.hit_at = self.now;
+        if is_again || is_stuck {
+            let ahead = step_from(pose, self.way, STEP_AHEAD);
+            self.mine.shut(ahead, self.now + SHUT_FOR);
+            self.path.forget_walls();
+            self.stood.1 = self.now;
+        }
+        true
+    }
+
+    pub fn next(&mut self, look: &Look, seconds: f64) -> Act {
+        self.now += seconds;
+        self.mine.reopen(self.now);
+        // The press plays a scene. The character stands where it was afterwards, and the tank is empty.
+        if let Some(pressed_at) = self.pressed_at {
+            if look.tank >= self.last.tank - 0.3 && self.now - pressed_at < LONGEST_SCENE {
+                return Act::default();
+            }
+            self.pressed_at = None;
+            self.goal = None;
+            self.stood = (self.stood.0, self.now);
+            self.flying.clear();
+            self.last = Look {
+                tank: look.tank,
+                ..Look::default()
+            };
+            self.way = (0, 0);
+        }
+        let walked = self.walked(look, seconds);
+        let has_hit = self.path.feel_walls(
+            Walked {
+                way: self.way,
+                moved: walked,
+                seconds,
+                speed: SPEED * TILE_IN_PICTURE,
+            },
+            HeldBy::Nothing,
+        );
+        self.find_place(look, walked, seconds);
+        let now = self.now;
+        self.flying.retain(|&since| now - since < FLIES_FOR);
+        if look.tank < self.last.tank - 0.3 {
+            self.flying.clear();
+        }
+        // What it just melted is on its way to the tank. When that fills it, it goes already.
+        self.goes_to_press = look.tank + self.flying.len() as f64 * A_CRYSTAL >= FULL;
+        let is_close_to_press = self
+            .pose
+            .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA);
+        self.keep_burning(look, walked);
+        if let Some(pose) = self.pose {
+            self.see_crystals(look, pose);
+        }
+        let has_just_missed = self.pose.is_none() && self.now - self.missed_at < TRIES_AGAIN;
+        if self.burn.is_none() && look.tank < FULL && !has_just_missed {
+            self.start_burning(look, self.pose);
+        }
+        let (way, jumps) = match self.pose {
+            Some(pose) => {
+                let jumps = self.get_unstuck(pose, has_hit, self.way == (0, 0));
+                (self.walk(look, pose), jumps)
+            }
+            None => (self.wander(look, has_hit), has_hit),
+        };
+        self.last = look.clone();
+        self.way = way;
+        let collects = look.can_collect && is_close_to_press && look.tank >= FULL;
+        if collects {
+            self.pressed_at = Some(self.now);
+            self.burn = None;
+            return Act {
+                collects,
+                ..Act::default()
+            };
+        }
+        Act {
+            way,
+            jumps,
+            burns: self.burn.as_ref().map(|burn| ahead_of(burn.place, way)),
+            collects,
+        }
+    }
+}
+
+// Where a crystal will be in the picture when the pointer gets there.
+fn ahead_of(place: Place, way: Way) -> Place {
+    let (across, down) = (f64::from(way.0), f64::from(way.1));
+    let far = SPEED * TILE_IN_PICTURE * POINTER_LATE / across.hypot(down).max(1.0);
+    (place.0 - across * far, place.1 - down * far)
+}
+
+fn step_from(pose: Pose, way: Way, far: f64) -> Spot {
+    if way == (0, 0) {
+        return pose.at;
+    }
+    along(
+        pose.at,
+        pose.yaw + f64::from(way.0).atan2(f64::from(-way.1)),
+        far,
+    )
+}
+
+// The way itself, then the ones at 45 degrees to it.
+fn beside(way: Way) -> Vec<Way> {
+    if way == (0, 0) {
+        return vec![way];
+    }
+    let turned = |sign: i32| {
+        let side = (-way.1 * sign, way.0 * sign);
+        ((way.0 + side.0).signum(), (way.1 + side.1).signum())
+    };
+    vec![way, turned(1), turned(-1)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::map::HIGH_CRYSTALS;
+    use super::*;
+
+    const LOOK: f64 = 1.0 / 30.0;
+    // From the key to the picture that shows it.
+    const LATE: usize = 4;
+    // In every recording the camera looked this way.
+    const REAL_YAW: f64 = 351.0;
+    const PUSHED_IN: f64 = 2.3 * TILE;
+    const TABLE_OFF: f64 = 0.4 * TILE;
+    const TRUE_REACH: f64 = 11.7 * TILE;
+    const TRUE_MELT: f64 = 1.6;
+    const LITERS: f64 = 1.0 / 30.0;
+    const PRESS_SCENE: f64 = 6.0;
+    const COLLECT_WITHIN: f64 = 3.0 * TILE;
+    const POINTER_SPEED: f64 = 3.0;
+    const POINTED: f64 = 0.045;
+    const BODY: f64 = 0.4 * TILE;
+    const HIDDEN_THINGS: usize = 14;
+    const NEVER_MELT: usize = 2;
+
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+        }
+
+        fn between(&mut self, low: f64, high: f64) -> f64 {
+            low + (high - low) * self.roll()
+        }
+    }
+
+    struct World {
+        mine: Mine,
+        true_crystals: Vec<Spot>,
+        true_high: Vec<Spot>,
+        true_lights: Vec<Spot>,
+        things: Vec<Spot>,
+        stubborn: Vec<usize>,
+        at: Spot,
+        yaw: f64,
+        now: f64,
+        // How much of each crystal is there, and when a melted one is back.
+        crystals: Vec<(f64, f64)>,
+        flying: Vec<f64>,
+        tank: f64,
+        scene_until: f64,
+        empties: bool,
+        pointer: Place,
+        dice: Dice,
+        tanks: Vec<f64>,
+        tank_since: f64,
+        melted_at: f64,
+        still: (Spot, f64),
+        longest_still: (f64, f64, Spot),
+        flame: Option<Place>,
+        jumped_at: f64,
+        melted: u32,
+    }
+
+    impl World {
+        fn new(seed: u64) -> Self {
+            let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let mine = Mine::new();
+            let start = (-0.1, -0.75);
+            let mut things = Vec::new();
+            while things.len() < HIDDEN_THINGS {
+                let spot = (dice.between(-2.2, 2.4), dice.between(-1.0, 3.0));
+                if mine.is_open(spot) && apart(spot, start) > 0.2 && apart(spot, PRESS) > 0.2 {
+                    things.push(spot);
+                }
+            }
+            let stubborn = (0..NEVER_MELT)
+                .map(|_| (dice.roll() * CRYSTALS.len() as f64) as usize)
+                .collect();
+            let yaw = REAL_YAW.to_radians();
+            let mut moved = |spots: &[Spot]| -> Vec<Spot> {
+                let off = TABLE_OFF;
+                spots
+                    .iter()
+                    .map(|spot| {
+                        (
+                            spot.0 + dice.between(-off, off),
+                            spot.1 + dice.between(-off, off),
+                        )
+                    })
+                    .collect()
+            };
+            let (true_crystals, true_high, true_lights) =
+                (moved(&CRYSTALS), moved(&HIGH_CRYSTALS), moved(&LIGHTS));
+            Self {
+                true_crystals,
+                true_high,
+                true_lights,
+                mine,
+                things,
+                stubborn,
+                at: start,
+                yaw,
+                now: 0.0,
+                crystals: vec![(1.0, 0.0); CRYSTALS.len()],
+                flying: Vec::new(),
+                tank: 0.0,
+                scene_until: 0.0,
+                empties: false,
+                pointer: (0.0, 0.0),
+                dice,
+                tanks: Vec::new(),
+                tank_since: 0.0,
+                melted_at: 0.0,
+                still: (start, 0.0),
+                longest_still: (0.0, 0.0, start),
+                flame: None,
+                jumped_at: -10.0,
+                melted: 0,
+            }
+        }
+
+        // The ceiling is higher in one place than in another.
+        fn pose(&self) -> Pose {
+            let share = 1.0 + 0.05 * (self.at.0 * 2.3).sin() * (self.at.1 * 1.9).cos();
+            Pose::new(self.at, self.yaw, share)
+        }
+
+        fn is_pushed_in(&self) -> bool {
+            let back = along(self.at, self.yaw + PI, PUSHED_IN);
+            self.mine.is_wall(back) || self.mine.is_wall(self.at)
+        }
+
+        fn is_free(&self, at: Spot) -> bool {
+            let is_over = self.now - self.jumped_at < 0.6;
+            self.mine.is_open(at)
+                && self
+                    .things
+                    .iter()
+                    .all(|&thing| is_over || apart(thing, at) > 0.6 * TILE + BODY)
+        }
+
+        fn seen(&mut self) -> Look {
+            let mut look = Look {
+                tank: self.tank,
+                can_collect: apart(self.at, PRESS) < COLLECT_WITHIN,
+                ..Look::default()
+            };
+            if self.now < self.scene_until || self.is_pushed_in() {
+                look.can_collect = false;
+                return look;
+            }
+            let pose = self.pose();
+            let flame = self.flame;
+            let mut see = |spot: Spot, share: f64| {
+                let place = pose.place(spot);
+                let is_behind = place.1 > 0.36 && place.0.abs() < 0.45;
+                let is_in = place.0.abs() < 0.76 && place.1.abs() < 0.48 && !is_behind;
+                let is_smoky =
+                    flame.is_some_and(|flame| (flame.0 - place.0).hypot(flame.1 - place.1) < 0.08);
+                let least = if is_smoky { 0.35 } else { share };
+                let off = (
+                    self.dice.between(-0.006, 0.006),
+                    self.dice.between(-0.006, 0.006),
+                );
+                (is_in && self.dice.roll() > least).then_some((place.0 + off.0, place.1 + off.1))
+            };
+            for (number, &spot) in self.true_crystals.iter().enumerate() {
+                let size = self.crystals[number].0;
+                if size > 0.0 {
+                    look.crystals.extend(see(spot, 0.08).map(|middle| Crystal {
+                        middle,
+                        size: size * 0.11,
+                    }));
+                }
+            }
+            for &spot in &self.true_high {
+                look.crystals
+                    .extend(see(spot, 0.08).map(|middle| Crystal { middle, size: 0.11 }));
+            }
+            for &spot in &self.true_lights {
+                look.lights.extend(see(spot, 0.2));
+                // Now and then it takes a lamp for a crystal.
+                look.crystals
+                    .extend(see(spot, 0.995).map(|middle| Crystal { middle, size: 0.09 }));
+            }
+            look
+        }
+
+        fn melt(&mut self, burns: Option<Place>) {
+            self.flame = burns;
+            let Some(to) = burns else { return };
+            let (across, down) = (to.0 - self.pointer.0, to.1 - self.pointer.1);
+            let far = across.hypot(down);
+            let share = (POINTER_SPEED * LOOK / far.max(1e-9)).min(1.0);
+            self.pointer = (
+                self.pointer.0 + across * share,
+                self.pointer.1 + down * share,
+            );
+            let pose = self.pose();
+            let hit = (0..CRYSTALS.len()).find(|&number| {
+                let place = pose.place(self.true_crystals[number]);
+                (place.0 - self.pointer.0).hypot(place.1 - self.pointer.1) < POINTED
+                    && self.crystals[number].0 > 0.0
+                    && !self.stubborn.contains(&number)
+                    && apart(self.at, self.true_crystals[number]) < TRUE_REACH
+                    && self.mine.is_clear(self.at, self.true_crystals[number], 1.0)
+            });
+            let Some(number) = hit else {
+                return;
+            };
+            self.melted_at = self.now;
+            self.crystals[number].0 -= 0.6 * LOOK / TRUE_MELT;
+            if self.crystals[number].0 <= 0.4 {
+                let roll = self.dice.roll();
+                let back = if roll < 0.66 {
+                    self.dice.between(48.0, 60.0)
+                } else {
+                    self.dice.between(60.0, 100.0)
+                };
+                self.crystals[number] = (0.0, self.now + back);
+                self.flying.push(self.now + 3.0);
+                self.melted += 1;
+            }
+        }
+
+        fn act(&mut self, act: Act) {
+            self.now += LOOK;
+            for crystal in &mut self.crystals {
+                if crystal.0 <= 0.0 && self.now > crystal.1 {
+                    *crystal = (1.0, 0.0);
+                }
+            }
+            let landed = self.flying.iter().filter(|&&at| at <= self.now).count();
+            self.tank = (self.tank + landed as f64 * LITERS).min(1.0);
+            let now = self.now;
+            self.flying.retain(|&at| at > now);
+            if self.empties && self.now > self.scene_until - 0.2 {
+                self.empties = false;
+                self.tank = 0.0;
+            }
+            if self.now < self.scene_until {
+                self.still = (self.at, self.now);
+                self.melted_at = self.now;
+                return;
+            }
+            if act.collects && apart(self.at, PRESS) < COLLECT_WITHIN {
+                self.tanks.push(self.now + PRESS_SCENE - self.tank_since);
+                self.tank_since = self.now + PRESS_SCENE;
+                self.scene_until = self.now + PRESS_SCENE;
+                self.empties = true;
+                return;
+            }
+            if act.jumps && self.now - self.jumped_at > 0.9 {
+                self.jumped_at = self.now;
+            }
+            if act.way != (0, 0) {
+                let turn = self.yaw + f64::from(act.way.0).atan2(f64::from(-act.way.1));
+                let far = SPEED * TILE * LOOK;
+                let (across, up) = (far * turn.sin(), far * turn.cos());
+                for step in [(across, 0.0), (0.0, up)] {
+                    let next = (self.at.0 + step.0, self.at.1 + step.1);
+                    if self.is_free(next) {
+                        self.at = next;
+                    }
+                }
+            }
+            self.melt(act.burns);
+            if apart(self.at, self.still.0) > 1.0 * TILE || self.now - self.melted_at < 0.1 {
+                self.still = (self.at, self.now);
+            }
+            let stood = self.now - self.still.1;
+            if stood > self.longest_still.0 {
+                self.longest_still = (stood, self.now, self.at);
+            }
+        }
+    }
+
+    fn visit(seed: u64, seconds: f64) -> World {
+        let mut world = World::new(seed);
+        let mut miner = Miner::new();
+        let mut late = vec![Act::default(); LATE];
+        while world.now < seconds {
+            let look = world.seen();
+            late.push(miner.next(&look, LOOK));
+            let act = late.remove(0);
+            world.act(act);
+        }
+        world
+    }
+
+    fn setting(name: &str, usual: u32) -> u32 {
+        std::env::var(name).map_or(usual, |value| value.parse().expect("a whole number"))
+    }
+
+    // The bar for a release is 120 s for a tank and never 3 s in one place without melting. This only holds
+    // what works so far. VISITS and MINUTES make it longer, and --nocapture shows every visit.
+    #[test]
+    fn it_fills_tanks_and_never_gets_lost_for_good() {
+        let (visits, minutes) = (setting("VISITS", 4), setting("MINUTES", 7));
+        let worlds: Vec<World> = std::thread::scope(|scope| {
+            let visits: Vec<_> = (1..=visits)
+                .map(|seed| scope.spawn(move || visit(u64::from(seed), f64::from(minutes) * 60.0)))
+                .collect();
+            let end = |visit: std::thread::ScopedJoinHandle<_>| visit.join().expect("a visit");
+            visits.into_iter().map(end).collect()
+        });
+        for world in &worlds {
+            let average = world.tanks.iter().sum::<f64>() / world.tanks.len() as f64;
+            let slowest = world.tanks.iter().copied().fold(0.0, f64::max);
+            let (stood, at, spot) = world.longest_still;
+            println!(
+                "{} tanks, {average:.0} s on average, {slowest:.0} s the slowest, {} melted, \
+                 stood still for {stood:.1} s at {at:.0} s at {spot:.2?}",
+                world.tanks.len(),
+                world.melted,
+            );
+        }
+        let tanks: Vec<f64> = worlds
+            .iter()
+            .flat_map(|world| world.tanks.clone())
+            .collect();
+        let average = tanks.iter().sum::<f64>() / tanks.len() as f64;
+        assert!(average < 165.0, "{average:.0} s for a tank");
+        assert!(
+            worlds.iter().all(|world| world.tanks.len() >= 2),
+            "got lost"
+        );
+    }
+
+    // What the model saw in two recordings at low graphics, five looks a second: the recording, the number
+    // of the look, and then the kind, the middle and the size of each thing in window heights.
+    #[test]
+    fn it_finds_its_place_in_the_recordings_at_low_graphics() {
+        let mut recordings: Vec<(&str, Vec<Look>)> = Vec::new();
+        for line in include_str!("low-graphics.txt").lines() {
+            let mut words = line.split_whitespace();
+            let name = words.next().expect("a recording");
+            let numbers: Vec<f64> = words
+                .skip(1)
+                .map(|word| word.parse().expect("a number"))
+                .collect();
+            let mut look = Look::default();
+            for thing in numbers.as_chunks::<4>().0 {
+                let middle = (thing[1], thing[2]);
+                match thing[0] as u32 {
+                    0 => look.crystals.push(Crystal {
+                        middle,
+                        size: thing[3],
+                    }),
+                    1 => look.lights.push(middle),
+                    _ => {}
+                }
+            }
+            if recordings.last().is_none_or(|last| last.0 != name) {
+                recordings.push((name, Vec::new()));
+            }
+            recordings.last_mut().expect("a recording").1.push(look);
+        }
+        let (mut starts, mut right) = (0, 0);
+        for (_, looks) in recordings {
+            for start in (0..looks.len()).step_by(100) {
+                let mut miner = Miner::new();
+                let found = looks[start..].iter().take(300).find_map(|look| {
+                    miner.now += 0.2;
+                    miner.find_place(look, (0.0, 0.0), 0.2);
+                    miner.pose
+                });
+                starts += 1;
+                let is_right = |pose: Pose| (pose.yaw - REAL_YAW.to_radians()).cos() > 0.98;
+                right += u32::from(found.is_some_and(is_right));
+            }
+        }
+        println!("the right way after {right} of {starts} starts");
+        assert!(right * 10 >= starts * 8, "only {right} of {starts}");
+    }
+}

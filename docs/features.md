@@ -68,6 +68,17 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 - It turns the view so that it looks down from above. Leave the camera alone during a round.
 - Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
 
+## Mine farm
+
+Mine farm isn't finished and isn't in Huss yet. [Mine farm](mine-farm.md) says what is left.
+
+**It works only at Low graphics.** Set Graphics Quality to the lowest step in Roblox's settings before you turn it on. At higher settings the crystals look different, and Huss misses many of them.
+
+Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the tank is full, presses the tank into coins, and goes on until the mine closes. It never buys anything.
+
+- Turn shift lock off, and leave the camera alone. It looks down from above.
+- The mine closes for good on January 2, 2027 at 14:00 CET.
+
 ## Settings
 
 **Zone** and **Minimum rarity** are the same choices as in the Auto catch picker.

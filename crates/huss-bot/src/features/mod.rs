@@ -9,6 +9,9 @@ mod animal_farm;
 mod auto_train;
 pub(crate) mod chest_farm;
 mod index_hunt;
+// Only its tests run so far. Nothing plays it yet, see docs/mine-farm.md.
+#[cfg(test)]
+mod mine_farm;
 mod mystery_farm;
 pub(crate) mod rare_spawns;
 mod rarity_hunt;
