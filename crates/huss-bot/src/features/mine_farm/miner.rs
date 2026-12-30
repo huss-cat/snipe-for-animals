@@ -1270,6 +1270,7 @@ mod tests {
         jumped_at: f64,
         smoke_until: f64,
         melted: u32,
+        is_ideal: bool,
     }
 
     impl World {
@@ -1334,6 +1335,21 @@ mod tests {
                 jumped_at: -10.0,
                 smoke_until: 0.0,
                 melted: 0,
+                is_ideal: false,
+            }
+        }
+
+        // Nothing is left to luck, so only the way round counts.
+        fn ideal(at: Spot) -> Self {
+            Self {
+                at,
+                true_crystals: CRYSTALS.to_vec(),
+                true_high: HIGH_CRYSTALS.to_vec(),
+                true_lights: LIGHTS.to_vec(),
+                things: Vec::new(),
+                stubborn: Vec::new(),
+                is_ideal: true,
+                ..Self::new(1)
             }
         }
 
@@ -1374,8 +1390,9 @@ mod tests {
             }
             let pose = self.pose();
             let flame = self.flame;
+            let is_ideal = self.is_ideal;
             // Now and then the smoke hides the crystal for a while.
-            if self.now > self.smoke_until + 0.3 && self.dice.roll() < SMOKES * LOOK {
+            if !is_ideal && self.now > self.smoke_until + 0.3 && self.dice.roll() < SMOKES * LOOK {
                 self.smoke_until = self.now + self.dice.between(0.2, 0.6);
             }
             let is_thick = self.now < self.smoke_until;
@@ -1386,6 +1403,7 @@ mod tests {
                 let is_smoky =
                     flame.is_some_and(|flame| (flame.0 - place.0).hypot(flame.1 - place.1) < 0.08);
                 let least = match is_smoky {
+                    _ if is_ideal => share.floor(),
                     true if is_thick => 1.0,
                     true => 0.35,
                     false => share,
@@ -1400,7 +1418,7 @@ mod tests {
                 let size = self.crystals[number].0;
                 // It misses these for seconds at a time.
                 let phase = (self.now * 0.7 + number as f64 * 0.37).sin();
-                let is_missed = HARD_TO_SEE.contains(&number) && phase < 0.6;
+                let is_missed = !is_ideal && HARD_TO_SEE.contains(&number) && phase < 0.6;
                 if size > 0.0 && !is_missed {
                     look.crystals.extend(see(spot, 0.08).map(|middle| Crystal {
                         middle,
@@ -1412,11 +1430,12 @@ mod tests {
                 look.crystals
                     .extend(see(spot, 0.08).map(|middle| Crystal { middle, size: 0.11 }));
             }
+            let wrong = if is_ideal { 1.0 } else { 0.995 };
             for &spot in &self.true_lights {
                 look.lights.extend(see(spot, 0.2));
                 // Now and then it takes a lamp for a crystal.
                 look.crystals
-                    .extend(see(spot, 0.995).map(|middle| Crystal { middle, size: 0.09 }));
+                    .extend(see(spot, wrong).map(|middle| Crystal { middle, size: 0.09 }));
             }
             look
         }
@@ -1446,7 +1465,7 @@ mod tests {
             self.melted_at = self.now;
             self.crystals[number].0 -= TRUE_MELT * LOOK;
             if self.crystals[number].0 <= TRUE_BREAK {
-                let roll = self.dice.roll();
+                let roll = if self.is_ideal { 0.8 } else { self.dice.roll() };
                 let back = grown_back(roll);
                 self.crystals[number] = (0.0, self.now + back);
                 self.flying.push(self.now + 3.0);
@@ -1546,6 +1565,24 @@ mod tests {
 
     fn setting(name: &str, usual: u32) -> u32 {
         std::env::var(name).map_or(usual, |value| value.parse().expect("a whole number"))
+    }
+
+    // It went from one crystal to the next best one, back and forth, and then needed 112 seconds here.
+    #[test]
+    fn it_knows_a_short_way_round() {
+        let runs = [ENTRANCE, (1.0, 1.2), (1.9, 0.0), (-1.0, 0.1)].map(|start| {
+            std::thread::spawn(move || {
+                let mut world = World::ideal(start);
+                play(&mut world, 250.0);
+                world.tanks
+            })
+        });
+        let tanks: Vec<f64> = runs
+            .into_iter()
+            .flat_map(|run| run.join().expect("a visit"))
+            .collect();
+        let average = tanks.iter().sum::<f64>() / tanks.len() as f64;
+        assert!(average < 107.0, "{average:.1} s: {tanks:.0?}");
     }
 
     // On a busy computer the picture shows what the keys did a quarter of a second ago.
