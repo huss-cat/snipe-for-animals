@@ -32,6 +32,9 @@ This file records the current design language and changes with it. When a rule h
 - **What changes moves once, in its own place: numbers roll, status text slides, a started row fades in, a pressed key dips and an error shakes once. Nothing moves while nothing changes.**
   Why: changes that snapped in one frame felt rough, but the card sits over the game all session, so constant movement would distract.
 
+- **Settings are grouped by the feature they are for. Each group starts with its name and a hairline beside it. A setting that two features use gets a group that names both.**
+  Why: in one long list, players couldn't tell which feature a setting changes.
+
 - **In Settings, a setting with many options (such as the 19 zones) is one row showing the current value and a chevron. Its options open inline below the row on click and close when one is picked. Never show the full option grid by default.**
   Why: with every option list closed, Settings should fit its window without scrolling. An open list may scroll.
 

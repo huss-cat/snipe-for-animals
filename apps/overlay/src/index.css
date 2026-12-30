@@ -782,7 +782,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 48px;
+  height: 46px;
   padding: 0 0 0 14px;
   color: var(--fg-2);
 }
@@ -805,10 +805,23 @@ body {
   line-height: 18px;
   color: var(--bad);
 }
-.rule {
+.section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding-left: 14px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.section::after {
+  content: "";
+  flex: 1;
   height: 1px;
-  margin: 6px 0 6px 14px;
   background: var(--line);
+}
+section + section > .section {
+  margin-top: 8px;
 }
 .seg {
   min-width: 0;
