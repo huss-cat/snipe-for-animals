@@ -256,6 +256,22 @@ mod tests {
         }
     }
 
+    // The bar with the items and the countdown keep their size in pixels, so a resized picture isn't the same.
+    #[test]
+    fn ocr_everything_is_found_in_small_and_in_large_windows() {
+        for (name, left) in [
+            ("mine-916x616.jpg", Some(150)),
+            ("mine-1038x775.jpg", Some(148)),
+            ("mine-1294x727.jpg", Some(144)),
+            ("mine-collect-2560.jpg", None),
+        ] {
+            let frame = load(name);
+            assert!(in_mine(&frame), "{name}");
+            assert!(has_item_in_hand(&frame), "{name}");
+            assert_eq!(closes_in(&frame).expect("a frame"), left, "{name}");
+        }
+    }
+
     #[test]
     fn the_mine_the_tunnel_and_the_plot_are_told_apart() {
         for (name, mine, tunnel) in [
