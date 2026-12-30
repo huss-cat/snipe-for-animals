@@ -6,6 +6,7 @@ ignorePatterns = [
   "apps/*/src-tauri/gen",
   "apps/overlay/dist",
   "apps/web/src/routeTree.gen.ts",
+  "apps/overlay/src/snapshots.gen.ts",
   ".cloudflare",
 ]
 
@@ -122,5 +123,6 @@ ignorePatterns = [
   "apps/*/src-tauri/gen",
   "apps/overlay/dist",
   "apps/web/src/routeTree.gen.ts",
+  "apps/overlay/src/snapshots.gen.ts",
   ".cloudflare",
 ]

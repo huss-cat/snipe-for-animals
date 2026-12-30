@@ -3254,4 +3254,112 @@ pub(crate) mod tests {
             Some(FIRST)
         );
     }
+
+    fn samples() -> Vec<Snapshot> {
+        let version = || "1.2.3".to_owned();
+        let updates = [
+            UpdateState::None,
+            UpdateState::Downloading { percent: None },
+            UpdateState::Downloading { percent: Some(40) },
+            UpdateState::Ready { version: version() },
+            UpdateState::Installing { version: version() },
+            UpdateState::Failed { version: version() },
+        ];
+        let roblox = [
+            RobloxState::Missing,
+            RobloxState::Reopening,
+            RobloxState::Unfocused,
+            RobloxState::Focused,
+        ];
+        let states = [
+            FeatureState::Off,
+            FeatureState::On,
+            FeatureState::Running,
+            FeatureState::Paused,
+        ];
+        let menus = [None, Some(Menu::Targets), Some(Menu::Settings)];
+        let sizes = [Size::Small, Size::Medium, Size::Large];
+        let watches = [
+            None,
+            Some(Watch::Watching),
+            Some(Watch::RobloxClosed),
+            Some(Watch::CantWatch),
+        ];
+        updates
+            .into_iter()
+            .enumerate()
+            .map(|(index, update)| {
+                let is_filled = index % 2 == 1;
+                Snapshot {
+                    roblox: roblox[index % roblox.len()],
+                    features: vec![FeatureSnapshot {
+                        id: "auto-catch",
+                        name: "Auto catch",
+                        hotkey: "F7".to_owned(),
+                        state: states[index % states.len()],
+                        stats: is_filled.then_some(StatsSnapshot {
+                            label: "Mysteries",
+                            count: 2,
+                            tries: (index == 1).then_some(Tally {
+                                count: 41,
+                                unit: Unit {
+                                    one: "snipe",
+                                    other: "snipes",
+                                },
+                            }),
+                            run_seconds: 4320,
+                        }),
+                        status: "Sniping in Snow".to_owned(),
+                        error: is_filled.then(|| "Never hit an animal".to_owned()),
+                        hotkey_taken: is_filled,
+                        target: 0,
+                        targets: vec![TargetSnapshot {
+                            id: "mystery-farm",
+                            name: "Mystery",
+                            goal: "Mystery animals",
+                            choice_name: "Zone",
+                            choices: &["Farm", "Forest"],
+                            choice: 1,
+                        }],
+                    }],
+                    settings: SettingsSnapshot {
+                        open: menus[index % menus.len()],
+                        binding: is_filled.then_some("auto-catch"),
+                        size: sizes[index % sizes.len()],
+                        equip: EverySnapshot::new(&EQUIP_EVERY, 1),
+                        rejoin: EverySnapshot::new(&REJOIN_HOURS, 0),
+                        rare_spawns: RareSpawns {
+                            hunt: true,
+                            lucky_for: vec!["ASCENDED".to_owned()],
+                            left_on: is_filled,
+                        },
+                        lucky_rarities: &LUCKY_RARITIES,
+                    },
+                    watch: watches[index % watches.len()],
+                    online: is_filled.then_some(128),
+                    update,
+                    are_hotkeys_reset: is_filled,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_card_knows_every_field_the_snapshot_sends() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../apps/overlay/src/snapshots.gen.ts"
+        );
+        let json = serde_json::to_string_pretty(&samples()).expect("serializes");
+        let now = format!(
+            "import type {{ Snapshot }} from \"./model\";\n\nexport const snapshots = {json} as const satisfies readonly Snapshot[];\n"
+        );
+        let before = std::fs::read_to_string(path).unwrap_or_default();
+        if before.replace("\r\n", "\n") != now {
+            std::fs::write(path, now).expect("writes the samples");
+            panic!(
+                "The snapshot changed. Update model.ts until `bun run typecheck` passes, then commit {path}"
+            );
+        }
+    }
 }
