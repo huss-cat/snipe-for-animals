@@ -1513,7 +1513,7 @@ mod tests {
         );
         let stood = worlds.iter().map(|world| world.longest_still.0);
         let stood = stood.fold(0.0, f64::max);
-        assert!(stood < 15.0, "stood still for {stood:.0} s");
+        assert!(stood < 6.0, "stood still for {stood:.0} s");
     }
 
     // What the model saw in two recordings at low graphics, five looks a second: the recording, the number
