@@ -202,3 +202,60 @@ fn time_in(line: &str) -> Option<u64> {
     let (minutes, seconds) = (digits(minutes)?, digits(seconds)?);
     (minutes < 5 && seconds < 60).then_some(minutes * 60 + seconds)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use huss_fixtures::{at_sizes, load};
+
+    #[test]
+    fn ocr_the_tank_is_read_at_every_size() {
+        for (name, least, most) in [
+            ("mine-tank-empty.jpg", 0.0, 0.0),
+            ("mine-above.jpg", 0.33, 0.41),
+            ("mine-tank-full.jpg", 1.0, 1.0),
+        ] {
+            for frame in at_sizes(name) {
+                let level = tank(&frame).expect("a readable frame");
+                assert!(
+                    level.is_some_and(|level| (least..=most).contains(&level)),
+                    "{name} at {}: {level:?}",
+                    frame.width
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_mine_the_tunnel_and_the_plot_are_told_apart() {
+        for (name, mine, tunnel) in [
+            ("mine-above.jpg", true, false),
+            ("mine-tunnel.jpg", false, true),
+            ("plot.jpg", false, false),
+            ("respawn-plot.jpg", false, false),
+        ] {
+            for frame in at_sizes(name) {
+                let found = (in_mine(&frame), in_tunnel(&frame));
+                assert_eq!(found, (mine, tunnel), "{name} at {}", frame.width);
+            }
+        }
+    }
+
+    #[test]
+    fn ocr_the_prompt_of_the_press_is_read() {
+        // The game draws it equally big in every window.
+        for name in ["mine-collect.jpg", "mine-collect-2560.jpg"] {
+            assert!(can_collect(&load(name)).expect("a frame"), "{name}");
+        }
+        assert!(!can_collect(&load("mine-above.jpg")).expect("a frame"));
+    }
+
+    #[test]
+    fn ocr_the_countdown_is_read() {
+        for frame in at_sizes("mine-tunnel.jpg") {
+            let left = closes_in(&frame).expect("a frame");
+            assert_eq!(left, Some(36), "at {}", frame.width);
+        }
+        assert_eq!(closes_in(&load("mine-above.jpg")).expect("a frame"), None);
+    }
+}

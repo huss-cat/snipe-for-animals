@@ -61,3 +61,20 @@ impl Eye {
         Ok(view)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use huss_fixtures::at_sizes;
+
+    #[test]
+    fn it_sees_the_lights_and_the_press_from_above() {
+        let eye = Eye::load().expect("a model");
+        for frame in at_sizes("mine-above.jpg") {
+            let view = eye.look(&frame).expect("a view");
+            assert!(view.lights.len() >= 2, "{view:?} at {}", frame.width);
+            assert!(!view.crystals.is_empty(), "{view:?} at {}", frame.width);
+            assert!(view.press.is_some(), "{view:?} at {}", frame.width);
+        }
+    }
+}
