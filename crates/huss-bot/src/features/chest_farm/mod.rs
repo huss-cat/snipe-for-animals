@@ -369,8 +369,8 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
-    use huss_fixtures::at_sizes;
+    use crate::controller::tests::{Cue, offline, playing};
+    use huss_fixtures::{at_sizes, load};
 
     #[test]
     fn only_the_room_shows_the_best_egg() {
@@ -387,6 +387,27 @@ mod tests {
                 assert_eq!(seen, expected, "{name} at {}px", frame.width);
             }
         }
+    }
+
+    #[test]
+    fn a_small_window_shows_the_best_egg_lower() {
+        let frame = load("chest-room-small-window.jpg");
+        assert!(in_room(&frame).expect("a clean read"));
+    }
+
+    #[test]
+    fn a_respawn_that_stays_in_the_room_is_not_blamed_on_the_index_button() {
+        let room = "chest-room-lane.jpg";
+        let stays = [
+            Cue::Show(room),
+            Cue::Show("menu-respawn.jpg"),
+            Cue::ShowUntil(Key::S, room),
+        ];
+        let offline = playing(stays, true);
+        let Err(Halt::Failed(error)) = wait_for_chest(&offline.context) else {
+            panic!("not a failure");
+        };
+        assert_eq!(error.to_string(), "Couldn't leave the treasure room");
     }
 
     #[test]
