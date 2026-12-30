@@ -196,6 +196,24 @@ mod tests {
     }
 
     #[test]
+    fn looks_near_the_start_of_the_slider_leave_the_range_end_alone() {
+        let farm = ANIMALS
+            .iter()
+            .filter(|animal| area(animal) == 0)
+            .map(|animal| standing(animal.name, 91.0))
+            .take(3)
+            .collect::<Vec<_>>();
+        let in_forest = votes(&farm, 0.029);
+        assert!(in_forest[7] > in_forest[18]);
+        let mut reach = Reach::default();
+        reach.add(pointing_at(18));
+        for _ in 0..VISITS {
+            assert!(!reach.add(in_forest));
+        }
+        assert_eq!(reach.end(), Some(18));
+    }
+
+    #[test]
     fn an_animal_with_cut_off_feet_says_nothing() {
         let (cut_off, whole) = (standing("Frost Wolf", 360.0), standing("Frost Wolf", 300.0));
         assert_eq!(usable(&[cut_off]), 0);
