@@ -109,7 +109,12 @@ pub fn hold_only<G: Gate>(gate: &G, wanted: &[Press]) -> std::result::Result<(),
             }
             gate.send(|| {
                 held().push(press);
-                press.down(gate.window())
+                let pressed = press.down(gate.window());
+                // A refused button never went down. Its release would reach whatever is under the pointer.
+                if pressed.is_err() && matches!(press, Press::Button(_)) {
+                    held().retain(|one| *one != press);
+                }
+                pressed
             })?;
         }
     }
