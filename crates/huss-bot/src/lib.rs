@@ -3,6 +3,7 @@ pub mod controller;
 pub mod disconnect;
 pub mod features;
 mod fullscreen;
+mod graphics;
 pub mod hotkey;
 mod integrity;
 pub mod model;

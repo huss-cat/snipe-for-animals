@@ -22,6 +22,7 @@ Huss updates itself. You never need to download it again.
 - Windows 10 or 11.
 - The English language pack. Add it in Windows Settings, under Time & language. Huss reads the game's text with the text recognition built into Windows, and it needs English for that.
 - Roblox in a window from about 900 to 3,600 pixels wide. If the game is in full screen, Huss presses F11 and makes it a 1328 × 885 window.
+- Roblox at the lowest graphics. Huss sets that itself every time a feature starts, with Shift+F10, and leaves it there. This needs Graphics Mode on Manual. To get your graphics back, set Graphics Quality in Roblox's settings.
 - Roblox in front. Huss works only while the game window has focus, so leave the PC alone while it plays.
 
 ## Features and keys

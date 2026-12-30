@@ -10,7 +10,9 @@ const SHEET = "scale=480:-2,tile=4x4";
 const VIDEO_FRAMES_A_SECOND = 4;
 const KEYS = new Map([
   [13, "Enter"],
+  [16, "Shift"],
   [27, "Esc"],
+  [121, "F10"],
   [122, "F11"],
 ]);
 
