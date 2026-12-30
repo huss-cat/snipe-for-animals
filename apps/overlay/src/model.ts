@@ -72,7 +72,7 @@ export type UpdateState =
     };
 
 export interface Snapshot {
-  readonly roblox: "missing" | "reopening" | "unfocused" | "focused";
+  readonly roblox: "missing" | "reopening" | "elsewhere" | "unfocused" | "focused";
   readonly features: readonly FeatureSnapshot[];
   readonly settings: SettingsSnapshot;
   readonly watch: Watch | null;
@@ -191,7 +191,7 @@ export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | un
   }
   if (feature.state !== "paused") return goalLine(feature);
   if (isBusy(snapshot)) return { text: "Waiting" };
-  if (snapshot.roblox === "missing" || snapshot.roblox === "reopening") {
+  if (["missing", "reopening", "elsewhere"].includes(snapshot.roblox)) {
     return goalLine(feature);
   }
   if (snapshot.settings.open === "targets") {
@@ -206,6 +206,8 @@ export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | un
 export function bottomLine(snapshot: Snapshot): BottomLine | undefined {
   if (snapshot.roblox === "missing" && !snapshot.areHotkeysReset)
     return { dot: "off", text: "Open Roblox to start" };
+  if (snapshot.roblox === "elsewhere" && !snapshot.areHotkeysReset)
+    return { dot: "off", text: "Open Snipe For Animals to start" };
   if (snapshot.roblox === "reopening") return { dot: "warn", text: "Reopening Roblox" };
   if (snapshot.areHotkeysReset) return { dot: "warn", text: "New hotkeys. See settings" };
   if (snapshot.watch === "watching") return { dot: "on", text: "Watching for rare spawns" };

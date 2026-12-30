@@ -126,6 +126,11 @@ export const fixtures = {
     features: [autoTrain, { ...sniping, status: "Claiming your offline earnings" }, animalFarm],
   },
   closed: { ...base, roblox: "missing", watch: "robloxClosed" },
+  elsewhere: {
+    ...base,
+    roblox: "elsewhere",
+    features: [autoTrain, { ...sniping, state: "paused", status: "" }, animalFarm],
+  },
   reopening: { ...base, roblox: "reopening", watch: "robloxClosed" },
   cantWatch: { ...base, watch: "cantWatch" },
   noReports: { ...base, watch: null, online: null },

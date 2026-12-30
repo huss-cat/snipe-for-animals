@@ -23,11 +23,13 @@ pub fn player_left() -> bool {
     newest_log().is_some_and(|log| ends_with_leaving(&log))
 }
 
+pub(crate) fn logs_folder() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    Some(folder.join("Roblox").join("logs"))
+}
+
 fn newest_log() -> Option<String> {
-    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-        .join("Roblox")
-        .join("logs");
-    let newest = fs::read_dir(folder)
+    let newest = fs::read_dir(logs_folder()?)
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
@@ -36,7 +38,7 @@ fn newest_log() -> Option<String> {
     Some(String::from_utf8_lossy(&fs::read(newest).ok()?).into_owned())
 }
 
-fn is_game_log(path: &Path) -> bool {
+pub(crate) fn is_game_log(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
