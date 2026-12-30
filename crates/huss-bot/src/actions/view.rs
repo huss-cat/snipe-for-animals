@@ -67,18 +67,21 @@ impl Context {
         Ok(())
     }
 
-    // Turns the camera to the right by so many degrees.
+    // Turns the camera to the right by so many degrees. The pointer moves up or down a bit on its way there,
+    // which tilts the camera too, so every step also tilts it back down to its end.
     pub fn turn_view(&self, degrees: f64) -> Outcome {
         let frame = self.grab()?;
         self.hover(middle(&frame))?;
-        let units = Turn::from_settings().turn_units(degrees);
+        let turn = Turn::from_settings();
+        let units = turn.turn_units(degrees);
+        let tilt = inside_window(turn.tilt_units(WHOLE_TILT), frame.height);
         hold_only(self, &[Press::Button(MouseButton::Right)])?;
         let hold = hold_pointer(inner_half(self.roblox().client()?))?;
         let step = inside_window(units, frame.height);
         let mut left = units;
         while left != 0 {
             let now = if left.abs() < step.abs() { left } else { step };
-            self.send(|| hold.move_by(now, 0))?;
+            self.send(|| hold.move_by(now, tilt))?;
             self.next_grab()?;
             left -= now;
         }
