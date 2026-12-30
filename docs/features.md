@@ -53,10 +53,10 @@ Missing finds the first unfinished zone in your Animal Index, hunts the animals 
 Animal farm catches the animals of the Farm zone as fast as it can. It finds them with the same animal model through the pistol, already in the first dark picture of the range, and goes for the largest one.
 
 - It needs a plot where walking backward leads straight into the range.
-- Equip the first pistol before you start it.
+- Equip the first pistol or the Bandit Six before you start it.
 - It doesn't need shift lock. Without shift lock, leave the pointer over an empty part of the game, because Animal farm clicks wherever the pointer is.
 - When a catch can't be skipped, it respawns instead of waiting. You keep the animal.
-- The pistol doesn't show whether a Lucky Snipe is on, so Animal farm doesn't start until Auto catch has turned the Lucky Snipe off.
+- It never looks whether a Lucky Snipe is on, so turn yours off before you start it. When Huss itself left one on, Animal farm doesn't start until Auto catch has turned it off.
 
 ## Chest farm
 
@@ -64,6 +64,7 @@ Chest farm waits on your plot until a treasure chest stands in the Farm zone. Th
 
 - It can take turns with another feature. Turn on Animal farm as well, and it plays until the next chest is there. Huss reads that time from the countdown on your plot.
 - Turn shift lock off. With it, every move of the mouse turns the view.
+- A shot at the chest never uses a Lucky Snipe, so Chest farm leaves yours as it is.
 - It leaves a pile when an attack comes, and goes back afterwards.
 - It turns the view so that it looks down from above. Leave the camera alone during a round.
 - Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
@@ -91,7 +92,7 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 **Lucky Snipe on Ascended** and **Lucky Snipe on Infinite** show while Go for rare spawns is on. They use a Lucky Snipe on an announced animal of that rarity. Both are off until you set them, and no other rarity ever gets a Lucky Snipe. With none left, the game can offer to sell you one. So Huss presses Q only when the card at the right of the scope shows the Lucky Snipe off, with a digit in front of READY.
 
-A Lucky Snipe stays on after the shot it was used for. So in the next scope Huss turns it off, sees that it is off, and only then aims. This also holds after a miss, a stop, a crash or a restart. When Huss can't tell whether it is off, it shoots nothing and stops the feature.
+A Lucky Snipe stays on after the shot it was used for, and you can turn one on by accident. So when the scope shows one on, Auto catch turns it off before it shoots, also with these settings off. When Huss can't tell whether it is off, it goes on. But when Huss itself may have left one on, also before a crash or a restart, or when one of these settings is on, it shoots nothing and stops the feature.
 
 **Overlay size** makes the card small, medium or large.
 

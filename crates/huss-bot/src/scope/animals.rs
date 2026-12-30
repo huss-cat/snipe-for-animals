@@ -1,8 +1,9 @@
 use super::view::HEIGHT;
-use crate::model::{Model, Part};
+use crate::model::{Device, Model, Part};
 use huss_notifier::animals::{ANIMALS, Animal};
 use huss_notifier::game::{AREAS, RARITIES};
 use std::ops::RangeInclusive;
+use std::time::{Duration, Instant};
 use wda_core::{Error, Image, Result};
 
 const MODEL: &[u8] = include_bytes!("../../model/animals.onnx");
@@ -118,7 +119,14 @@ fn missing_light(picture: &Image) -> f32 {
 
 impl Detector {
     pub fn load() -> Result<Self> {
-        let model = Model::load(MODEL, WIDTH, TALL)?;
+        Self::with(Model::load(MODEL, WIDTH, TALL)?)
+    }
+
+    pub fn load_on(device: Device) -> Result<Self> {
+        Self::with(Model::load_on(device, MODEL, WIDTH, TALL)?)
+    }
+
+    fn with(model: Model) -> Result<Self> {
         let animals = model
             .about("animals")?
             .lines()
@@ -142,14 +150,36 @@ impl Detector {
         self.look_at(&picture, PISTOL, missing_light(&picture))
     }
 
+    // The steps of `look`, each with the time it took.
+    pub fn look_timed(&self, frame: &Image) -> Result<(Vec<Spotted>, [Duration; 5])> {
+        let mut last = Instant::now();
+        let mut lap = || {
+            let now = Instant::now();
+            now.duration_since(std::mem::replace(&mut last, now))
+        };
+        let picture = self.model.cut_out(frame, SCOPE)?;
+        let cut = lap();
+        let tensor = self.model.tensor(&picture, 1.0)?;
+        let filled = lap();
+        let answer = self.model.evaluate(&tensor)?;
+        let evaluated = lap();
+        let shares = self.model.answer(&answer)?;
+        let copied = lap();
+        let found = self.scene(SCOPE, shares).animals();
+        Ok((found, [cut, filled, evaluated, copied, lap()]))
+    }
+
     fn look_at(&self, picture: &Image, part: Part, light: f32) -> Result<Scene> {
-        let shares = self.model.run(picture, light)?;
-        Ok(Scene {
+        Ok(self.scene(part, self.model.run(picture, light)?))
+    }
+
+    fn scene(&self, part: Part, shares: Vec<f32>) -> Scene {
+        Scene {
             part,
             animals: self.animals.clone(),
             boxes: shares.len() / (4 + self.animals.len()),
             shares,
-        })
+        }
     }
 }
 

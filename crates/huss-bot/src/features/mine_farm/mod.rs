@@ -3,7 +3,7 @@ use crate::actions::failed;
 use crate::actions::walk::{Place, keys};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
-use eye::Eye;
+pub use eye::Eye;
 use huss_input::{Key, MouseButton, Point, Press, hold, hold_only, move_toward};
 use miner::{Act, Look, Miner};
 use std::time::{Duration, Instant};
@@ -183,10 +183,10 @@ fn run(context: &Context) -> Outcome {
     if !context.wait_until(|frame| Ok(screen::in_mine(frame)), FINDS_TANK)? {
         return failed(NOT_IN_MINE);
     }
-    let eye = Eye::load()?;
+    let eye = context.mine_eye()?;
     context.status("Looking around the mine");
-    look_down(context, &eye)?;
-    play(context, &eye)?;
+    look_down(context, eye)?;
+    play(context, eye)?;
     failed(CLOSED)
 }
 

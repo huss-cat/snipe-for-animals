@@ -9,7 +9,7 @@ mod animal_farm;
 mod auto_train;
 pub(crate) mod chest_farm;
 mod index_hunt;
-mod mine_farm;
+pub(crate) mod mine_farm;
 mod mystery_farm;
 pub(crate) mod rare_spawns;
 mod rarity_hunt;
