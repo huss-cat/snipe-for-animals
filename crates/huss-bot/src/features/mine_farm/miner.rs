@@ -1411,7 +1411,7 @@ mod tests {
         assert!(mine.is_clear((1.1, -0.28), (1.153, 0.018), 1.0));
     }
 
-    // Only number 23 stands behind a statue.
+    // Only number 26 stands behind a statue.
     #[test]
     fn there_is_a_way_to_the_crystals() {
         let mut miner = Miner::new();
@@ -1421,7 +1421,7 @@ mod tests {
             miner.mine.left(field, ENTRANCE).is_none()
         };
         let without: Vec<usize> = (0..CRYSTALS.len()).filter(has_no_way).collect();
-        assert_eq!(without, [23]);
+        assert_eq!(without, [26]);
     }
 
     // Looks around from there until it knows its place.
@@ -1490,7 +1490,7 @@ mod tests {
     fn smoke_over_a_crystal_does_not_end_the_burn() {
         let mut miner = Miner::new();
         let pose = Pose::level((1.45, 0.6), Pose::usual().yaw);
-        let middle = pose.place(CRYSTALS[20]);
+        let middle = pose.place(CRYSTALS[23]);
         let shown = |size: f64| Look {
             crystals: vec![Crystal { middle, size }],
             ..Look::default()
@@ -1512,7 +1512,7 @@ mod tests {
         };
         assert!(hidden_for(&mut miner, 12), "it gave up in the smoke");
         assert!(!hidden_for(&mut miner, 20), "it burns on for nothing");
-        assert!(matches!(miner.crystals[20].there, There::Gone(_)));
+        assert!(matches!(miner.crystals[23].there, There::Gone(_)));
     }
 
     // 243 crystals in our recordings.

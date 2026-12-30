@@ -102,7 +102,7 @@ pub const LIGHTS: [Spot; 16] = [
 ];
 
 // In the order of a round through the whole mine, so it is never far from one to the next.
-pub const CRYSTALS: [Spot; 28] = [
+pub const CRYSTALS: [Spot; 31] = [
     (-0.068, -1.061),
     (-0.384, -0.994),
     (-0.811, -0.726),
@@ -115,6 +115,10 @@ pub const CRYSTALS: [Spot; 28] = [
     (0.636, 0.671),
     (1.003, 1.49),
     (0.495, 2.131),
+    // These three are up on steps, but the flame gets there.
+    (-0.594, 1.983),
+    (-0.642, 1.618),
+    (0.66, 3.21),
     (1.075, 2.065),
     (1.605, 2.013),
     (1.342, 2.996),
@@ -134,14 +138,13 @@ pub const CRYSTALS: [Spot; 28] = [
 ];
 
 // Up on the steps, where the flame doesn't get from below. They only help to tell the place.
-pub const HIGH_CRYSTALS: [Spot; 19] = [
+pub const HIGH_CRYSTALS: [Spot; 15] = [
     (-1.729, 1.1),
     (-1.591, 1.262),
     (-2.046, 1.579),
     (-1.828, 1.632),
     (-1.6, 1.7),
     (-2.131, 1.24),
-    (0.66, 3.21),
     (-1.719, 1.387),
     (-1.885, 1.276),
     (-0.93, 1.567),
@@ -149,15 +152,12 @@ pub const HIGH_CRYSTALS: [Spot; 19] = [
     (-1.899, 0.743),
     (-0.788, 1.968),
     (-1.184, 0.57),
-    (-0.642, 1.618),
-    (-0.594, 1.983),
     (-0.196, -0.06),
     (-1.792, 0.931),
-    (-0.658, 1.92),
 ];
 
 // What the flame doesn't get past, and how large it is.
-const TALL: [(f64, f64, f64); 28] = [
+const TALL: [(f64, f64, f64); 30] = [
     (1.21, 0.52, 0.045),
     (0.53, 0.78, 0.045),
     (0.95, -1.0, 0.045),
@@ -187,6 +187,9 @@ const TALL: [(f64, f64, f64); 28] = [
     (0.81, 0.5, 0.05),
     (-0.72, -0.44, 0.06),
     (1.82, -0.06, 0.05),
+    // The edge of the steps beside the press.
+    (-0.76, 1.62, 0.08),
+    (-0.71, 1.98, 0.08),
 ];
 
 pub const PRESS: Spot = (-0.79, 1.06);
