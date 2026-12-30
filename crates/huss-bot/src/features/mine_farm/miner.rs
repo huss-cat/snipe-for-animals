@@ -53,7 +53,7 @@ const WAITS_FOR_MORE: f64 = 5.0;
 const CLOSER: f64 = 5.0;
 const STEP_AHEAD: f64 = 1.2 * TILE;
 const HIT_AGAIN: f64 = 1.5;
-const SHUT_FOR: f64 = 90.0;
+const SHUT_FOR: f64 = 45.0;
 const STUCK_AFTER: f64 = 1.6;
 const STUCK_WITHIN: f64 = 1.0 * TILE;
 const WAITS_AT_GOAL: f64 = 0.7;
@@ -676,6 +676,14 @@ impl Miner {
         };
         let mut way = field(self);
         if way.is_none() && self.path.forget_walls() {
+            way = field(self);
+        }
+        // Everything it bumped into together can shut it in.
+        if way.is_none() && self.mine.reopen(f64::INFINITY) {
+            self.make_fields(pose.yaw);
+            if !self.goes_to_press && self.goal.is_none() {
+                self.choose(pose);
+            }
             way = field(self);
         }
         if way.is_none()

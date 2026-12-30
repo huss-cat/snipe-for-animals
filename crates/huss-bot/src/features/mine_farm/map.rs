@@ -325,12 +325,14 @@ impl Mine {
         }
     }
 
-    pub fn reopen(&mut self, now: f64) {
+    pub fn reopen(&mut self, now: f64) -> bool {
+        let before = self.changes;
         while let Some(at) = self.shut.iter().position(|one| one.until <= now) {
             let one = self.shut.remove(at);
             self.ground[one.square] = one.was;
             self.changes += 1;
         }
+        self.changes != before
     }
 
     // Whether nothing that stops the flame is in the straight line between two places.
