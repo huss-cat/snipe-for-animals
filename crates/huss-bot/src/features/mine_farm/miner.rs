@@ -63,6 +63,8 @@ const WANDERS_FOR: f64 = 2.0;
 const COMES_CLOSER: f64 = 1.0;
 const GIVES_UP_AFTER: f64 = 4.0;
 const SKIPS_FOR: f64 = 45.0;
+// Coming straight back costs more than what one crystal gives.
+const FIRST_MISS: f64 = 20.0;
 const BLIND_AFTER: f64 = 0.4;
 const LIGHT_COUNTS: f64 = 3.0;
 const BLIND_AFTER_KNOWN: f64 = 1.0;
@@ -115,6 +117,7 @@ enum There {
 
 struct Known {
     there: There,
+    seen_at: f64,
     looks_gone: u32,
     // When it last looked and the crystal wasn't there.
     empty_at: f64,
@@ -204,6 +207,7 @@ impl Miner {
         let mine = Mine::new();
         let known = |_| Known {
             there: There::Unknown,
+            seen_at: f64::NEG_INFINITY,
             looks_gone: 0,
             empty_at: 0.0,
             skip_until: 0.0,
@@ -376,6 +380,10 @@ impl Miner {
 
     fn see_crystals(&mut self, look: &Look, pose: Pose) {
         let burning = self.burn.as_ref().and_then(|burn| burn.known);
+        // On the open floor nothing in sight means that nothing is there. Beside a wall it means nothing.
+        let sees_nothing = look.lights.is_empty()
+            && look.crystals.is_empty()
+            && (self.share < SURE || is_dark(&self.mine, pose.at, pose.yaw));
         for (number, known) in self.crystals.iter_mut().enumerate() {
             let place = pose.place(CRYSTALS[number]);
             if !is_aimable(place) || burning == Some(number) {
@@ -387,6 +395,7 @@ impl Miner {
                 .any(|one| apart(pose.spot(one.middle), CRYSTALS[number]) < SAME_CRYSTAL);
             if is_seen {
                 known.looks_gone = 0;
+                known.seen_at = self.now;
                 known.there = There::Yes;
                 continue;
             }
@@ -395,7 +404,7 @@ impl Miner {
                 .burn
                 .as_ref()
                 .is_some_and(|burn| (burn.place.0 - place.0).hypot(burn.place.1 - place.1) < 0.15);
-            if is_hidden || look.lights.is_empty() && look.crystals.is_empty() {
+            if is_hidden || sees_nothing {
                 continue;
             }
             known.looks_gone += 1;
@@ -721,7 +730,7 @@ impl Miner {
         };
         if self.now - *self.at_goal_since.get_or_insert(self.now) > WAITS_AT_GOAL {
             self.at_goal_since = None;
-            if self.crystals[number].there == There::Yes {
+            if self.now - self.crystals[number].seen_at < WAITS_AT_GOAL {
                 self.give_up(number, pose.at);
             } else {
                 self.crystals[number].there = There::Gone(match self.crystals[number].there {
@@ -737,7 +746,7 @@ impl Miner {
     fn give_up(&mut self, number: usize, here: Spot) {
         let crystal = &mut self.crystals[number];
         crystal.misses += 1;
-        crystal.skip_until = self.now + if crystal.misses > 1 { 60.0 } else { 1.0 };
+        crystal.skip_until = self.now + if crystal.misses > 1 { 60.0 } else { FIRST_MISS };
         crystal.bad.push(here);
         self.made_for = (u32::MAX, 0);
         self.goal = self.goal.filter(|&goal| goal != number);
