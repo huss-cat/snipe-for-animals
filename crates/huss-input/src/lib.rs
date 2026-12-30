@@ -29,11 +29,13 @@ pub enum Key {
     Enter = 0x0d,
     Escape = 0x1b,
     Space = 0x20,
+    Shift = 0x10,
+    F10 = 0x79,
     F11 = 0x7a,
 }
 
 impl Key {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::A,
         Self::D,
         Self::E,
@@ -45,6 +47,8 @@ impl Key {
         Self::Enter,
         Self::Escape,
         Self::Space,
+        Self::Shift,
+        Self::F10,
         Self::F11,
     ];
 
@@ -137,6 +141,18 @@ pub trait Gate {
 #[track_caller]
 pub fn tap<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
     gate.send(|| native::tap(key.vk()))?;
+    sleep(KEY_DELAY);
+    Ok(())
+}
+
+#[track_caller]
+pub fn tap_with_shift<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
+    gate.send(|| {
+        native::key(Key::Shift.vk(), false, true)?;
+        let tapped = native::tap(key.vk());
+        native::key(Key::Shift.vk(), false, false)?;
+        tapped
+    })?;
     sleep(KEY_DELAY);
     Ok(())
 }
