@@ -58,6 +58,19 @@ const HIT_AGAIN: f64 = 1.5;
 const SHUT_FOR: f64 = 45.0;
 const STUCK_AFTER: f64 = 1.6;
 const STUCK_WITHIN: f64 = 1.0 * TILE;
+const CAUGHT_WITHIN: f64 = 2.0 * TILE;
+const CAUGHT_FOR: f64 = 5.0;
+const SHAKES_FOR: f64 = 0.5;
+const ALL_WAYS: [Way; 8] = [
+    (1, 1),
+    (-1, -1),
+    (1, -1),
+    (-1, 1),
+    (0, 1),
+    (0, -1),
+    (1, 0),
+    (-1, 0),
+];
 const WAITS_AT_GOAL: f64 = 0.7;
 const TRIES_AGAIN: f64 = 6.0;
 const WANDERS_FOR: f64 = 2.0;
@@ -72,6 +85,7 @@ const LIGHT_COUNTS: f64 = 3.0;
 const BLIND_AFTER_KNOWN: f64 = 1.0;
 const BLIND_AFTER_IN_THE_OPEN: f64 = 3.0;
 const TRIES_A_WAY_FOR: f64 = 1.5;
+const JUMPS_IN_THE_DARK: f64 = 6.0;
 const OUT_OF_THE_DARK: [Way; 4] = [(1, -1), (-1, -1), (0, -1), (1, 0)];
 const TURNS_FROM: f64 = 7.0;
 const SURE: f64 = 0.8;
@@ -176,6 +190,9 @@ pub struct Miner {
     wanders_until: f64,
     wanders: u32,
     goes_back: bool,
+    // Where it got caught, how often in a row, and when last.
+    caught: (Spot, usize, f64),
+    shakes: (Way, f64),
 }
 
 // What share of them is back after so many seconds, from 243 of them in our recordings.
@@ -266,6 +283,8 @@ impl Miner {
             wanders_until: 0.0,
             wanders: 0,
             goes_back: false,
+            caught: ((0.0, 0.0), 0, f64::NEG_INFINITY),
+            shakes: ((0, 0), f64::NEG_INFINITY),
             mine,
         }
     }
@@ -796,7 +815,10 @@ impl Miner {
         // Beside a wall the camera is right behind the character, and up in the picture leads away from it.
         if self.blind_for > BLIND_AFTER {
             let turn = (self.blind_for / TRIES_A_WAY_FOR) as usize;
-            return OUT_OF_THE_DARK[turn % OUT_OF_THE_DARK.len()];
+            return match turn.checked_sub(OUT_OF_THE_DARK.len()) {
+                None => OUT_OF_THE_DARK[turn],
+                Some(turn) => ALL_WAYS[turn % ALL_WAYS.len()],
+            };
         }
         if has_hit {
             self.wanders_until = self.now + WANDERS_FOR;
@@ -838,8 +860,21 @@ impl Miner {
             self.mine.shut(ahead, self.now + SHUT_FOR);
             self.path.forget_walls();
             self.stood.1 = self.now;
+            self.shake_loose(pose.at);
         }
         true
+    }
+
+    // Beside a corner it can take the wrong side for the one it is on, and then every way it knows is shut.
+    fn shake_loose(&mut self, here: Spot) {
+        let (place, times, last) = self.caught;
+        let is_same = apart(here, place) < CAUGHT_WITHIN && self.now - last < CAUGHT_FOR;
+        let times = if is_same { times + 1 } else { 0 };
+        self.caught = (here, times, self.now);
+        if times > 0 {
+            let way = ALL_WAYS[(times - 1) % ALL_WAYS.len()];
+            self.shakes = (way, self.now + SHAKES_FOR);
+        }
     }
 
     // Reading the prompt takes longer than everything else, so only where it can show.
@@ -941,9 +976,14 @@ impl Miner {
             Some(pose) if self.is_blind(pose) => (self.wander(look, has_hit), false),
             Some(pose) => {
                 let jumps = self.get_unstuck(pose, has_hit, self.way == (0, 0));
-                (self.walk(look, pose), jumps)
+                let way = self.walk(look, pose);
+                let is_shaking = self.now < self.shakes.1 && way != (0, 0);
+                (if is_shaking { self.shakes.0 } else { way }, jumps)
             }
-            None => (self.wander(look, has_hit), has_hit),
+            None => {
+                let jumps = has_hit || self.blind_for > JUMPS_IN_THE_DARK;
+                (self.wander(look, has_hit), jumps)
+            }
         };
         self.last = look.clone();
         self.way = way;
