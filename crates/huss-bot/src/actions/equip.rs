@@ -7,7 +7,9 @@ use wda_core::Image;
 
 const PAW_SIDE: f64 = 0.12;
 const PAW_ROWS: (f64, f64) = (0.35, 0.7);
-const PAW_REACH: i32 = 30;
+const LEAST_PAW_REACH: f64 = 30.0;
+// In window heights.
+const PAW_REACH: f64 = 0.03;
 const MIN_PAW: i32 = 150;
 const MIN_BUTTON: i32 = 150;
 const EQUIP_CLICKS: u32 = 2;
@@ -49,8 +51,9 @@ pub fn paw_button(frame: &Image) -> Option<(i32, i32)> {
     columns.sort_unstable();
     rows.sort_unstable();
     let (x, y) = (columns[paw.len() / 2], rows[paw.len() / 2]);
-    let around = (y - PAW_REACH..=y + PAW_REACH)
-        .flat_map(|row| (x - PAW_REACH..=x + PAW_REACH).map(move |column| (column, row)));
+    let reach = (f64::from(height) * PAW_REACH).max(LEAST_PAW_REACH) as i32;
+    let around = (y - reach..=y + reach)
+        .flat_map(|row| (x - reach..=x + reach).map(move |column| (column, row)));
     let orange = around.filter(|&(x, y)| is_button(color(x, y))).count() as i32;
     (orange >= MIN_BUTTON).then_some((x, y))
 }
