@@ -1,8 +1,10 @@
+mod outbox;
+
 use crate::controller::{Saved, Snapshot};
 use crate::integrity::Integrity;
-use crate::outbox::Outbox;
 use huss_input::Key;
 use huss_notifier::{Details, Ending, Uploader, jpeg};
+use outbox::Outbox;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io::{Cursor, Seek, Write};

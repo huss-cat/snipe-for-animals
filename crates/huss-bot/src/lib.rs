@@ -6,7 +6,6 @@ mod fullscreen;
 pub mod hotkey;
 mod integrity;
 pub mod model;
-mod outbox;
 pub mod recorder;
 mod relaunch;
 pub mod roblox;

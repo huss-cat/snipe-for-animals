@@ -1,4 +1,4 @@
-use crate::recorder::{self, describe};
+use super::{describe, reports, store};
 use huss_notifier::{Answer, Upload, Uploader};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -28,7 +28,7 @@ impl Outbox {
     }
 
     pub fn error(self: &Arc<Self>, name: &str, zip: Vec<u8>) {
-        match recorder::store(&self.directory, name, &zip) {
+        match store(&self.directory, name, &zip) {
             Ok(()) => self.wake(),
             Err(error) => {
                 let outbox = Arc::clone(self);
@@ -54,7 +54,7 @@ impl Outbox {
     fn run(&self, woken: &Receiver<()>) {
         loop {
             let mut waiting = false;
-            for path in recorder::reports(&self.directory) {
+            for path in reports(&self.directory) {
                 if self.settled(&path) {
                     let _ = std::fs::remove_file(path);
                 } else {
