@@ -1506,6 +1506,38 @@ mod tests {
         assert!(mine.is_clear((1.1, -0.28), (1.153, 0.018), 1.0));
     }
 
+    // All statues are the same one, turned.
+    #[test]
+    fn no_flame_goes_through_a_statue() {
+        let mine = Mine::new();
+        for (x, y) in [
+            (1.21, 0.52),
+            (0.53, 0.78),
+            (0.95, -1.0),
+            (2.25, 0.95),
+            (2.07, 0.06),
+        ] {
+            for beside in [-0.055, 0.0, 0.055] {
+                let (from, to) = ((x + beside, y - 0.3), (x + beside, y + 0.3));
+                assert!(!mine.is_clear(from, to, 1.0), "{from:?} to {to:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_tries_another_side_when_the_flame_is_stopped() {
+        let (mut miner, pose) = miner_before(23, (1.45, 0.6));
+        miner.give_up(23, pose.at);
+        miner.now += 0.5;
+        miner.make_fields(pose.yaw);
+        assert!(
+            miner.chance(23, 0.0) > WORTH_IT,
+            "it leaves the crystal alone"
+        );
+        let left = miner.mine.left(&miner.crystals[23].field, pose.at);
+        assert!(left.is_some_and(|left| left > 1.0), "it stays where it is");
+    }
+
     fn miner_before(number: usize, at: Spot) -> (Miner, Pose) {
         let mut miner = Miner::new();
         let pose = Pose::level(at, Pose::usual().yaw);
