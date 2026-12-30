@@ -8,17 +8,21 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 
 - **It plays the mine by itself** and is on the card. It has run in the game at Low graphics.
 - **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us.
-- **It misses the bar for a release.** The maintainer set that bar for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
+- **The maintainer's bar for a release**, for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
 
-|                                       | In the game, before today's fixes | In the game, after them   | Simulated, 24 visits of 9 minutes | Bar         |
-| ------------------------------------- | --------------------------------- | ------------------------- | --------------------------------- | ----------- |
-| Average time for a tank               | 132 s (14 tanks, 107 to 163 s)    | only one full tank, 114 s | 125 s                             | under 120 s |
-| Longest time in one place, no melting | under 2 s, apart from the press   | under 2 s, one tank       | 3.1 s                             | 3 s         |
+Live on December 30, 2026, 11 tanks in five rounds of 4 to 7 minutes:
 
-- The one tank after the fixes was the first in a fresh mine, where everything still stands. Those took 107 to 122 s before too, so it proves nothing yet.
-- The simulated mine got stricter on December 30: it now misses the same crystals as the model. Up to 2 crystals never melt there. In the game all that it reaches do, and without those two it says 122 s.
-- At the press it stands for about 4.7 s, because of the scene.
-- One more test on December 30 lasted 36 s and melted almost nothing. The camera was 20 degrees off, a firework hid some crystals, and Huss settled on a wrong place and turned the camera away by 131 degrees. Now it searches the whole mine when it isn't sure. That still needs a live test.
+| Window (inside) | First tank | Later tanks  | Longest time in one place without melting |
+| --------------- | ---------- | ------------ | ----------------------------------------- |
+| 916 × 616       | 112 s      | 129 s        | 0.9 s                                     |
+| 1038 × 775      | 119 s      | 126 s        | 0.8 s                                     |
+| 1326 × 853      | 104 s      | 126 s        | 0.8 s                                     |
+| 1920 × 1009     | 106 s      | 136 s, 103 s | 0.9 s                                     |
+| 2558 × 1360     | 113 s      | 118 s        | 1.1 s                                     |
+| **Average**     | **111 s**  | **123 s**    |                                           |
+
+- **Standing still: under 3 s in the game.** Only at the press it stands for 4 to 5 s, because of the scene. In the simulated mine, a few of the 24 visits had one longer stop, up to 4.6 s.
+- **Time for a tank: 118 s on average over all 11 tanks, but not proven for a whole visit.** The later tanks take 123 s on average, and a whole visit is mostly later tanks. In the simulated mine, 24 visits of 9 minutes take 123 s too. Before the fixes of December 30 it was 132 s in the game.
 
 ## What is in the code
 
@@ -47,9 +51,9 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 ## What is left
 
-1. **A live test of the last changes**, see above.
-2. **More speed.** See the next part.
-3. **An icon for the card.** It shows the bolt until a maintainer adds one.
+1. **An icon for the card.** It shows the bolt until a maintainer adds one.
+2. **A better model** for the crystals it misses. See the next part.
+3. **A live test of a whole visit**, in windows over 2,560 pixels wide, and on other PCs.
 
 ## What costs the time
 
