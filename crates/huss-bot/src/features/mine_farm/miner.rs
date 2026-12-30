@@ -1697,6 +1697,41 @@ mod tests {
         assert!(act.burns.is_none() && act.way != (0, 0));
     }
 
+    // At the edge of where the prompt shows, it slid on while it pressed, and nothing happened.
+    #[test]
+    fn it_presses_again_when_the_press_did_not_start() {
+        let mut world = World::new(1);
+        let mut miner = miner_at(&mut world, (PRESS.0, PRESS.1 - 1.0 * TILE));
+        let look = |world: &mut World, can_collect: bool| Look {
+            tank: 0.96,
+            can_collect,
+            ..world.seen()
+        };
+        let pressed = (0..10).any(|_| miner.next(&look(&mut world, true), LOOK).collects);
+        assert!(pressed, "it doesn't press");
+        let is_on_its_way = (0..(1.0 / LOOK) as usize).any(|_| {
+            let act = miner.next(&look(&mut world, false), LOOK);
+            act.way != (0, 0)
+        });
+        assert!(is_on_its_way, "it waits for nothing");
+        assert!((0..10).any(|_| miner.next(&look(&mut world, true), LOOK).collects));
+    }
+
+    #[test]
+    fn it_stops_before_it_presses() {
+        let mut world = World::new(1);
+        let mut miner = miner_at(&mut world, (PRESS.0, PRESS.1 - 4.0 * TILE));
+        let mut look = world.seen();
+        look.tank = 0.96;
+        while miner.way == (0, 0) {
+            miner.next(&look, LOOK);
+        }
+        look.can_collect = true;
+        let act = miner.next(&look, LOOK);
+        assert!(!act.collects && act.way == (0, 0));
+        assert!(miner.next(&look, LOOK).collects);
+    }
+
     // From there the flame only takes the outside off, and then the crystal grows back.
     #[test]
     fn it_does_not_burn_what_is_too_far_to_break() {
