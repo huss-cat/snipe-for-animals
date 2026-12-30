@@ -406,9 +406,15 @@ mod tests {
     }
 
     #[test]
-    fn a_small_window_shows_the_best_egg_lower() {
-        let frame = load("chest-room-small-window.jpg");
-        assert!(in_room(&frame).expect("a clean read"));
+    fn the_best_egg_is_lower_in_a_small_window_and_higher_in_a_large_one() {
+        for (name, expected) in [
+            ("chest-room-small-window.jpg", true),
+            ("chest-room-large-window.jpg", true),
+            ("chest-egg-hatching.jpg", false),
+        ] {
+            let seen = in_room(&load(name)).expect("a clean read");
+            assert_eq!(seen, expected, "{name}");
+        }
     }
 
     #[test]
