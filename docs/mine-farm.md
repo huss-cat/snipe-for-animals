@@ -10,12 +10,12 @@ Mine farm is a feature that farms the Goblin Mine by itself: melt crystals until
 - **It is for Low graphics only.** The maintainer decided that on December 30, 2026, because Low is the most reliable for us.
 - **It misses the bar for a release.** The maintainer set that bar for a whole visit in the game: under 120 s for a tank on average, and never more than 3 s in one place without melting.
 
-|                                       | In the game, December 29, 2026  | Simulated, 24 visits of 9 minutes | Bar         |
-| ------------------------------------- | ------------------------------- | --------------------------------- | ----------- |
-| Average time for a tank               | 127 to 185 s                    | 131 s                             | under 120 s |
-| Longest time in one place, no melting | 2.5 s in the last 9 minutes     | 6 s                               | 3 s         |
+|                                       | In the game, December 29, 2026 | Simulated, 24 visits of 10 minutes | Bar         |
+| ------------------------------------- | ------------------------------ | ---------------------------------- | ----------- |
+| Average time for a tank               | 130 s (8 tanks, 117 to 147 s)  | 128 s                              | under 120 s |
+| Longest time in one place, no melting | under 2.5 s in 19 minutes      | 3.3 s                              | 3 s         |
 
-The times in the game are from before the last fix, which makes Huss stand closer to the crystals. About a quarter of the burns failed before it. With the old distance the simulated mine took 166 s for a tank and the game 154 to 160 s, so the simulated numbers are close to the real ones now.
+The times in the game are from before the last fixes: a way to crystals 14 and 15, and shaking loose when it gets caught. Before Huss stood closer to the crystals, a tank took about 155 s and a quarter of the burns failed. Now about 9% fail.
 
 ## What is in the code
 
@@ -43,14 +43,15 @@ The table and the ideas behind the route come from the [Snipe For Animals Macro]
 
 ## What is left
 
-1. **A live test of the last fix**, the shorter distance to the crystals.
+1. **A live test of the last fixes**, see above.
 2. **More speed.** See the next part.
 3. **An icon for the card.** It shows the bolt until a maintainer adds one.
 
 ## What costs the time
 
 - **The press costs about 20 s of every tank:** about 14 s to walk there and 6 s for its scene. Ending a tank near the press is already in the plan.
-- **The crystals are the limit.** 28 of them, of which half are back after 70 s, give about 15 a minute at most, and a tank needs about 30. Settings for the route change little.
+- **How fast the crystals come back is the limit.** Always knowing which ones are back would save only 4 s a tank in the simulated mine, and a planner that compares many routes 8 crystals ahead was no faster than going round.
+- **The model misses some standing crystals for a while.** 13% are first seen more than 0.3 s after they come into the picture, most often numbers 5, 6 and 17. A lower cut-off for the model doesn't help, because it doesn't see them faintly either.
 - **Pressing at 96% saves about 8 s a tank.** The press pays for every liter, and the last few took 10 to 25 s to find.
 
 ## Rules for the feature
