@@ -36,7 +36,7 @@ const SEARCH_MARGIN: f64 = 0.03;
 
 fn is_knob_red(pixel: &[u8]) -> bool {
     let (blue, green, red) = (pixel[0], pixel[1], pixel[2]);
-    red > 200 && green < 120 && blue < 120
+    red > 200 && green < red / 2 && blue < 120
 }
 
 pub fn zoom_level(frame: &Image) -> Option<f64> {
