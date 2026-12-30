@@ -1796,12 +1796,11 @@ mod tests {
         assert!(stood < 6.0, "stood still for {stood:.0} s");
     }
 
-    // What the model saw in two recordings at low graphics, five looks a second: the recording, the number
-    // of the look, and then the kind, the middle and the size of each thing in window heights.
-    #[test]
-    fn it_finds_its_place_in_the_recordings_at_low_graphics() {
+    // A file of what the model saw. Each line is one look: the recording, the number of the look, and then
+    // the kind, the middle and the size of each thing in window heights.
+    fn recordings(text: &str) -> Vec<(&str, Vec<Look>)> {
         let mut recordings: Vec<(&str, Vec<Look>)> = Vec::new();
-        for line in include_str!("low-graphics.txt").lines() {
+        for line in text.lines() {
             let mut words = line.split_whitespace();
             let name = words.next().expect("a recording");
             let numbers: Vec<f64> = words
@@ -1825,15 +1824,41 @@ mod tests {
             }
             recordings.last_mut().expect("a recording").1.push(look);
         }
+        recordings
+    }
+
+    fn follow(miner: &mut Miner, look: &Look, seconds: f64) {
+        miner.now += seconds;
+        let walked = miner.walked(look, seconds);
+        miner.find_place(look, walked, seconds);
+        miner.last = look.clone();
+    }
+
+    // The start of a live test, six looks a second. A firework hid what would have shown the way.
+    #[test]
+    fn a_firework_does_not_change_which_way_the_camera_looks() {
+        let (_, looks) = recordings(include_str!("firework.txt")).remove(0);
+        let mut miner = Miner::new();
+        for (number, look) in looks.iter().enumerate() {
+            follow(&mut miner, look, 0.163);
+            if number > 2 {
+                let pose = miner.pose.expect("a place");
+                let off = (pose.yaw - (-20.0_f64).to_radians()).cos();
+                assert!(off > 0.98, "look {number}: {pose:?}");
+            }
+        }
+    }
+
+    // Two recordings, five looks a second.
+    #[test]
+    fn it_finds_its_place_in_the_recordings_at_low_graphics() {
+        let recordings = recordings(include_str!("low-graphics.txt"));
         let (mut starts, mut right) = (0, 0);
         for (_, looks) in recordings {
             for start in (0..looks.len()).step_by(100) {
                 let mut miner = Miner::new();
                 let found = looks[start..].iter().take(300).find_map(|look| {
-                    miner.now += 0.2;
-                    let walked = miner.walked(look, 0.2);
-                    miner.find_place(look, walked, 0.2);
-                    miner.last = look.clone();
+                    follow(&mut miner, look, 0.2);
                     miner.pose.filter(|_| miner.sure_for >= SURE_BEFORE_TURNING)
                 });
                 starts += 1;
