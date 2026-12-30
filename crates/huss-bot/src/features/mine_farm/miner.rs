@@ -1323,6 +1323,33 @@ mod tests {
         assert_eq!(world.tanks.len(), 1);
     }
 
+    // From there the flame only takes the outside off, and then the crystal grows back.
+    #[test]
+    fn it_does_not_burn_what_is_too_far_to_break() {
+        let mine = Mine::new();
+        let beside = |crystal: Spot, tiles: f64| (crystal.0 - tiles * TILE, crystal.1);
+        let has_free_line = |&crystal: &Spot| {
+            [10.3, 8.5]
+                .iter()
+                .all(|&tiles| mine.is_clear(beside(crystal, tiles), crystal, STARTS_CLEAR))
+        };
+        let crystal = CRYSTALS.into_iter().find(has_free_line);
+        let crystal = crystal.expect("a free line");
+        for (tiles, is_near) in [(10.3, false), (8.5, true)] {
+            let mut miner = Miner::new();
+            let pose = Pose::level(beside(crystal, tiles), 0.0);
+            miner.pose = Some(pose);
+            let middle = pose.place(crystal);
+            assert!(is_well_inside(middle, STARTS_INSIDE));
+            let look = Look {
+                crystals: vec![Crystal { middle, size: 0.11 }],
+                ..Look::default()
+            };
+            miner.start_burning(&look, miner.pose);
+            assert_eq!(miner.burn.is_some(), is_near, "from {tiles} tiles");
+        }
+    }
+
     #[test]
     fn smoke_over_a_crystal_does_not_end_the_burn() {
         let mut miner = Miner::new();
