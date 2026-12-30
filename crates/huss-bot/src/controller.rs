@@ -31,7 +31,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 use wda_core::Rect;
 use wda_core::win::hooks::{self, InputEvent};
-use windows::Win32::System::Com::CoIncrementMTAUsage;
 
 pub enum Halt {
     Aborted,
@@ -1608,11 +1607,6 @@ pub fn start(
     recorder: Recorder,
     publish: Publish,
 ) -> wda_core::Result<Arc<Shared>> {
-    // OCR runs on feature threads that come and go. Without a process-wide hold on the
-    // multithreaded apartment, COM unloads the OCR library while every feature is idle and
-    // windows-rs's cached OCR factory then crashes the next read.
-    // SAFETY: CoIncrementMTAUsage has no preconditions; the hold lasts for the process.
-    unsafe { CoIncrementMTAUsage() }.map_err(|error| wda_core::Error::new(error.to_string()))?;
     let saved = Saved::load(&settings_path);
     let shared = Arc::new(Shared {
         publish,
@@ -3148,8 +3142,6 @@ pub(crate) mod tests {
         reports: &Reports,
         enabled: &[usize],
     ) -> Arc<Shared> {
-        // SAFETY: CoIncrementMTAUsage has no preconditions; the hold lasts for the process.
-        unsafe { CoIncrementMTAUsage() }.expect("a hold on the multithreaded apartment");
         let shared = shared_in(features, reports.0.clone());
         shared.update(|state| {
             state.roblox = RobloxState::Focused;
