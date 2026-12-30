@@ -1,20 +1,16 @@
+use crate::actions::Entry;
 use crate::actions::hunt::{Hunter, Look, Wanted};
-use crate::actions::{Entry, failed, zoom_level};
 use crate::controller::{Context, Halt, Outcome};
 use crate::recorder::Trigger;
 use crate::scope::animals::{rank, rarity_name};
 use crate::scope::label::RANKS;
-use huss_input::{Key, hold};
 use huss_notifier::animals::ANIMALS;
 use huss_notifier::game::{AREAS, RARITIES};
 use huss_notifier::spawns::Spawn;
 use std::time::{Duration, Instant};
-use wda_core::Image;
 
 const GO_WITHIN: Duration = Duration::from_secs(90);
 const SEARCH_FOR: Duration = Duration::from_mins(1);
-const ZOOMED_OUT: f64 = 0.1;
-const OUT_TIMEOUT: Duration = Duration::from_secs(4);
 
 // The rarities Settings offers a Lucky Snipe for. Each comes only when the game announces it, so
 // the word over it in the announced zone says that it is the announced animal.
@@ -92,30 +88,17 @@ fn hunt(context: &Context, hunter: &mut Hunter, spawn: &Announced) -> Outcome<Lo
     Ok(Look::Nothing)
 }
 
-// The game shows a zone's name only when the scope enters it, so the feature that goes on needs to
-// zoom in again to read where it is.
-fn zoom_out(context: &Context) -> Outcome {
-    let is_out = |frame: &Image| Ok(zoom_level(frame).is_some_and(|level| level <= ZOOMED_OUT));
-    if !hold(context, Key::S, || context.wait_until(is_out, OUT_TIMEOUT))? {
-        return failed("The scope never zoomed out");
-    }
-    context.wait_for_zoom_to_rest()?;
-    Ok(())
-}
-
 fn go_for(context: &Context, spawn: &Announced, entry: Entry) -> Outcome {
     let (name, zone) = (spawn.name(), AREAS[spawn.zone]);
     context.status(format!("Going for the {name} in {zone}"));
-    let mut zones = context.map_zones()?;
-    let deepest = zones.deepest();
-    if spawn.zone > deepest {
-        let last = AREAS[deepest];
+    if !context.reaches(spawn.zone)? {
+        let last = AREAS[context.range_end()?];
         let skipping =
             format!("Your range ends in {last} and doesn't reach {zone}. Skipping the {name}");
         context.status(skipping);
-        return zoom_out(context);
+        return Ok(());
     }
-    context.zoom_to_area(spawn.zone, &mut zones)?;
+    context.zoom_to_area(spawn.zone)?;
     let doing = format!("Looking for {} in {zone}", spawn.label());
     let mut hunter = Hunter::new(context, doing)?;
     if hunt(context, &mut hunter, spawn)? == Look::Nothing {
@@ -124,7 +107,7 @@ fn go_for(context: &Context, spawn: &Announced, entry: Entry) -> Outcome {
             "Saw no {rarity} in {zone} within a minute. Going on"
         ));
         hunter.face_ahead()?;
-        return zoom_out(context);
+        return Ok(());
     }
     let has_hit = context.has_hit()?;
     if has_hit {
@@ -225,14 +208,6 @@ mod tests {
             .expect("a model Windows can run");
         let look = hunt(&offline.context, &mut hunter, &divine);
         assert!(matches!(look, Ok(Look::Closed)));
-    }
-
-    #[test]
-    fn zooming_out_goes_on_only_once_the_slider_left_the_end() {
-        let mut frames = vec!["loading.png"];
-        frames.extend(["zoom-full.jpg"; 8]);
-        let offline = offline(&frames);
-        assert!(zoom_out(&offline.context).is_err());
     }
 
     #[test]

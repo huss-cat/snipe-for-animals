@@ -143,7 +143,6 @@ fn watch(context: &Context, zone: &str) -> Outcome {
 fn check_zones(context: &Context) -> Outcome {
     context.respawn()?;
     context.enter_range()?;
-    let mut zones = context.map_zones()?;
     for (area, zone) in AREAS.iter().enumerate().skip(FIRST.load(Ordering::Relaxed)) {
         let done = || lock(&CAUGHT).iter().filter(|(at, _)| *at == area).count();
         let catches = CATCHES.load(Ordering::Relaxed);
@@ -151,7 +150,7 @@ fn check_zones(context: &Context) -> Outcome {
             if context.open_scope()?.is_none() {
                 context.enter_range()?;
             }
-            context.zoom_to_area(area, &mut zones)?;
+            context.zoom_to_area(area)?;
             watch(context, zone)?;
             context.respawn()?;
         }
@@ -159,7 +158,7 @@ fn check_zones(context: &Context) -> Outcome {
             if context.open_scope()?.is_none() {
                 context.enter_range()?;
             }
-            context.zoom_to_area(area, &mut zones)?;
+            context.zoom_to_area(area)?;
             keep(&format!("{zone}-{}", done()), &*context.grab()?);
             let takes_any = lock(&SAMPLES).is_some();
             let Some(hit) =

@@ -1,7 +1,7 @@
 use super::mystery_farm::farm;
 use super::{Stats, Target, rare_spawns};
 use crate::actions::hunt::{Hunter, Look, Wanted};
-use crate::actions::{Entry, ZoneMap, failed};
+use crate::actions::{Entry, failed};
 use crate::controller::{Context, Outcome};
 use crate::scope::animals::{area, rank, rarity_name};
 use huss_notifier::animals::{ANIMALS, Animal};
@@ -45,8 +45,7 @@ fn worth(animal: &Animal, least: usize) -> Option<f64> {
     (rank >= least).then(|| rank as f64 * 100.0 + animal.income.log10())
 }
 
-fn hunt(context: &Context, wanted: usize, zones: &mut ZoneMap) -> Outcome<bool> {
-    let zone = zones.deepest();
+fn hunt(context: &Context, wanted: usize, zone: usize) -> Outcome<bool> {
     let best = best_in(zone).min(RAREST_THAT_WALKS);
     let doing = format!("Scanning {}", AREAS[zone]);
     let mut hunter = Hunter::new(context, doing.clone())?;
@@ -54,7 +53,7 @@ fn hunt(context: &Context, wanted: usize, zones: &mut ZoneMap) -> Outcome<bool> 
         if context.has_spawn() {
             hunter.face_ahead()?;
             rare_spawns::catch_announced(context, Entry::ZoomingIn)?;
-            context.zoom_to_area(zone, zones)?;
+            context.zoom_to_area(zone)?;
             hunter = Hunter::new(context, doing.clone())?;
         }
         let least = least_rank_in(round, wanted, best);
@@ -69,22 +68,18 @@ fn hunt(context: &Context, wanted: usize, zones: &mut ZoneMap) -> Outcome<bool> 
     Ok(false)
 }
 
-fn catch(context: &Context, memory: &mut Option<ZoneMap>) -> Outcome<bool> {
+fn catch(context: &Context) -> Outcome<bool> {
     let wanted = context.choice();
     context.reconnect_when_due()?;
     context.equip_when_due()?;
     super::enter_range(context, Entry::ZoomingIn)?;
-    let zones = match memory {
-        Some(zones) => zones,
-        unknown => unknown.insert(context.map_zones()?),
-    };
-    let zone = zones.deepest();
+    let zone = context.range_end()?;
     if wanted > best_in(zone) {
         let rarity = rarity_name(wanted);
         return failed(format!("{} has no {rarity} animals", AREAS[zone]));
     }
-    context.zoom_to_area(zone, zones)?;
-    let has_hit = hunt(context, wanted, zones)?;
+    context.zoom_to_area(zone)?;
+    let has_hit = hunt(context, wanted, zone)?;
     if has_hit {
         context.record();
         context.caught();
@@ -94,10 +89,9 @@ fn catch(context: &Context, memory: &mut Option<ZoneMap>) -> Outcome<bool> {
 }
 
 fn run(context: &Context) -> Outcome {
-    let mut zones = None;
     context.detector()?;
     context.respawn()?;
-    farm(context, || catch(context, &mut zones))
+    farm(context, || catch(context))
 }
 
 pub const TARGET: Target = Target {
