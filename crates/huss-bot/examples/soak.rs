@@ -46,6 +46,8 @@ const FRAME_WIDTH: u32 = 960;
 const PICTURE_GAP: Duration = Duration::from_millis(500);
 const ANNOUNCE_EVERY: Duration = Duration::from_mins(3);
 const TURN: f64 = 0.03;
+/// Further than the slider gets between two frames, so one of them misread it.
+const FLASH: f64 = 0.15;
 
 static CAUGHT: Mutex<Vec<(usize, Option<&'static str>)>> = Mutex::new(Vec::new());
 static FOLDER: Mutex<PathBuf> = Mutex::new(PathBuf::new());
@@ -259,6 +261,7 @@ impl Drop for Restore {
 #[derive(Default)]
 struct Travel {
     is_open: bool,
+    last: f64,
     direction: f64,
     farthest: f64,
     turns: Vec<u32>,
@@ -275,9 +278,18 @@ impl Travel {
                 return;
             }
             self.is_open = true;
+            self.last = level;
             self.direction = 0.0;
             self.farthest = level;
             self.turns.push(0);
+            return;
+        }
+        let jump = (level - self.last).abs();
+        self.last = level;
+        if jump > FLASH {
+            if self.direction == 0.0 {
+                self.farthest = level;
+            }
             return;
         }
         let moved = level - self.farthest;
