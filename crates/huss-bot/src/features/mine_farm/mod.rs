@@ -18,7 +18,8 @@ mod tracker;
 
 // 2027-01-02 14:00 in Berlin.
 const EVENT_END: Duration = Duration::from_hours(499_693);
-const FINDS_TANK: Duration = Duration::from_secs(3);
+// In small windows, Roblox's messages about the lower graphics cover the tank for some seconds.
+const FINDS_TANK: Duration = Duration::from_secs(10);
 const VIEW_TIMEOUT: Duration = Duration::from_secs(8);
 const THINGS_IN_VIEW: usize = 3;
 const SAME_SIZE: f64 = 0.1;
