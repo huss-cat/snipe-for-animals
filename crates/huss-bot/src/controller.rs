@@ -5,6 +5,7 @@ use crate::features::chest_farm::Eye;
 use crate::features::rare_spawns::{self, Announced, LUCKY_RARITIES};
 use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target, Unit};
 use crate::fullscreen;
+use crate::graphics;
 use crate::hotkey::{HeldKeys, Hotkey};
 use crate::integrity::{self, Integrity};
 use crate::recorder::{Event, FEATURE_THREAD, Recorder, Report, Trigger};
@@ -1136,6 +1137,7 @@ pub trait Window: Send {
     fn click(&self, context: &Context, at: (i32, i32)) -> Outcome;
     fn click_here(&self, context: &Context) -> Outcome;
     fn tap(&self, context: &Context, key: Key) -> Outcome;
+    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome;
     fn disconnect_reason(&self) -> Option<DisconnectReason>;
 }
 
@@ -1186,6 +1188,10 @@ impl Window for Roblox {
 
     fn tap(&self, context: &Context, key: Key) -> Outcome {
         huss_input::tap(context, key)
+    }
+
+    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
+        huss_input::tap_with_shift(context, key)
     }
 
     fn disconnect_reason(&self) -> Option<DisconnectReason> {
@@ -1286,6 +1292,10 @@ impl Context {
 
     pub(crate) fn tap_key(&self, key: Key) -> Outcome {
         self.window.tap(self, key)
+    }
+
+    pub(crate) fn tap_with_shift(&self, key: Key) -> Outcome {
+        self.window.tap_with_shift(self, key)
     }
 
     pub(crate) fn is_arriving(&self) -> bool {
@@ -1709,7 +1719,11 @@ fn spawn(
                 )));
             }
             fullscreen::leave(&context)?;
-            match context.arrive().and_then(|()| (target.run)(&context)) {
+            let outcome = context
+                .arrive()
+                .and_then(|()| graphics::lower(&context))
+                .and_then(|()| (target.run)(&context));
+            match outcome {
                 Err(Halt::Disconnected) => {
                     huss_input::release_held()?;
                     context.reconnect_after_losing_the_game()
@@ -1804,7 +1818,10 @@ pub(crate) mod tests {
 
     const FAILS: &[Feature] = &[Feature {
         targets: &[Target {
-            run: |_| Err(Halt::Failed(wda_core::Error::new("capture failed"))),
+            run: |context| {
+                let _ = context.grab();
+                Err(Halt::Failed(wda_core::Error::new("capture failed")))
+            },
             ..CATCH
         }],
         ..FARM
@@ -1854,15 +1871,18 @@ pub(crate) mod tests {
     }
 
     fn run_on(shared: &Arc<Shared>, features: &'static [Feature]) {
+        play(shared, features, &Script::new(1, [Cue::Show(RANGE)]));
+    }
+
+    fn play(shared: &Arc<Shared>, features: &'static [Feature], script: &Arc<Script>) {
         let claimed = shared.update(|state| {
             state.roblox = RobloxState::Focused;
             state.toggle(0);
             state.claim()
         });
         assert_eq!(claimed, Some(FIRST));
-        let script = Script::new(1, [Cue::Show(RANGE)]);
-        script.blurred.store(true, Ordering::SeqCst);
-        let _run = spawn(shared, Box::new(script), &features[0].targets[0], FIRST);
+        let window = Box::new(Arc::clone(script));
+        let _run = spawn(shared, window, &features[0].targets[0], FIRST);
         let deadline = Instant::now() + Duration::from_secs(5);
         while shared.lock().state.running.is_some() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
@@ -1993,13 +2013,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_start_lowers_the_graphics_before_the_feature_does_anything() {
+        const TAPS: Target = Target {
+            run: |context| context.tap_key(Key::E),
+            ..CATCH
+        };
+        const FEATURES: &[Feature] = &[Feature {
+            targets: &[TAPS],
+            ..FARM
+        }];
+        let script = Script::new(1, [Cue::Show(RANGE)]);
+        play(&shared(FEATURES), FEATURES, &script);
+        let keys: Vec<Key> = hold(&script.keys).iter().map(|&(key, _)| key).collect();
+        let lowered = [Key::Shift, Key::F10].repeat(10);
+        assert_eq!(keys, [lowered, vec![Key::E]].concat());
+    }
+
+    #[test]
     fn a_panicking_feature_frees_the_run_slot() {
         assert_ne!(run_once(PANICS), FeatureState::Running);
     }
 
     #[test]
     fn a_feature_that_fails_while_roblox_is_not_in_front_stays_on() {
-        assert_eq!(run_once(FAILS), FeatureState::On);
+        let shared = shared(FAILS);
+        let cues = [Cue::Show(RANGE), Cue::Blur, Cue::Show(RANGE)];
+        let script = Script::new(1, cues);
+        play(&shared, FAILS, &script);
+        assert_eq!(script.cues_left(), 0, "the feature ran");
+        assert_eq!(shared.lock().state.feature_state(0), FeatureState::On);
     }
 
     #[test]
@@ -2743,6 +2785,7 @@ pub(crate) mod tests {
         ShowUntil(Key, &'static str),
         Read(&'static [Read]),
         Toggle(usize),
+        Blur,
     }
 
     struct Script {
@@ -2797,6 +2840,7 @@ pub(crate) mod tests {
                 match cue {
                     Some(Cue::Read(reads)) => scripted::reads(reads),
                     Some(Cue::Toggle(index)) => hold(&self.toggles).push(index),
+                    Some(Cue::Blur) => self.blurred.store(true, Ordering::SeqCst),
                     Some(Cue::Show(_) | Cue::ShowUntil(..)) | None => {}
                 }
             }
@@ -2880,6 +2924,11 @@ pub(crate) mod tests {
                 hold(&self.keys).push((key, *hold(&self.shown)));
                 Ok(())
             })
+        }
+
+        fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
+            self.tap(context, Key::Shift)?;
+            self.tap(context, key)
         }
 
         fn click(&self, context: &Context, _: (i32, i32)) -> Outcome {

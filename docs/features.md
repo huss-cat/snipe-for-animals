@@ -22,6 +22,10 @@ In settings you can change any key, or use a shortcut such as Ctrl+M. Settings w
 
 An update from 0.3.1 or older resets your keys once, because some of the old ones clashed with Roblox's shortcuts. The card and settings say so until you close settings.
 
+## Graphics
+
+Every time a feature starts, Huss presses Roblox's own shortcut Shift+F10 ten times, which sets the graphics to the lowest step. Then the game looks the same for everyone who uses Huss, and problems are easier to find and fix. Huss doesn't set them back when you stop. Turn them up again under Graphics Quality in Roblox's settings.
+
 ## How Huss finds animals
 
 Every hunt finds animals with an animal model. The model looks at the scope and says where each animal is and which one it is. Huss goes for the one it wants, follows it while it walks, and shoots only while the game's own rarity word over it fits. So Mystery leaves alone the animals that walked in from the zones beside yours.
