@@ -62,7 +62,8 @@ fn go_to_training(
                 | Halt::Disconnected
                 | Halt::Unreadable(_)
                 | Halt::Final(_)
-                | Halt::Crashed(_)),
+                | Halt::Crashed(_)
+                | Halt::Done(_)),
             ) => {
                 return Err(halt);
             }

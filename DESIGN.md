@@ -7,7 +7,7 @@ This file records the current design language and changes with it. When a rule h
 - **Overlay changes start from its current structure: one card with a header and settings gear, one row per feature with its hotkey and its live status on a second line, and one line about Huss as a whole below. Settings replaces that card in the same place. Improve within this structure first.**
   Why: three redesigns (per-feature cards, a hover-expanding pill, a two-pane panel) were tried and were less clear than the current card. Players already know where everything is in it.
 
-- **A change of state never moves anything outside its own row. Rows have one height, the zone picture and key cap stay put, and every state (Waiting, a status, an error) uses the same line under the name. Only an error too long for two lines may grow its row.**
+- **A change of state never moves anything outside its own row. Rows have one height, the zone picture and key cap stay put, and every state (Waiting, a status, an error, the message of a feature that is done) uses the same line under the name. Only an error or such a message may grow its row, when it is too long for two lines.**
   Why: the card is watched while Roblox gains and loses focus all session, so a row that grew by 12 px made everything below it jump each time.
 - **Feature rows sit on one raised surface with a hairline between them, and names stay bright when off. Colour and the status line show the state, not dimmed text.**
   Why: dimmed names on a bare panel looked flat and disabled when nothing was running.

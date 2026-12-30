@@ -1,7 +1,7 @@
 use super::mystery_farm::farm;
 use super::{Stats, Target, rare_spawns};
 use crate::actions::hunt::{Hunter, Look, Wanted};
-use crate::actions::{Entry, failed};
+use crate::actions::{Entry, done};
 use crate::controller::{Context, Outcome};
 use crate::scope::animals::{area, rank, rarity_name};
 use huss_notifier::animals::{ANIMALS, Animal};
@@ -80,7 +80,7 @@ fn catch(context: &Context) -> Outcome<bool> {
     }
     if wanted > best_in(zone) {
         let rarity = rarity_name(wanted);
-        return failed(format!("{} has no {rarity} animals", AREAS[zone]));
+        return done(format!("{} has no {rarity} animals", AREAS[zone]));
     }
     context.zoom_to_area(zone)?;
     let has_hit = hunt(context, wanted, zone)?;

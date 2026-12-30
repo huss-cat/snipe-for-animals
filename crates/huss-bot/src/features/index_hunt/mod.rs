@@ -1,7 +1,7 @@
 use super::mystery_farm::farm;
 use super::{Stats, Target, rare_spawns};
 use crate::actions::hunt::{Hunter, Look, Wanted};
-use crate::actions::{Entry, failed};
+use crate::actions::{Entry, done};
 use crate::controller::{Context, Outcome};
 use crate::scope::animals::{named, rank};
 use huss_notifier::animals::ANIMALS;
@@ -142,7 +142,7 @@ fn catch(context: &Context, memory: &mut Memory) -> Outcome<bool> {
     }
     if !context.reaches(goal.zone)? {
         let next = AREAS[goal.zone];
-        return failed(format!(
+        return done(format!(
             "Your index is finished up to your range. The next zone is {next}"
         ));
     }

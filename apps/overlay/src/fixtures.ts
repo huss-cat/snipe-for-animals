@@ -88,7 +88,23 @@ export const fixtures = {
         ...sniping,
         state: "off",
         status: "",
-        error: "Never saw the catch screen",
+        ending: { end: "failed", text: "Never saw the catch screen" },
+      },
+      animalFarm,
+    ],
+  },
+  done: {
+    ...base,
+    features: [
+      autoTrain,
+      {
+        ...sniping,
+        state: "off",
+        status: "",
+        ending: {
+          end: "done",
+          text: "Every Mystery up to Robot City is in your index. Still missing beyond your range: Kingdom, Subzero",
+        },
       },
       animalFarm,
     ],
@@ -179,12 +195,14 @@ export const fixtures = {
         id: "egg-hatcher",
         name: "Auto hatch legendary eggs in the Alien Planet zone",
         hotkey: "Win+Ctrl+Page Down",
-        error:
-          "io: The process cannot access the file because it is being used by another process. (os error 32)",
+        ending: {
+          end: "failed",
+          text: "io: The process cannot access the file because it is being used by another process. (os error 32)",
+        },
       },
       {
         ...animalFarm,
-        error: "Install an English language pack in Windows Settings",
+        ending: { end: "failed", text: "Install an English language pack in Windows Settings" },
       },
       { ...autoTrain, id: "spare", name: "Spare", hotkey: "Key 255", state: "paused" },
     ],
@@ -197,8 +215,10 @@ export const fixtures = {
         ...sniping,
         state: "off",
         targets: targetsIn(17),
-        error:
-          "The Welcome Back popup stayed open after clicking CLAIM, and the game never answered any of the clicks after it",
+        ending: {
+          end: "failed",
+          text: "The Welcome Back popup stayed open after clicking CLAIM, and the game never answered any of the clicks after it",
+        },
         stats: {
           label: "Mysteries",
           count: 18_342,

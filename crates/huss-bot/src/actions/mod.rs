@@ -160,6 +160,10 @@ pub fn failed<T>(reason: impl Into<String>) -> Outcome<T> {
     Err(Error::new(reason.into()).into())
 }
 
+pub fn done<T>(message: impl Into<String>) -> Outcome<T> {
+    Err(Halt::Done(message.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
