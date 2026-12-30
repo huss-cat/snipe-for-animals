@@ -199,10 +199,10 @@ mod tests {
     fn it_never_shoots_with_a_lucky_snipe_that_was_left_on() {
         let offline = playing(Vec::new(), true);
         assert!(offline.context.save_lucky_left_on(true));
-        let Err(Halt::Failed(error)) = run(&offline.context) else {
-            panic!("it started");
+        let Err(Halt::Done(message)) = run(&offline.context) else {
+            panic!("it started or failed");
         };
-        assert_eq!(error.to_string(), LUCKY_LEFT_ON);
+        assert_eq!(message, LUCKY_LEFT_ON);
         assert_eq!(offline.keys().len() + offline.clicks().len(), 0);
     }
 
