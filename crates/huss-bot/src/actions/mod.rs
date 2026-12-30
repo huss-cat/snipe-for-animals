@@ -153,3 +153,21 @@ impl Context {
 pub fn failed<T>(reason: impl Into<String>) -> Outcome<T> {
     Err(Error::new(reason.into()).into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::tests::offline;
+
+    #[test]
+    fn a_button_is_found_when_one_look_takes_longer_than_the_timeout() {
+        let timeout = Duration::from_millis(50);
+        let slow_look = |_: &Image| {
+            std::thread::sleep(timeout * 2);
+            Ok(Some((10, 20)))
+        };
+        let offline = offline(&["welcome-back.png", "welcome-back.png"]);
+        let button = offline.context.wait_for_still(slow_look, timeout);
+        assert!(matches!(button, Ok(Some((10, 20)))));
+    }
+}
