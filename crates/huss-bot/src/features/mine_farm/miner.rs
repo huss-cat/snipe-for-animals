@@ -997,7 +997,7 @@ fn beside(way: Way) -> Vec<Way> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::map::{HIGH_CRYSTALS, LIGHTS};
+    use super::super::map::{ENTRANCE, HIGH_CRYSTALS, LIGHTS};
     use super::*;
 
     const LOOK: f64 = 1.0 / 30.0;
@@ -1347,6 +1347,19 @@ mod tests {
         world.stubborn = (0..CRYSTALS.len()).collect();
         play(&mut world, 60.0);
         assert_eq!(world.tanks.len(), 1);
+    }
+
+    // Only number 23 stands behind a statue.
+    #[test]
+    fn there_is_a_way_to_the_crystals() {
+        let mut miner = Miner::new();
+        miner.make_fields(Pose::usual().yaw);
+        let has_no_way = |&number: &usize| {
+            let field = &miner.crystals[number].field;
+            miner.mine.left(field, ENTRANCE).is_none()
+        };
+        let without: Vec<usize> = (0..CRYSTALS.len()).filter(has_no_way).collect();
+        assert_eq!(without, [23]);
     }
 
     // Looks around from there until it knows its place.
