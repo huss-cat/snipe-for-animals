@@ -59,13 +59,19 @@ const STUCK_WITHIN: f64 = 1.0 * TILE;
 const WAITS_AT_GOAL: f64 = 0.7;
 const TRIES_AGAIN: f64 = 6.0;
 const WANDERS_FOR: f64 = 2.0;
+// In tiles.
+const COMES_CLOSER: f64 = 1.0;
+const GIVES_UP_AFTER: f64 = 4.0;
+const SKIPS_FOR: f64 = 45.0;
 const BLIND_AFTER: f64 = 0.4;
-const BLIND_AFTER_KNOWN: f64 = 2.0;
+const LIGHT_COUNTS: f64 = 3.0;
+const BLIND_AFTER_KNOWN: f64 = 1.0;
 const TRIES_A_WAY_FOR: f64 = 1.5;
 const OUT_OF_THE_DARK: [Way; 4] = [(1, -1), (-1, -1), (0, -1), (1, 0)];
 const TURNS_FROM: f64 = 7.0;
 const SURE: f64 = 0.8;
 const SURE_BEFORE_TURNING: f64 = 1.5;
+const ROUGHLY_THERE: f64 = 0.4;
 const KNOWS_PLACE: f64 = 0.5;
 const KEEPS_PLACE: f64 = 0.25;
 const WANDERS_AHEAD: f64 = 8.0;
@@ -147,6 +153,8 @@ pub struct Miner {
     way: Way,
     burn: Option<Burn>,
     goal: Option<usize>,
+    // The goal, how close it came to it and when.
+    closest: Option<(usize, f64, f64)>,
     thought_at: f64,
     flying: Vec<f64>,
     goes_to_press: bool,
@@ -219,6 +227,7 @@ impl Miner {
             way: (0, 0),
             burn: None,
             goal: None,
+            closest: None,
             thought_at: f64::NEG_INFINITY,
             flying: Vec::new(),
             goes_to_press: false,
@@ -330,10 +339,11 @@ impl Miner {
 
     fn find_place(&mut self, look: &Look, walked: Place, seconds: f64) {
         let seen = seen_things(look);
+        // One look with something in it doesn't end the dark.
         self.blind_for = if seen.is_empty() {
             self.blind_for + seconds
         } else {
-            0.0
+            (self.blind_for - LIGHT_COUNTS * seconds).max(0.0)
         };
         self.tracker.step(&self.mine, &seen, walked, seconds);
         let (pose, share) = self.tracker.best();
@@ -348,10 +358,16 @@ impl Miner {
         } else {
             KNOWS_PLACE
         };
-        if share < least {
-            self.pose = None;
-            return;
-        }
+        let pose = if share >= least {
+            pose
+        } else {
+            let (pose, share) = self.tracker.roughly();
+            if self.pose.is_none() || share < ROUGHLY_THERE {
+                self.pose = None;
+                return;
+            }
+            pose
+        };
         if self.pose.is_none() {
             self.made_for = (u32::MAX, 0);
         }
@@ -660,6 +676,7 @@ impl Miner {
         }
         let way = way.unwrap_or_default();
         self.leave_what_does_not_burn(way, pose);
+        self.leave_what_does_not_come_closer(pose);
         if look.can_collect && self.goes_to_press {
             return (0, 0);
         }
@@ -671,6 +688,29 @@ impl Miner {
     }
 
     // It stands where the flame should get to the crystal, sees it, and still nothing burns.
+    // The place it measures moves a bit even while it only pushes against something.
+    fn leave_what_does_not_come_closer(&mut self, pose: Pose) {
+        let Some(number) = self.goal.filter(|_| !self.goes_to_press) else {
+            self.closest = None;
+            return;
+        };
+        let left = self.mine.left(&self.crystals[number].field, pose.at);
+        let left = left.unwrap_or(f64::INFINITY);
+        let is_closer = self
+            .closest
+            .is_none_or(|(before, least, _)| before != number || left < least - COMES_CLOSER);
+        if is_closer || self.burn.is_some() {
+            self.closest = Some((number, left, self.now));
+        } else if self
+            .closest
+            .is_some_and(|one| self.now - one.2 > GIVES_UP_AFTER)
+        {
+            self.crystals[number].skip_until = self.now + SKIPS_FOR;
+            self.goal = None;
+            self.closest = None;
+        }
+    }
+
     fn leave_what_does_not_burn(&mut self, way: Way, pose: Pose) {
         let waits_for = self
             .goal
@@ -1245,6 +1285,9 @@ mod tests {
             worlds.iter().all(|world| world.tanks.len() >= 2),
             "got lost"
         );
+        let stood = worlds.iter().map(|world| world.longest_still.0);
+        let stood = stood.fold(0.0, f64::max);
+        assert!(stood < 15.0, "stood still for {stood:.0} s");
     }
 
     // What the model saw in two recordings at low graphics, five looks a second: the recording, the number

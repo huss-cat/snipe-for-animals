@@ -11,7 +11,7 @@ const SETTLED: f64 = 0.9;
 // In degrees, around the way the camera usually looks.
 const USUAL_SPREAD: f64 = 9.0;
 const ANY_WAY: f64 = 0.2;
-const TRIES: usize = 4;
+const TRIES: usize = 8;
 const HIGH_SPREAD: f64 = 0.02;
 const LOOKS_FITTING: f64 = 0.8 * TILE;
 const STRAY: f64 = 0.12;
@@ -27,12 +27,26 @@ const SLIPS_SEEN: f64 = 0.06;
 const SLIPS_BLIND: f64 = 0.25;
 const TURNS: f64 = 0.4;
 const SAME_PLACE: f64 = 1.5 * TILE;
+const ROUGHLY: f64 = 4.0 * TILE;
 // How many guesses a second start over.
 const FRESH: f64 = 0.16;
 const FRESH_IF_POOR: f64 = 1.0;
 const POOR_FIT: f64 = -1.2;
 // In seconds.
 const FIT_OVER: f64 = 2.0;
+const SPEED: f64 = 5.8 * TILE;
+const GIVE_OR_TAKE: f64 = 8.0 * TILE;
+// Once it knows the way the camera looks, in degrees.
+const KNOWN_SPREAD: f64 = 3.0;
+const SURE_SHARE: f64 = 0.85;
+const ENOUGH_IN_SIGHT: usize = 2;
+const SURE_AFTER: f64 = 1.0;
+// Only Huss turns the camera, so it still looks the same way long after the place is lost.
+const FORGETS_AFTER: f64 = 8.0;
+const SAME_WAY: f64 = 0.98;
+const PROVEN: f64 = 8.0;
+const MOST_PROVEN: f64 = 20.0;
+const FORGETS_WAY_AFTER: f64 = 60.0;
 const FEW_LEFT: f64 = 0.5;
 
 // How well a thing fits at every place of the mine, as a logarithm.
@@ -76,6 +90,13 @@ struct Guess {
     weight: f64,
 }
 
+// Where it was sure to be, and how long ago. It can't have walked further than that allows.
+#[derive(Clone, Copy)]
+struct Anchor {
+    pose: Pose,
+    since: f64,
+}
+
 pub struct Dice(u64);
 
 impl Dice {
@@ -116,6 +137,9 @@ pub struct Tracker {
     share: f64,
     has_seen: bool,
     fit: f64,
+    sure_for: f64,
+    proven: f64,
+    anchor: Option<Anchor>,
 }
 
 impl Tracker {
@@ -126,6 +150,9 @@ impl Tracker {
             share: 0.0,
             has_seen: false,
             fit: 0.0,
+            sure_for: 0.0,
+            proven: 0.0,
+            anchor: None,
         };
         let even = 1.0 / GUESSES as f64;
         for _ in 0..GUESSES {
@@ -143,9 +170,15 @@ impl Tracker {
             yaw: usual.yaw + self.dice.around(USUAL_SPREAD.to_radians()),
             high: usual.high * (1.0 + self.dice.around(HIGH_SPREAD)),
         };
-        if self.dice.roll() < ANY_WAY {
+        let anchor = self.anchor;
+        if let Some(anchor) = anchor {
+            pose.yaw = anchor.pose.yaw + self.dice.around(KNOWN_SPREAD.to_radians());
+        } else if self.dice.roll() < ANY_WAY {
             pose.yaw = self.dice.roll() * TAU;
         }
+        let is_in_reach = |at: Spot| {
+            anchor.is_none_or(|one| apart(at, one.pose.at) < GIVE_OR_TAKE + one.since * SPEED)
+        };
         for _ in 0..TRIES {
             let Some(&(kind, place)) = self.dice.pick(seen) else {
                 break;
@@ -157,11 +190,17 @@ impl Tracker {
                 spot.0 - off.0 + self.dice.around(DRIFTS),
                 spot.1 - off.1 + self.dice.around(DRIFTS),
             );
-            if mine.is_open(at) {
+            if mine.is_open(at) && is_in_reach(at) {
                 return Pose { at, ..pose };
             }
         }
-        pose.at = mine.open_spot(self.dice.roll(), self.dice.roll());
+        for _ in 0..TRIES {
+            pose.at = mine.open_spot(self.dice.roll(), self.dice.roll());
+            if is_in_reach(pose.at) {
+                return pose;
+            }
+        }
+        pose.at = anchor.map_or(pose.at, |one| one.pose.at);
         pose
     }
 
@@ -170,11 +209,18 @@ impl Tracker {
         for guess in &mut self.guesses {
             guess.pose.yaw += (degrees + self.dice.around(3.0)).to_radians();
         }
+        if let Some(anchor) = &mut self.anchor {
+            anchor.pose.yaw += degrees.to_radians();
+        }
     }
 
     // It just walked in from the tunnel.
     pub fn came_in(&mut self) {
         self.has_seen = true;
+        if let Some(anchor) = &mut self.anchor {
+            anchor.pose.at = ENTRANCE;
+            anchor.since = 0.0;
+        }
         for guess in &mut self.guesses {
             guess.pose.at = (
                 ENTRANCE.0 + self.dice.around(1.5 * TILE),
@@ -183,7 +229,43 @@ impl Tracker {
         }
     }
 
+    fn set_anchor(&mut self, seen: usize, seconds: f64) {
+        let is_sure = self.share > SURE_SHARE && self.fits();
+        if !is_sure {
+            self.sure_for = 0.0;
+        } else if seen >= ENOUGH_IN_SIGHT {
+            self.sure_for += seconds;
+        }
+        let kept = self.anchor;
+        if self.sure_for > SURE_AFTER {
+            let pose = self.best().0;
+            let is_same_way = kept.is_none_or(|one| (one.pose.yaw - pose.yaw).cos() > SAME_WAY);
+            if !is_same_way {
+                self.proven = 0.0;
+            } else if seen > ENOUGH_IN_SIGHT {
+                self.proven = (self.proven + seconds).min(MOST_PROVEN);
+            }
+            self.anchor = Some(Anchor { pose, since: 0.0 });
+        } else if let Some(anchor) = &mut self.anchor {
+            anchor.since += seconds;
+            if seen > ENOUGH_IN_SIGHT {
+                self.proven -= 1.0 * seconds;
+            }
+            let is_proven = self.proven > PROVEN;
+            let keeps_for = if is_proven {
+                FORGETS_WAY_AFTER
+            } else {
+                FORGETS_AFTER
+            };
+            if anchor.since > keeps_for {
+                self.anchor = None;
+                self.proven = 0.0;
+            }
+        }
+    }
+
     pub fn step(&mut self, mine: &Mine, seen: &[(Kind, Place)], walked: Place, seconds: f64) {
+        self.set_anchor(seen.len(), seconds);
         let far = walked.0.hypot(walked.1);
         if !self.has_seen && !seen.is_empty() {
             self.has_seen = true;
@@ -277,11 +359,21 @@ impl Tracker {
 
     // Where most of the guesses are, and what share of them.
     pub fn best(&mut self) -> (Pose, f64) {
+        let (pose, share) = self.most_within(SAME_PLACE);
+        self.share = share;
+        (pose, share)
+    }
+
+    // While it sees nothing its guesses spread, but it still roughly knows where it is.
+    pub fn roughly(&self) -> (Pose, f64) {
+        self.most_within(ROUGHLY)
+    }
+
+    fn most_within(&self, far: f64) -> (Pose, f64) {
         let step = self.guesses.len() / 40;
         let near = |middle: Pose| {
             self.guesses.iter().filter(move |one| {
-                apart(one.pose.at, middle.at) < SAME_PLACE
-                    && (one.pose.yaw - middle.yaw).cos() > 0.95
+                apart(one.pose.at, middle.at) < far && (one.pose.yaw - middle.yaw).cos() > 0.95
             })
         };
         let share = |middle: Pose| near(middle).map(|one| one.weight).sum::<f64>();
@@ -307,7 +399,6 @@ impl Tracker {
             cosine += one.pose.yaw.cos() * part;
         }
         pose.yaw = sine.atan2(cosine);
-        self.share = share;
         (pose, share)
     }
 }
