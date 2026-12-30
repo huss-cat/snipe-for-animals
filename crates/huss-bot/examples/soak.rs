@@ -22,7 +22,7 @@ use wda_core::win::window;
 use wda_core::{Error, Image, Rect, Result};
 
 const USAGE: &str =
-    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|zones>
+    "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train|animal-farm|chest-farm|mine-farm|zones>
   minutes=60    how long to run (zones runs until every zone is done)
   zone=Subzero  the zone or lowest rarity to pick
   with=animal-farm  another feature to turn on as well
@@ -556,7 +556,7 @@ fn run(args: &Args) -> Result<bool> {
     }));
     record_frames(&log);
     let (shared, feature) = start(args, &folder, &log)?;
-    let is_open_ended = ["index-hunt", "chest-farm"].contains(&args.target.as_str());
+    let is_open_ended = ["index-hunt", "chest-farm", "mine-farm"].contains(&args.target.as_str());
     let is_watching = args.target == "zones" && CATCHES.load(Ordering::Relaxed) == 0;
     let length = Duration::from_mins(minutes as u64);
     let mut reported = None;

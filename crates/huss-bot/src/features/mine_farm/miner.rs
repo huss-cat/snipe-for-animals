@@ -83,6 +83,8 @@ pub struct Look {
     // From 0 to 1.
     pub tank: f64,
     pub can_collect: bool,
+    // The mine closes so soon that this press is the last one.
+    pub is_closing: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -768,6 +770,14 @@ impl Miner {
         true
     }
 
+    // Reading the prompt takes longer than everything else, so only where it can show.
+    pub fn is_at_press(&self) -> bool {
+        self.goes_to_press
+            && self
+                .pose
+                .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA)
+    }
+
     pub fn next(&mut self, look: &Look, seconds: f64) -> Act {
         self.now += seconds;
         self.mine.reopen(self.now);
@@ -803,7 +813,8 @@ impl Miner {
             self.flying.clear();
         }
         // What it just melted is on its way to the tank. When that fills it, it goes already.
-        self.goes_to_press = look.tank + self.flying.len() as f64 * A_CRYSTAL >= FULL;
+        self.goes_to_press = look.tank + self.flying.len() as f64 * A_CRYSTAL >= FULL
+            || look.is_closing && look.tank > 0.0;
         let is_close_to_press = self
             .pose
             .is_some_and(|pose| apart(pose.at, PRESS) < PRESS_AREA);
@@ -824,7 +835,8 @@ impl Miner {
         };
         self.last = look.clone();
         self.way = way;
-        let collects = look.can_collect && is_close_to_press && look.tank >= FULL;
+        let is_worth_it = look.tank >= FULL || look.is_closing && look.tank > 0.0;
+        let collects = look.can_collect && is_close_to_press && is_worth_it;
         if collects {
             self.pressed_at = Some(self.now);
             self.burn = None;

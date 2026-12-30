@@ -293,6 +293,30 @@ pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::E
     move_along(gate, &line(Point::cursor()?, target))
 }
 
+// One step of at most so many pixels, for a pointer that follows something. Returns whether it got there.
+#[track_caller]
+pub fn move_toward<G: Gate>(
+    gate: &G,
+    target: Point,
+    most: f64,
+) -> std::result::Result<bool, G::Error> {
+    let from = Point::cursor()?;
+    let far = from.distance_to(target);
+    if far <= most {
+        jump(gate, target)?;
+        return Ok(true);
+    }
+    let share = most / far;
+    jump(
+        gate,
+        Point::new(
+            from.x + (target.x - from.x) * share,
+            from.y + (target.y - from.y) * share,
+        ),
+    )?;
+    Ok(false)
+}
+
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
     gate.point_at_window()?;

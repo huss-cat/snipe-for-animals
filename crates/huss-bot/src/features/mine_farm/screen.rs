@@ -1,0 +1,179 @@
+use crate::text::{Ink, letters, read_area};
+use wda_core::{Image, Rect, Result};
+
+// Everything is in window heights. The tank hangs at the right side of the window.
+const TANK_COLUMNS: (f64, f64) = (0.12, 0.03);
+const TANK_ROWS: (f64, f64) = (0.31, 0.64);
+const TANK_LOOKS: u32 = 60;
+const IS_TANK: f64 = 0.9;
+// Where 0 and 3,000 liters are. The press at its foot hides the first 400.
+const TANK_FOOT: f64 = 0.690;
+const TANK_HIGH: f64 = 0.399;
+const TANK_WIDE: f64 = 0.07;
+const NEARLY_FULL: f64 = 0.96;
+const FULL: &str = "FULL";
+const WORDS_ABOVE: [f64; 4] = [0.14, 0.235, 0.14, 0.06];
+const PROMPT: [f64; 4] = [0.3, 0.25, 0.6, 0.5];
+const PROMPT_SCALES: [f64; 2] = [2.0, 3.0];
+const CLOSING: [f64; 4] = [0.35, 0.0, 0.35, 0.12];
+const WORD_HEIGHTS: [f64; 2] = [60.0, 90.0];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Empty,
+    Gold,
+    White,
+}
+
+fn part([blue, green, red, _]: [u8; 4]) -> Option<Part> {
+    let (blue, green, red) = (f64::from(blue), f64::from(green), f64::from(red));
+    if red > 190.0 && green > 125.0 && red >= green && green >= blue {
+        return Some(if red - blue > 45.0 {
+            Part::Gold
+        } else {
+            Part::White
+        });
+    }
+    let is_brown =
+        (42.0..=130.0).contains(&red) && (red * 0.4..red * 0.76).contains(&green) && blue < green;
+    is_brown.then_some(Part::Empty)
+}
+
+fn area(frame: &Image, from_middle: bool, [x, y, wide, tall]: [f64; 4]) -> Rect {
+    let height = f64::from(frame.height);
+    let width = f64::from(frame.width);
+    let left = if from_middle { width / 2.0 } else { width };
+    Rect::new(
+        (left + x * height) as i32,
+        (y * height) as i32,
+        (wide * height) as i32,
+        (tall * height) as i32,
+    )
+    .intersect(&Rect::new(0, 0, frame.width as i32, frame.height as i32))
+}
+
+fn holds(frame: &Image, area: Rect, ink: Ink, scales: &[f64], word: &str) -> Result<bool> {
+    for &scale in scales {
+        let lines = read_area(frame, area, ink, [scale])?;
+        if lines.iter().any(|line| letters(line).contains(word)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+struct Column {
+    seen: usize,
+    white: usize,
+    empty: usize,
+    is_in_order: bool,
+}
+
+impl Column {
+    fn at(frame: &Image, column: u32) -> Self {
+        let parts: Vec<Part> = (0..TANK_LOOKS)
+            .filter_map(|number| {
+                let share = (f64::from(number) + 0.5) / f64::from(TANK_LOOKS);
+                let row = TANK_ROWS.0 + (TANK_ROWS.1 - TANK_ROWS.0) * share;
+                part(frame.pixel(
+                    column.min(frame.width - 1),
+                    (row * f64::from(frame.height)) as u32,
+                ))
+            })
+            .collect();
+        let count = |wanted: Part| parts.iter().filter(|&&one| one == wanted).count();
+        let empty = count(Part::Empty);
+        let mixed = parts[..empty].iter().filter(|&&one| one != Part::Empty);
+        Self {
+            seen: parts.len(),
+            white: count(Part::White),
+            empty,
+            is_in_order: mixed.count() * 20 <= parts.len(),
+        }
+    }
+
+    fn is_tank(&self) -> bool {
+        self.seen as f64 >= IS_TANK * f64::from(TANK_LOOKS) && self.is_in_order
+    }
+}
+
+// How full the tank is, from 0 to 1, or nothing while no tank shows. Only the word makes it full, because
+// the last 150 liters are above what shows. It turns white for a moment when it is full.
+pub fn tank(frame: &Image) -> Result<Option<f64>> {
+    let Some(column) = tank_column(frame) else {
+        return Ok(None);
+    };
+    let gold = 1.0 - column.empty as f64 / column.seen as f64;
+    if gold < 0.95 {
+        let top = TANK_ROWS.1 - gold * (TANK_ROWS.1 - TANK_ROWS.0);
+        let share = (TANK_FOOT - top) / TANK_HIGH;
+        return Ok(Some(if gold < 0.03 { 0.0 } else { share }));
+    }
+    if words_above(frame)?.iter().any(|word| word.contains(FULL)) {
+        return Ok(Some(1.0));
+    }
+    Ok((column.white * 2 < column.seen).then_some(NEARLY_FULL))
+}
+
+fn words_above(frame: &Image) -> Result<Vec<String>> {
+    let [x, y, wide, tall] = WORDS_ABOVE;
+    let above = area(frame, false, [-x, y, wide, tall]);
+    let scales = WORD_HEIGHTS.map(|height| height / f64::from(above.height));
+    let lines = read_area(frame, above, Ink::White(170), scales)?;
+    Ok(lines.iter().map(|line| letters(line)).collect())
+}
+
+// A brown tent of the camp can pass for the tank, but has no liters above it.
+pub fn in_mine(frame: &Image) -> Result<bool> {
+    let is_liters = |word: &String| {
+        word.contains(FULL)
+            || word.ends_with('L') && word.starts_with(|sign: char| sign.is_ascii_digit())
+    };
+    Ok(tank(frame)?.is_some() && words_above(frame)?.iter().any(is_liters))
+}
+
+// Something brown behind it is wider than the tank.
+fn tank_column(frame: &Image) -> Option<Column> {
+    let (height, right) = (f64::from(frame.height), f64::from(frame.width));
+    let from = (right - TANK_COLUMNS.0 * height) as u32;
+    let to = (right - TANK_COLUMNS.1 * height) as u32;
+    let wide = (TANK_WIDE * height) as u32;
+    let columns: Vec<u32> = (from..to)
+        .step_by(((height * 0.004) as usize).max(1))
+        .filter(|&column| Column::at(frame, column).is_tank())
+        .collect();
+    let (&first, &last) = (columns.first()?, columns.last()?);
+    if last - first > wide || Column::at(frame, first.saturating_sub(wide / 3)).is_tank() {
+        return None;
+    }
+    let best = |column: &&u32| Column::at(frame, **column).seen;
+    Some(Column::at(frame, *columns.iter().max_by_key(best)?))
+}
+
+// The box with the key keeps its size in pixels at every window size.
+pub fn can_collect(frame: &Image) -> Result<bool> {
+    let [x, y, wide, tall] = PROMPT;
+    let around = area(frame, true, [-x, y, wide, tall]);
+    holds(frame, around, Ink::White(150), &PROMPT_SCALES, "COLLECT")
+}
+
+// ENDS IN and a time show at the top right in the last five minutes.
+pub fn closes_in(frame: &Image) -> Result<Option<u64>> {
+    let corner = area(frame, true, CLOSING);
+    let scales = [180.0, 260.0].map(|height| height / f64::from(corner.height));
+    let lines = read_area(frame, corner, Ink::Bright(150), scales)?;
+    if !lines.iter().any(|line| letters(line).contains("ENDS")) {
+        return Ok(None);
+    }
+    Ok(lines.iter().filter_map(|line| time_in(line)).max())
+}
+
+fn time_in(line: &str) -> Option<u64> {
+    let (minutes, seconds) = line.rsplit_once([':', '.'])?;
+    let digits = |text: &str| -> Option<u64> {
+        let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    };
+    let (minutes, seconds) = (digits(minutes)?, digits(seconds)?);
+    (minutes < 5 && seconds < 60).then_some(minutes * 60 + seconds)
+}
