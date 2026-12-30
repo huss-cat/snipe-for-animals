@@ -2010,6 +2010,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_test_never_sends_real_input() {
+        let offline = playing(Vec::new(), true);
+        let sent = Cell::new(false);
+        let outcome = offline.context.send(|| {
+            sent.set(true);
+            Ok(())
+        });
+        assert!(!sent.get());
+        assert!(matches!(outcome, Err(Halt::Failed(_))));
+    }
+
+    #[test]
     fn a_stopped_feature_reads_no_more_frames() {
         let (abort, receiver) = mpsc::channel();
         drop(abort);
