@@ -1,14 +1,8 @@
-use super::room::{Area, Place, Room};
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use super::room::{Area, Room};
+use crate::actions::walk::{HeldBy, NEAR_WALL, Pathfinder, Place, Walked, Way, moved};
 
 // Measured in the recordings, in window heights a second.
 const SPEED: f64 = 0.127;
-const STEP: f64 = 0.01;
-const REACH: i32 = 50;
-const SIDE: i32 = 2 * REACH + 1;
-const STRAIGHT: u32 = 10;
-const DIAGONAL: u32 = 14;
 // How far the gun reaches depends on the way to the middle of a pile. In the recordings 9 of 10 hits
 // landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
 const CLOSE_ENOUGH: f64 = 0.075;
@@ -36,13 +30,6 @@ const RING_CLOSE: f64 = 0.1;
 // Walking changes how fast a ring comes closer, and with that when to jump.
 const STAND_FOR_RING: f64 = 0.15;
 const SAME_THING: f64 = 0.05;
-const TURNED_AFTER: f64 = 0.15;
-const BUMP_AFTER: f64 = 0.3;
-const BUMPED: f64 = 0.3;
-const NEAR_WALL: f64 = 0.03;
-const WALL_FORGOTTEN: f64 = 0.1;
-
-pub type Way = (i32, i32);
 
 // Near a wall the camera ends up behind it and sees nothing. It comes out again as the character walks
 // back.
@@ -55,39 +42,17 @@ const PILES_ANYWHERE: usize = 2;
 const BLIND_AFTER: f64 = 0.4;
 const LOST_AFTER: f64 = 2.5;
 
-const WAYS: [Way; 8] = [
-    (1, 0),
-    (-1, 0),
-    (0, 1),
-    (0, -1),
-    (1, 1),
-    (1, -1),
-    (-1, 1),
-    (-1, -1),
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Step {
     pub way: Way,
     pub jumps: bool,
 }
 
-#[derive(Default, Clone, Copy)]
-struct Push {
-    way: i32,
-    seconds: f64,
-    moved: f64,
-}
-
-type Walls = [[Option<f64>; 2]; 2];
-
-// The walls don't look like anything the model knows. Walking against one shows where it is.
 #[derive(Default)]
 pub struct Walker {
     last: Room,
     way: Way,
-    pushes: [Push; 2],
-    walls: Walls,
+    path: Pathfinder,
     since_hit: f64,
     pushed_for: f64,
     skipped: Option<(Place, f64)>,
@@ -100,42 +65,8 @@ pub struct Walker {
     beside_start: f64,
 }
 
-fn axis(place: Place, number: usize) -> f64 {
-    if number == 0 { place.0 } else { place.1 }
-}
-
-fn side(way: i32) -> usize {
-    usize::from(way > 0)
-}
-
-fn middle_of(mut moves: Vec<f64>) -> f64 {
-    moves.sort_by(f64::total_cmp);
-    moves.get(moves.len() / 2).copied().unwrap_or(0.0)
-}
-
-// Everything lies still, so the character moved the other way.
-fn moved(last: &Room, now: &Room) -> Place {
-    let mut moves = (Vec::new(), Vec::new());
-    for (before, after) in [(&last.piles, &now.piles), (&last.warnings, &now.warnings)] {
-        for thing in after {
-            let away = |other: &Area| {
-                let (across, down) = (
-                    other.middle.0 - thing.middle.0,
-                    other.middle.1 - thing.middle.1,
-                );
-                across.hypot(down)
-            };
-            let same = before
-                .iter()
-                .min_by(|one, other| away(one).total_cmp(&away(other)))
-                .filter(|other| away(other) < SAME_THING);
-            if let Some(same) = same {
-                moves.0.push(same.middle.0 - thing.middle.0);
-                moves.1.push(same.middle.1 - thing.middle.1);
-            }
-        }
-    }
-    (middle_of(moves.0), middle_of(moves.1))
+fn middles(areas: &[Area]) -> Vec<Place> {
+    areas.iter().map(|area| area.middle).collect()
 }
 
 fn nearest(gaps: impl Iterator<Item = f64>) -> f64 {
@@ -175,14 +106,8 @@ fn effort(room: &Room, place: Place) -> u32 {
 }
 
 impl Walker {
-    fn is_behind_wall(&self, place: Place) -> bool {
-        if place.1 > 0.0 && self.below_start + place.1 > LOWEST {
-            return true;
-        }
-        (0..2).any(|number| {
-            let at = axis(place, number);
-            self.walls[number][side(at.signum() as i32)].is_some_and(|wall| at.abs() > wall)
-        })
+    fn is_below_room(&self, place: Place) -> bool {
+        place.1 > 0.0 && self.below_start + place.1 > LOWEST
     }
 
     fn with_dive(&mut self, room: &Room) -> Room {
@@ -199,7 +124,10 @@ impl Walker {
     }
 
     fn feel_walls(&mut self, room: &Room, seconds: f64) {
-        let moved = moved(&self.last, room);
+        let moved = moved(&[
+            (middles(&self.last.piles), middles(&room.piles)),
+            (middles(&self.last.warnings), middles(&room.warnings)),
+        ]);
         self.dragon_at = self
             .dragon_at
             .map(|place| (place.0 - moved.0, place.1 - moved.1));
@@ -209,99 +137,20 @@ impl Walker {
             .skipped
             .map(|(place, left)| ((place.0 - moved.0, place.1 - moved.1), left - seconds))
             .filter(|(_, left)| *left > 0.0);
-        for number in 0..2 {
-            let along = axis(moved, number);
-            for (toward, wall) in [-1.0, 1.0].into_iter().zip(&mut self.walls[number]) {
-                *wall = wall
-                    .map(|away| away - toward * along)
-                    .filter(|away| (-NEAR_WALL..WALL_FORGOTTEN).contains(away))
-                    .map(|away| away.max(0.0));
-            }
-            let way = if number == 0 { self.way.0 } else { self.way.1 };
-            let push = &mut self.pushes[number];
-            let is_stunned = self.stunned_for > 0.0;
-            if is_stunned || way != push.way {
-                *push = Push {
-                    way,
-                    ..Push::default()
-                };
-            }
-            if is_stunned {
-                continue;
-            }
-            push.seconds += seconds;
-            // Until the game has drawn the turn, the character still goes where it went before.
-            if way == 0 || push.seconds < TURNED_AFTER {
-                continue;
-            }
-            push.moved += along * f64::from(way);
-            if push.seconds < BUMP_AFTER {
-                continue;
-            }
-            let is_straight = self.way.0 == 0 || self.way.1 == 0;
-            let speed = if is_straight {
-                SPEED
-            } else {
-                SPEED / 2_f64.sqrt()
-            };
-            let has_bumped = push.moved < BUMPED * speed * (push.seconds - TURNED_AFTER);
-            *push = Push {
-                way,
-                seconds: TURNED_AFTER,
-                moved: 0.0,
-            };
-            // Beside a pile, it is the pile that stops the character.
-            if has_bumped && from_piles(room, (0.0, 0.0)) > NEAR_WALL {
-                self.walls[number][side(way)] = Some(0.0);
-            }
-        }
-    }
-
-    fn way_to(
-        &self,
-        cost: impl Fn(Place) -> Option<u32>,
-        is_goal: impl Fn(Place) -> bool,
-        farthest: f64,
-    ) -> Option<Way> {
-        let limit = (farthest / STEP * f64::from(STRAIGHT)).round() as u32;
-        let index = |(x, y): Way| ((y + REACH) * SIDE + x + REACH) as usize;
-        let place = |(x, y): Way| (f64::from(x) * STEP, f64::from(y) * STEP);
-        let mut best = vec![u32::MAX; (SIDE * SIDE) as usize];
-        let mut open = BinaryHeap::from([Reverse((0, (0, 0), (0, 0)))]);
-        best[index((0, 0))] = 0;
-        while let Some(Reverse((spent, at, first))) = open.pop() {
-            if spent > best[index(at)] {
-                continue;
-            }
-            if spent > limit {
-                return None;
-            }
-            if is_goal(place(at)) {
-                return Some(first);
-            }
-            for way in WAYS {
-                let next = (at.0 + way.0, at.1 + way.1);
-                if next.0.abs() > REACH || next.1.abs() > REACH || self.is_behind_wall(place(next))
-                {
-                    continue;
-                }
-                let Some(times) = cost(place(next)) else {
-                    continue;
-                };
-                let length = if way.0 == 0 || way.1 == 0 {
-                    STRAIGHT
-                } else {
-                    DIAGONAL
-                };
-                let total = spent + length * times;
-                if total < best[index(next)] {
-                    best[index(next)] = total;
-                    let first = if at == (0, 0) { way } else { first };
-                    open.push(Reverse((total, next, first)));
-                }
-            }
-        }
-        None
+        let held_by = if self.stunned_for > 0.0 {
+            HeldBy::Stun
+        } else if from_piles(room, (0.0, 0.0)) > NEAR_WALL {
+            HeldBy::Nothing
+        } else {
+            HeldBy::Thing
+        };
+        let walked = Walked {
+            way: self.way,
+            moved,
+            seconds,
+            speed: SPEED,
+        };
+        self.path.feel_walls(walked, held_by);
     }
 
     fn leave(&self, room: &Room) -> Option<Way> {
@@ -310,7 +159,7 @@ impl Walker {
                 && from_dragon(room, place) > 0.0
                 && from_piles(room, place) >= BODY
         };
-        let cost = |place: Place| Some(effort(room, place));
+        let cost = |place: Place| (!self.is_below_room(place)).then(|| effort(room, place));
         let is_beside_pile = |place: Place| {
             room.piles
                 .iter()
@@ -318,8 +167,9 @@ impl Walker {
         };
         let is_best = |place: Place| is_safe(place) && is_beside_pile(place);
         let in_time = (IN_TIME - self.in_danger_for * SPEED).max(0.0);
-        self.way_to(cost, is_best, in_time)
-            .or_else(|| self.way_to(cost, is_safe, f64::INFINITY))
+        self.path
+            .way_to(cost, is_best, in_time)
+            .or_else(|| self.path.way_to(cost, is_safe, f64::INFINITY))
     }
 
     fn is_skipped(&self, pile: &Area) -> bool {
@@ -374,9 +224,9 @@ impl Walker {
                     .map(|pile| pile.middle_gap(place)),
             )
         };
-        self.way_to(
+        self.path.way_to(
             |place| {
-                let is_free = from_warnings(room, place) > IN_DANGER;
+                let is_free = !self.is_below_room(place) && from_warnings(room, place) > IN_DANGER;
                 is_free.then(|| effort(room, place))
             },
             |place| from_wanted(place) <= CLOSE_ENOUGH && from_dragon(room, place) > 0.0,
@@ -447,8 +297,7 @@ impl Walker {
             self.push(room, seconds)
         };
         let mut way = push.or_else(|| find(self));
-        if way.is_none() && self.walls != Walls::default() {
-            self.walls = Walls::default();
+        if way.is_none() && self.path.forget_walls() {
             way = find(self);
         }
         if waits_for_ring && !is_in_danger {
