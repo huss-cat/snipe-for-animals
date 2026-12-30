@@ -340,6 +340,8 @@ mod tests {
 
     const ON: &str = "lucky-on.jpg";
     const OFF: &str = "lucky-off.jpg";
+    const ON_WITHOUT_SCOPE: &str = "lucky-on-bandit-six.jpg";
+    const OFF_WITHOUT_SCOPE: &str = "lucky-off-bandit-six.jpg";
     const NO_CARD: &str = "range-no-lucky-snipe.png";
     const NOT_OWNED: &str = "lucky-not-owned.jpg";
     const PISTOL: &str = "range-spawn-banner-pistol.jpg";
@@ -407,6 +409,8 @@ mod tests {
         for (name, shown) in [
             (ON, Lucky::On),
             ("lucky-on-zone-name.jpg", Lucky::On),
+            (ON_WITHOUT_SCOPE, Lucky::On),
+            (OFF_WITHOUT_SCOPE, Lucky::Off),
             (OFF, Lucky::Off),
             ("lucky-off-banner.jpg", Lucky::Off),
             ("lucky-off-4-ready.jpg", Lucky::Off),
@@ -611,14 +615,47 @@ mod tests {
     }
 
     #[test]
-    fn with_rare_spawns_off_only_the_mark_keeps_it_guarded() {
-        let offline = playing(shows(&[]), true);
+    fn one_the_player_turned_on_is_turned_off_before_the_shot() {
+        for (on, off) in [(ON, OFF), (ON_WITHOUT_SCOPE, OFF_WITHOUT_SCOPE)] {
+            let offline = playing(shows(&[on, on, on, off, off]), true);
+            assert_eq!(error(offline.context.see_lucky_off()), "none");
+            assert_eq!(offline.keys(), [(Key::Q, on)]);
+            assert!(shot(&offline, off));
+            assert_eq!(offline.clicks().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_shot_whose_frame_shows_one_the_player_turned_on_is_held() {
+        let offline = playing(shows(&[OFF, OFF]), true);
+        assert!(!shot(&offline, ON));
+        assert!(offline.context.see_lucky_off().is_ok());
+        assert!(!shot(&offline, ON));
+        assert_eq!(offline.clicks().len(), 0);
+        assert_eq!(offline.keys().len(), 0);
+    }
+
+    #[test]
+    fn a_gun_that_shows_neither_shoots_unless_huss_left_one_on() {
+        let offline = playing(many(PISTOL), true);
         offline.use_lucky();
         offline.go_for_rare_spawns(false);
-        assert!(offline.context.see_lucky_off().is_ok());
-        assert!(shot(&offline, ON));
+        assert_eq!(error(offline.context.see_lucky_off()), "none");
+        assert!(shot(&offline, PISTOL));
+        assert_eq!(offline.keys().len(), 0);
         offline.context.save_lucky_left_on(true);
-        assert!(offline.context.see_lucky_off().is_err());
+        assert_eq!(error(offline.context.see_lucky_off()), UNSURE);
+        assert!(!shot(&offline, PISTOL));
+        assert_eq!(offline.clicks().len(), 1);
+    }
+
+    #[test]
+    fn one_the_player_turned_on_that_stays_on_gets_one_q_and_no_shot() {
+        let frames = [ON, ON].into_iter().chain([PISTOL; 400]);
+        let offline = playing(frames.map(Cue::Show), true);
+        assert_eq!(error(offline.context.see_lucky_off()), STAYED_ON);
+        assert_eq!(offline.keys(), [(Key::Q, ON)]);
+        assert_eq!(offline.clicks().len(), 0);
     }
 
     #[test]
@@ -662,14 +699,6 @@ mod tests {
         assert!(offline.context.see_lucky_off().is_ok());
         assert!(!shot(&offline, NO_CARD));
         assert_eq!(offline.clicks().len(), 0);
-    }
-
-    #[test]
-    fn without_the_option_or_the_mark_nothing_is_read() {
-        let offline = playing(shows(&[]), true);
-        assert!(offline.context.see_lucky_off().is_ok());
-        assert!(shot(&offline, ON));
-        assert_eq!(offline.clicks().len(), 1);
     }
 
     #[test]
