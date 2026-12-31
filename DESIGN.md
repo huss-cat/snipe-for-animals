@@ -39,5 +39,5 @@ This file records the current design language and changes with it. When a rule h
 
 - **The orange cat from the app icon sits still above the headline. Clicking it plays one of three "huss" sounds and shows "HUSS!". Nothing moves or makes sound on its own.**
   Why: the cat gives a barebones page its character. The live sniper scope and the dithered cat before it did too much.
-- **Dark only. The cat's orange marks Download Macro and "HUSS!", and Discord's own blue marks its button. The page has one headline, a button per app with its version under the name, a full-width Discord Server button and the Windows versions. No feature list or helper text.**
-  Why: the main goals are polish and cutting extra words.
+- **Dark only. The page has one headline and one button, Download Macro, in the cat's orange with its version below the name. Everything else is a quiet text link: the notifier below the button, and Discord and GitHub in the footer with the Windows versions. No feature list or helper text.**
+  Why: with four buttons nothing stood out, and nearly everyone comes for the macro.

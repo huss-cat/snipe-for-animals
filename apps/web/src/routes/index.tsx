@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Cat } from "../cat";
-import { DiscordLink } from "../discord-link";
-import { DownloadLink } from "../download-link";
+import { DownloadLink, installerUrl } from "../download-link";
+import { SiteLinks } from "../site-links";
 
 const SLOGAN = "Everybody catches animals manually, except me!";
 
@@ -12,16 +12,16 @@ function Home() {
         <Cat />
         <h1>{SLOGAN}</h1>
         <div className="downloads">
-          <DownloadLink installer="huss-setup.exe" manifest="latest.json" label="Download Macro" />
-          <DownloadLink
-            installer="huss-notifier-setup.exe"
-            manifest="notifier-latest.json"
-            label="Download Notifier"
-          />
-          <DiscordLink />
+          <DownloadLink />
+          <a href={installerUrl("huss-notifier-setup.exe")} className="quiet">
+            Download Notifier
+          </a>
         </div>
       </div>
-      <footer>Windows 10 and 11</footer>
+      <footer>
+        <SiteLinks />
+        Windows 10 and 11
+      </footer>
     </main>
   );
 }
