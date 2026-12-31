@@ -274,6 +274,11 @@ export function Card({
           </span>
         )}
       </div>
+      {update.state === "failed" && (
+        <p className="update-failed" role="alert">
+          Update failed: {update.reason}
+        </p>
+      )}
       {installing ? (
         <Installing version={update.version} />
       ) : (
