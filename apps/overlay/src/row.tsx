@@ -106,7 +106,7 @@ export function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot:
   );
   return (
     <div
-      className="group/row relative flex h-16 items-center gap-3 rounded-xl px-3.5 transition-[height,background-color] duration-200 ease-out [interpolate-size:allow-keywords] not-first:before:absolute not-first:before:top-0 not-first:before:right-3.5 not-first:before:left-11 not-first:before:h-px not-first:before:bg-border not-first:before:transition-[opacity] not-first:before:duration-200 not-first:data-[state=running]:before:opacity-0 has-aria-expanded:bg-muted has-hovered-button:bg-muted data-[state=running]:bg-muted data-end:h-auto data-end:min-h-16 data-end:py-2.5 motion-reduce:transition-none [[data-state=running]+&]:before:opacity-0"
+      className="group/row relative flex h-16 items-center gap-3 rounded-xl px-3.5 transition-[height,background-color] duration-200 ease-out [interpolate-size:allow-keywords] not-first:before:absolute not-first:before:top-0 not-first:before:right-3.5 not-first:before:left-11 not-first:before:h-px not-first:before:bg-border not-first:before:transition-[opacity] not-first:before:duration-200 not-first:data-[state=running]:before:opacity-0 has-aria-expanded:bg-muted has-hovered-button:bg-muted data-[state=running]:bg-muted data-end:h-auto data-end:min-h-16 data-end:py-1 motion-reduce:transition-none [[data-state=running]+&]:before:opacity-0"
       data-state={rowState(feature, snapshot)}
       data-end={line?.end}
     >

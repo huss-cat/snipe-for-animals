@@ -132,7 +132,7 @@ export function Overlay({ snapshot, version }: { snapshot: Snapshot; version: st
               data-view={name}
               data-leaving={leaving || undefined}
               className={cn(
-                "max-h-[calc((100vh-40px)/var(--zoom))] overflow-y-auto p-2.5 [scrollbar-color:var(--color-input)_transparent] [scrollbar-width:thin] transition-[opacity,filter] duration-160 ease-out motion-reduce:transition-[opacity] motion-safe:starting:blur-[2px] starting:opacity-0",
+                "max-h-[calc((100vh-40px)/var(--zoom))] overflow-y-auto py-2.5 [scrollbar-gutter:stable_both-edges] transition-[opacity,filter] duration-160 ease-out motion-reduce:transition-[opacity] motion-safe:starting:blur-[2px] starting:opacity-0",
                 leaving &&
                   "pointer-events-none absolute inset-x-0 top-0 opacity-0 duration-100 motion-safe:blur-[2px]",
               )}

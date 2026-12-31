@@ -164,3 +164,13 @@ body {
   background: transparent;
   overflow: hidden;
 }
+
+/* As wide as the panel's side padding, so nothing moves when the view starts to scroll. */
+[data-view]::-webkit-scrollbar {
+  width: 10px;
+}
+[data-view]::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: var(--color-input) content-box;
+}
