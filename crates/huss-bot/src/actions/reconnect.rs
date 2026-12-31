@@ -1,4 +1,5 @@
 use super::catch_screen::is_catch_screen;
+use super::panel::Panel;
 use super::plot::on_plot;
 use super::range::is_range;
 use crate::controller::{Context, Halt, Outcome};
@@ -8,7 +9,6 @@ use std::time::{Duration, Instant};
 use wda_core::{Error, Image};
 
 const PANEL: [u8; 3] = [61, 59, 57];
-const MIN_PANEL_PIXELS: usize = 20_000;
 const TITLE_SHARE: f64 = 0.25;
 const REASON_TIMEOUT: Duration = Duration::from_secs(1);
 const REASON_POLL: Duration = Duration::from_millis(50);
@@ -113,33 +113,10 @@ fn has_loaded(frame: &Image) -> wda_core::Result<bool> {
 }
 
 pub fn is_disconnected(frame: &Image) -> wda_core::Result<bool> {
-    let width = frame.width as usize;
-    let mut count = 0;
-    let (mut left, mut right, mut top, mut bottom) = (usize::MAX, 0, usize::MAX, 0);
-    for (pixel, bgra) in frame.data.as_chunks::<4>().0.iter().enumerate() {
-        if bgra[..3] != PANEL {
-            continue;
-        }
-        count += 1;
-        let (column, row) = (pixel % width, pixel / width);
-        left = left.min(column);
-        right = right.max(column);
-        top = top.min(row);
-        bottom = bottom.max(row);
-    }
-    if count < MIN_PANEL_PIXELS {
-        return Ok(false);
-    }
-    let (panel_width, panel_height) = ((right - left) as f64, (bottom - top) as f64);
-    let title = Region {
-        left: left as f64 / f64::from(frame.width),
-        top: top as f64 / f64::from(frame.height),
-        width: panel_width / f64::from(frame.width),
-        height: panel_height * TITLE_SHARE / f64::from(frame.height),
-        ocr_heights: &[48.0, 72.0],
-        ink: Ink::White(WHITE_FLOOR),
-    };
-    Ok(find_word(frame, &title, "DISCONNECTED")?.is_some())
+    let panel = Panel::find(frame, PANEL);
+    panel.map_or(Ok(false), |panel| {
+        panel.is_titled(frame, "DISCONNECTED", TITLE_SHARE)
+    })
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ use crate::actions::aim::Turn;
 use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
+use crate::actions::event_popup::shows_event_popup;
 use crate::actions::plot::on_plot;
 use crate::actions::shows_leave;
 use crate::controller::{Context, Halt, Outcome};
@@ -39,6 +40,7 @@ enum End {
     EquipDue,
     ChestHit,
     CantSkip,
+    EventPopup,
     Failed(&'static str),
 }
 
@@ -64,7 +66,7 @@ fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
     Ok(None)
 }
 
-fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
+fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<Option<End>> {
     let opened = Instant::now();
     context.status("Shooting");
     let detector = context.detector()?;
@@ -73,9 +75,12 @@ fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
     while opened.elapsed() < HIT_TIMEOUT {
         let frame = first.take().map_or_else(|| context.grab(), Ok)?;
         if shows_bars(&frame) {
-            return Ok(true);
+            return Ok(None);
         }
         if aimed.is_none_or(|at| at.elapsed() > RELOAD) {
+            if shows_event_popup(&frame).map_err(Halt::Unreadable)? {
+                return Ok(Some(End::EventPopup));
+            }
             let turn =
                 at_animal(detector, &frame, turn, aimed.is_some()).map_err(Halt::Unreadable)?;
             if turn.is_none() && aimed.is_none() && opened.elapsed() < FIRST_AIM {
@@ -94,7 +99,7 @@ fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
             context.signal.sleep(SHOT_GAP)?;
         }
     }
-    Ok(false)
+    Ok(Some(End::Failed("Never hit an animal in the range")))
 }
 
 fn has_ended(frame: &Seen) -> Outcome<bool> {
@@ -146,8 +151,8 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
         if chest_farm::shoot_if_due(context, &mut first)? {
             return Ok(End::ChestHit);
         }
-        if !shoot(context, turn, first)? {
-            return Ok(End::Failed("Never hit an animal in the range"));
+        if let Some(end) = shoot(context, turn, first)? {
+            return Ok(end);
         }
         context.record();
         context.caught();
@@ -184,6 +189,11 @@ fn run(context: &Context) -> Outcome {
         let failure = match end {
             End::EquipDue => continue,
             End::ChestHit => return Ok(()),
+            End::EventPopup => {
+                context.close_event_popup()?;
+                spawn(context)?;
+                continue;
+            }
             End::CantSkip if leave_roll(context)? => continue,
             End::CantSkip => CATCH_NEVER_ENDED,
             End::Failed(failure) => failure,
@@ -221,6 +231,17 @@ pub const FEATURE: Feature = Feature {
 mod tests {
     use super::*;
     use crate::controller::tests::{Cue, playing};
+
+    #[test]
+    fn it_never_shoots_at_an_event_popup() {
+        let offline = playing(["join-event.png"; 5].map(Cue::Show), true);
+        let Ok(first) = offline.context.grab() else {
+            panic!("no picture");
+        };
+        let shot = shoot(&offline.context, Turn::from_settings(), first);
+        assert!(shot.is_ok());
+        assert_eq!(offline.clicks().len(), 0);
+    }
 
     #[test]
     fn it_never_shoots_with_a_lucky_snipe_that_was_left_on() {
