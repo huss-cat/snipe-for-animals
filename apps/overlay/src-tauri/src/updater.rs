@@ -29,8 +29,9 @@ pub fn keep_updated(app: &AppHandle, shared: &Shared) {
                 if shared.begin_update() {
                     thread::sleep(SHOW_INSTALLING);
                     // Exits the app when the installer starts, so it only returns on failure.
-                    let _ = update.install(installer);
-                    shared.update_failed();
+                    if let Err(error) = update.install(installer) {
+                        shared.update_failed(&error.to_string());
+                    }
                 }
                 thread::sleep(UNUSED_POLL);
             }
