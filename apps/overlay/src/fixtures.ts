@@ -227,6 +227,24 @@ export const fixtures = {
       { ...autoTrain, id: "spare", name: "Spare", hotkey: "Key 255", state: "paused" },
     ],
   },
+  worstStatus: {
+    ...base,
+    update: {
+      state: "failed",
+      version: "10.12.3",
+      reason: "Your disk is full. Free some space, then retry",
+    },
+    features: [
+      { ...training, hotkey: "Ctrl+Alt+Shift+Num Lock", state: "paused" },
+      {
+        ...sniping,
+        targets: targetsIn(19),
+        hotkey: "Scroll Lock",
+        status: "Your index shows as many animals as before, so nothing changed",
+      },
+      animalFarm,
+    ],
+  },
   worstError: {
     ...base,
     features: [
@@ -248,6 +266,16 @@ export const fixtures = {
       },
       animalFarm,
     ],
+  },
+  worstGeneral: {
+    ...base,
+    settings: {
+      ...base.settings,
+      open: "settings",
+      equip: { every: 100, choice: 10, choices: 11 },
+      rejoin: { every: 0, choice: 0, choices: 6 },
+      size: "large",
+    },
   },
   worstSettings: {
     ...base,

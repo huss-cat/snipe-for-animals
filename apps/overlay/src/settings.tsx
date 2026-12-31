@@ -80,16 +80,18 @@ function Stepper({
       <Button
         variant="ghost"
         size="icon"
+        className="w-8"
         aria-label={`Decrease ${label.toLowerCase()}`}
         disabled={setting.choice === 0}
         onClick={() => onPick(setting.choice - 1)}
       >
         <MinusIcon className="size-3.5" />
       </Button>
-      <output className="w-20 text-center text-sm tabular-nums">{text}</output>
+      <output className="w-22 text-center text-sm whitespace-nowrap tabular-nums">{text}</output>
       <Button
         variant="ghost"
         size="icon"
+        className="w-8"
         aria-label={`Increase ${label.toLowerCase()}`}
         disabled={setting.choice === setting.choices - 1}
         onClick={() => onPick(setting.choice + 1)}
@@ -110,7 +112,7 @@ function General({ settings }: { settings: Snapshot["settings"] }) {
   return (
     <>
       <Group name="Rare spawns">
-        <Row label="Go for rare spawns" hint="Auto catch">
+        <Row label="Go for rare spawns" hint="For Auto catch">
           <Switch
             aria-label="Go for rare spawns"
             checked={rareSpawns.hunt}
@@ -135,7 +137,7 @@ function General({ settings }: { settings: Snapshot["settings"] }) {
         </Fold>
       </Group>
       <Group name="While it runs">
-        <Row label="Equip best every" hint="Auto catch and Animal farm">
+        <Row label="Equip best every" hint="For Auto catch and Animal farm">
           <Stepper
             label="Equip best every"
             text={everyText(equip.every, "catch", "catches")}
@@ -143,7 +145,7 @@ function General({ settings }: { settings: Snapshot["settings"] }) {
             onPick={(choice) => void invoke("choose_equip", { choice })}
           />
         </Row>
-        <Row label="Rejoin every" hint="Auto catch">
+        <Row label="Rejoin every" hint="For Auto catch">
           <Stepper
             label="Rejoin every"
             text={everyText(rejoin.every, "hour", "hours")}
@@ -169,7 +171,7 @@ function HotkeyRow({ feature, binding }: { feature: FeatureSnapshot; binding: bo
         <FeatureIcon id={feature.id} className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 grow truncate">{feature.name}</span>
         <Button
-          className="max-w-45 min-w-13 data-binding:text-warning data-binding:inset-ring data-binding:inset-ring-warning/50 data-taken:text-destructive"
+          className="max-w-52 min-w-13 data-binding:text-warning data-binding:inset-ring data-binding:inset-ring-warning/50 data-taken:text-destructive"
           data-binding={binding || undefined}
           data-taken={taken || undefined}
           title={feature.hotkey}
@@ -214,7 +216,7 @@ export function Settings({ snapshot }: { snapshot: Snapshot }) {
   const showsHotkeysFirst = areHotkeysReset || settings.binding !== null;
   return (
     <Tabs defaultValue={showsHotkeysFirst ? "hotkeys" : "general"}>
-      <div className="sticky top-0 z-10 -mt-2.5 bg-background pt-2.5">
+      <div className="sticky -top-2.5 z-10 -mt-2.5 bg-background pt-2.5">
         <div className="flex h-11 items-center justify-between pb-2 pl-3.5 font-semibold">
           Settings
           <Button onClick={() => void invoke("show", { menu: null })}>Done</Button>
