@@ -401,7 +401,8 @@ export const snapshots = [
     "online": 128,
     "update": {
       "state": "failed",
-      "version": "1.2.3"
+      "version": "1.2.3",
+      "reason": "Access is denied. (os error 5)"
     },
     "areHotkeysReset": true
   }

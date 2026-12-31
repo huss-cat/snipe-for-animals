@@ -29,14 +29,23 @@ pub fn keep_updated(app: &AppHandle, shared: &Shared) {
                 if shared.begin_update() {
                     thread::sleep(SHOW_INSTALLING);
                     // Exits the app when the installer starts, so it only returns on failure.
-                    let _ = update.install(installer);
-                    shared.update_failed();
+                    if let Err(error) = update.install(installer) {
+                        shared.update_failed(without_path(&error.to_string()));
+                    }
                 }
                 thread::sleep(UNUSED_POLL);
             }
         }
         thread::sleep(next_check.saturating_duration_since(Instant::now()));
     }
+}
+
+fn without_path(error: &str) -> String {
+    // The temp folder path names the player's Windows account, and players post screenshots.
+    error
+        .split_once(" at path ")
+        .map_or(error, |(reason, _)| reason)
+        .to_owned()
 }
 
 async fn download(
