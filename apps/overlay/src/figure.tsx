@@ -18,7 +18,7 @@ function Digit({ digit }: { digit: string }) {
         key={shown.turn}
         className={
           shown.turn > 0
-            ? "animate-digit-in group-data-gain/figure:group-not-data-down/figure:animate-digit-gain motion-reduce:animate-none!"
+            ? "animate-digit-in group-not-data-down/figure:animate-digit-gain motion-reduce:animate-none!"
             : undefined
         }
       >
@@ -28,16 +28,14 @@ function Digit({ digit }: { digit: string }) {
   );
 }
 
-export function Figure({ card }: { card: StatCard }) {
-  const { amount, value, showsGain } = card;
+function Count({ amount, value }: { amount: number; value: string }) {
   const [shown, setShown] = useState({ amount, before: amount });
   if (shown.amount !== amount) setShown({ amount, before: shown.amount });
   const gain = shown.amount - shown.before;
   return (
-    <dd
-      className="group/figure col-span-2 mt-1 truncate text-2xl/[30px] font-semibold text-foreground [word-spacing:0.08em] tabular-nums data-down:[--from:-100%] data-down:[--to:100%]"
+    <span
+      className="group/figure data-down:[--from:-100%] data-down:[--to:100%]"
       data-down={gain < 0 || undefined}
-      data-gain={showsGain || undefined}
     >
       <span className="sr-only">{value}</span>
       <span aria-hidden>
@@ -51,7 +49,7 @@ export function Figure({ card }: { card: StatCard }) {
           );
         })}
       </span>
-      {showsGain && gain > 0 && (
+      {gain > 0 && (
         <span
           key={shown.amount}
           className="absolute ml-2 animate-gain text-base text-primary opacity-0 motion-reduce:animate-none"
@@ -60,6 +58,14 @@ export function Figure({ card }: { card: StatCard }) {
           +{formatCount(gain)}
         </span>
       )}
+    </span>
+  );
+}
+
+export function Figure({ card: { amount, value, showsGain } }: { card: StatCard }) {
+  return (
+    <dd className="col-span-2 mt-1 truncate text-2xl/[30px] font-semibold text-foreground [word-spacing:0.08em] tabular-nums">
+      {showsGain ? <Count amount={amount} value={value} /> : value}
     </dd>
   );
 }

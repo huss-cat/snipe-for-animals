@@ -49,18 +49,19 @@
   --shadow-panel:
     0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.5);
 
+  --default-transition-timing-function: ease;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --animate-turn: turn 900ms linear infinite;
-  --animate-icon-start: icon-start 480ms var(--ease-out);
+  --animate-icon-start: icon-start 280ms var(--ease-out);
   --animate-fade-in: fade-in 280ms var(--ease-out);
   --animate-text-in: text-in 280ms var(--ease-out);
   --animate-text-out: text-out 220ms var(--ease-out);
-  --animate-shake: shake 360ms ease-out;
-  --animate-key-press: key-press 320ms var(--ease-out);
-  --animate-digit-in: digit-in 420ms var(--ease-out);
-  --animate-digit-gain: digit-in 420ms var(--ease-out), digit-glow 1100ms ease-out;
-  --animate-digit-out: digit-out 420ms var(--ease-out);
+  --animate-shake: shake 280ms var(--ease-out);
+  --animate-key-press: key-press 160ms var(--ease-out);
+  --animate-digit-in: digit-in 280ms var(--ease-out);
+  --animate-digit-gain: digit-in 280ms var(--ease-out), digit-glow 1100ms ease;
+  --animate-digit-out: digit-out 220ms var(--ease-out);
   --animate-gain: gain 1100ms var(--ease-out);
 
   @keyframes turn {
