@@ -100,7 +100,7 @@ Huss is licensed under the [GNU Affero General Public License 3.0](LICENSE) only
 
 These parts have their own terms:
 
-- The 14 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
+- The 15 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
 - The table of the Goblin Mine and parts of the walker in `crates/huss-bot/src/features/mine_farm` come from the [Snipe For Animals Macro](https://github.com/jackappleteam/snipe-for-animals-macro) by Jackappleteam. They are under the GNU General Public License 3.0, in [LICENSE](crates/huss-bot/src/features/mine_farm/LICENSE) beside them.
 - The Fredoka One font in `crates/huss-notifier/src/spawns` is under the SIL Open Font License, in [OFL.txt](crates/huss-notifier/src/spawns/OFL.txt) beside it.
 - The Cal Sans and Fredoka fonts, installed from npm, are under the SIL Open Font License.
