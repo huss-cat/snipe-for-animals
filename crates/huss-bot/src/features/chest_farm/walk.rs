@@ -817,6 +817,31 @@ mod tests {
     }
 
     #[test]
+    fn it_keeps_walking_to_a_pile_that_the_dragon_hides_for_a_moment() {
+        let mut walker = Walker::default();
+        let covered = Area::new((0.08, 0.08), 0.0, PILE.0, PILE.1);
+        let open = Area::new((0.15, -0.17), 0.0, PILE.0, PILE.1);
+        let room = |piles: &[Area]| Room {
+            piles: piles.to_vec(),
+            dragon: Some(Area::new((0.18, 0.12), 0.4, DRAGON.0, DRAGON.1)),
+            ..Room::default()
+        };
+        for number in 0..30 {
+            let is_hidden = number % 6 >= 3;
+            let piles = [open, covered];
+            let seen = if is_hidden { &piles[..1] } else { &piles };
+            assert_eq!(walker.next(&room(seen), LOOK).way.1, 1, "look {number}");
+        }
+        let looks = (1.0 / LOOK) as usize;
+        let step = (0..looks).map(|_| walker.next(&room(&[open]), LOOK)).last();
+        assert_eq!(
+            step.expect("a look").way.1,
+            -1,
+            "a pile that stays away is gone"
+        );
+    }
+
+    #[test]
     fn it_steps_back_into_reach_right_after_a_hit() {
         let mut walker = Walker::default();
         let room = |down: f64, is_hitting: bool| Room {
