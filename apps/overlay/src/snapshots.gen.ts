@@ -401,7 +401,8 @@ export const snapshots = [
     "online": 128,
     "update": {
       "state": "failed",
-      "version": "1.2.3"
+      "version": "1.2.3",
+      "reason": "Windows or your antivirus blocked the update"
     },
     "areHotkeysReset": true
   }

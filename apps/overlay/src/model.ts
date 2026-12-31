@@ -67,9 +67,10 @@ export type UpdateState =
   | { readonly state: "none" }
   | { readonly state: "downloading"; readonly percent: number | null }
   | {
-      readonly state: "ready" | "installing" | "failed";
+      readonly state: "ready" | "installing";
       readonly version: string;
-    };
+    }
+  | { readonly state: "failed"; readonly version: string; readonly reason: string };
 
 export interface Snapshot {
   readonly roblox: "missing" | "reopening" | "elsewhere" | "unfocused" | "focused";

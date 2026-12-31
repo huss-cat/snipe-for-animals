@@ -198,7 +198,20 @@ pub enum UpdateState {
     Downloading { percent: Option<u8> },
     Ready { version: String },
     Installing { version: String },
-    Failed { version: String },
+    Failed { version: String, reason: String },
+}
+
+fn install_failure(error: &str) -> String {
+    let code = error
+        .split_once("(os error ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(code, _)| code);
+    match code {
+        Some("5" | "225") => "Windows or your antivirus blocked the update".to_owned(),
+        Some("112") => "Your disk is full. Free some space, then retry".to_owned(),
+        Some(code) => format!("Couldn't start the installer (error {code})"),
+        None => "Couldn't start the installer".to_owned(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -796,7 +809,9 @@ impl State {
     fn update_ready(&mut self, version: String) {
         match &self.update {
             UpdateState::Installing { .. } => {}
-            UpdateState::Failed { version: failed } if *failed == version => {}
+            UpdateState::Failed {
+                version: failed, ..
+            } if *failed == version => {}
             _ => self.update = UpdateState::Ready { version },
         }
     }
@@ -819,7 +834,7 @@ impl State {
         let unused = self.is_unused_for(UNUSED_BEFORE_UPDATE, now);
         let version = match &self.update {
             UpdateState::Ready { version } if asked || unused => version.clone(),
-            UpdateState::Failed { version } if asked => version.clone(),
+            UpdateState::Failed { version, .. } if asked => version.clone(),
             _ => return false,
         };
         self.update = UpdateState::Installing { version };
@@ -833,10 +848,11 @@ impl State {
                 .is_none_or(|last| now.duration_since(last) >= time)
     }
 
-    fn install_failed(&mut self) {
+    fn install_failed(&mut self, reason: String) {
         if let UpdateState::Installing { version } = &self.update {
             self.update = UpdateState::Failed {
                 version: version.clone(),
+                reason,
             };
         }
     }
@@ -1150,8 +1166,8 @@ impl Shared {
         self.update(|state| state.begin_update(Instant::now()))
     }
 
-    pub fn update_failed(&self) {
-        self.update(State::install_failed);
+    pub fn update_failed(&self, error: &str) {
+        self.update(|state| state.install_failed(install_failure(error)));
     }
 }
 
@@ -2280,7 +2296,7 @@ pub(crate) mod tests {
     }
 
     fn ready_again(shared: &Shared, newer: &str) {
-        shared.update_failed();
+        shared.update_failed("");
         shared.update_ready(newer.to_owned());
     }
 
@@ -2301,10 +2317,11 @@ pub(crate) mod tests {
         let shared = shared(FEATURES);
         shared.update_ready("0.2.0".to_owned());
         assert!(shared.begin_update());
-        shared.update_failed();
+        shared.update_failed("Access is denied. (os error 5)");
         shared.update_ready("0.2.0".to_owned());
         let failed = UpdateState::Failed {
             version: "0.2.0".to_owned(),
+            reason: "Windows or your antivirus blocked the update".to_owned(),
         };
         assert_eq!(
             update_state(&shared),
@@ -2385,7 +2402,7 @@ pub(crate) mod tests {
         assert!(shared.begin_update());
         shared.toggle("farm");
         assert_eq!(shared.update(State::claim), None);
-        shared.update_failed();
+        shared.update_failed("");
         assert_eq!(shared.update(State::claim), Some(FIRST));
     }
 
@@ -2427,17 +2444,31 @@ pub(crate) mod tests {
                 version: "0.2.0".to_owned()
             }
         );
-        shared.update_failed();
-        let failed = UpdateState::Failed {
-            version: "0.2.0".to_owned(),
-        };
-        assert_eq!(update_state(&shared), failed);
+        shared.update_failed("Access is denied. (os error 5)");
+        assert_eq!(
+            update_state(&shared),
+            UpdateState::Failed {
+                version: "0.2.0".to_owned(),
+                reason: "Windows or your antivirus blocked the update".to_owned(),
+            }
+        );
         assert!(
             !shared.begin_update(),
             "a failed install never retries by itself"
         );
         shared.install_update();
         assert!(shared.begin_update(), "Retry update installs again");
+        shared.update_failed(
+            r#"Das System kann den angegebenen Pfad nicht finden. (os error 3) at path "C:\\Users\\Player""#,
+        );
+        assert_eq!(
+            update_state(&shared),
+            UpdateState::Failed {
+                version: "0.2.0".to_owned(),
+                reason: "Couldn't start the installer (error 3)".to_owned(),
+            },
+            "the card shows why the retry failed"
+        );
     }
 
     #[test]
@@ -3429,7 +3460,10 @@ pub(crate) mod tests {
             UpdateState::Downloading { percent: Some(40) },
             UpdateState::Ready { version: version() },
             UpdateState::Installing { version: version() },
-            UpdateState::Failed { version: version() },
+            UpdateState::Failed {
+                version: version(),
+                reason: "Windows or your antivirus blocked the update".to_owned(),
+            },
         ];
         let roblox = [
             RobloxState::Missing,

@@ -46,6 +46,15 @@ export function UpdateControl({ update, locked }: { update: UpdateState; locked:
   );
 }
 
+export function UpdateFailure({ update }: { update: UpdateState }) {
+  if (update.state !== "failed") return null;
+  return (
+    <p className="update-failed" role="alert">
+      {update.reason}
+    </p>
+  );
+}
+
 export function Installing({ version }: { version: string }) {
   return (
     <output className="installing">

@@ -29,7 +29,7 @@ import {
   zoneOf,
 } from "./model";
 import { useSwap } from "./swap";
-import { Installing, UpdateControl } from "./update";
+import { Installing, UpdateControl, UpdateFailure } from "./update";
 import { Picture, ZoneGrid } from "./zones";
 
 type Icon = typeof BoltIcon;
@@ -276,6 +276,7 @@ export function Card({
           </span>
         )}
       </div>
+      <UpdateFailure update={update} />
       {installing ? (
         <Installing version={update.version} />
       ) : (

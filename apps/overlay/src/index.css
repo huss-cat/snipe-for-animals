@@ -227,6 +227,13 @@ body {
 .update[data-failed] {
   color: var(--warn);
 }
+.update-failed {
+  margin: -2px 0 8px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--warn);
+}
 .installing {
   display: flex;
   align-items: center;
