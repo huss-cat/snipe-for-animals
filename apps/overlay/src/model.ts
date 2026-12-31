@@ -118,6 +118,12 @@ export function formatRunTime(seconds: number) {
   return `${formatCount(Math.floor(minutes / 60))}h\u00A0${twoDigits(minutes)}m\u00A0${twoDigits(seconds)}s`;
 }
 
+function perHour(count: number, seconds: number) {
+  if (seconds < 60) return null;
+  const rate = (count * 3600) / seconds;
+  return `${formatCount(rate < 10 ? Math.round(rate * 10) / 10 : Math.round(rate))} per hour`;
+}
+
 export function statCards({ label, count, tries, runSeconds }: Stats): readonly StatCard[] {
   return [
     {
@@ -132,7 +138,7 @@ export function statCards({ label, count, tries, runSeconds }: Stats): readonly 
       value: formatRunTime(runSeconds),
       amount: runSeconds,
       showsGain: false,
-      note: null,
+      note: perHour(count, runSeconds),
     },
   ];
 }
