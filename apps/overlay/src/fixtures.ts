@@ -146,7 +146,11 @@ export const fixtures = {
   ready: { ...base, update: { state: "ready", version: "0.2.0" } },
   failed: {
     ...base,
-    update: { state: "failed", version: "0.2.0", reason: "Access is denied. (os error 5)" },
+    update: {
+      state: "failed",
+      version: "0.2.0",
+      reason: "Windows or your antivirus blocked the update",
+    },
   },
   installing: { ...base, update: { state: "installing", version: "0.2.0" } },
   settings: { ...base, settings: { ...base.settings, open: "settings" } },

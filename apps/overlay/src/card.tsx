@@ -276,7 +276,7 @@ export function Card({
       </div>
       {update.state === "failed" && (
         <p className="update-failed" role="alert">
-          Update failed: {update.reason}
+          {update.reason}
         </p>
       )}
       {installing ? (

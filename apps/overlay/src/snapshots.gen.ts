@@ -402,7 +402,7 @@ export const snapshots = [
     "update": {
       "state": "failed",
       "version": "1.2.3",
-      "reason": "Access is denied. (os error 5)"
+      "reason": "Windows or your antivirus blocked the update"
     },
     "areHotkeysReset": true
   }
