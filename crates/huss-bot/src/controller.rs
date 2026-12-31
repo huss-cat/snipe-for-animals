@@ -1999,6 +1999,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_card_never_shows_a_moment_without_a_running_feature_between_two_runs() {
+        use FeatureState::{Off, Paused, Running};
+        let mut state = State::new(
+            &[
+                FARM,
+                Feature {
+                    id: "chests",
+                    ..FARM
+                },
+            ],
+            &Saved::default(),
+        );
+        state.roblox = RobloxState::Focused;
+        let shown = |state: &State| [state.feature_state(0), state.feature_state(1)];
+        state.toggle(0);
+        state.toggle(1);
+        let chests = state.claim().expect("a run");
+        assert_eq!(shown(&state), [Paused, Running]);
+        state.rest(1, Instant::now() + Duration::from_mins(20));
+        state.finish(chests, None);
+        assert_eq!(shown(&state), [Running, Paused], "before the farm starts");
+        let farm = state.claim().expect("a run");
+        assert_eq!(shown(&state), [Running, Paused]);
+        state.toggle(0);
+        assert_eq!(shown(&state), [Off, Running], "while the farm still ends");
+        state.finish(farm, None);
+        assert_eq!(shown(&state), [Off, Running]);
+    }
+
+    #[test]
     fn a_resting_feature_leaves_the_game_to_another_one_until_it_is_time() {
         const CHESTS: Feature = Feature {
             id: "chests",
