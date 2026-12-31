@@ -1,5 +1,5 @@
-use crate::actions::Lucky;
 use crate::actions::reconnect::is_disconnected;
+use crate::actions::{Lucky, done};
 use crate::disconnect::{self, DisconnectReason};
 use crate::features::chest_farm::Eye;
 use crate::features::mine_farm;
@@ -67,18 +67,14 @@ impl Halt {
             Self::Failed(error) | Self::Final(error) => {
                 (error.to_string(), Some(error.to_string()))
             }
-            Self::Unreadable(error) => {
-                let is_missing_language = error.to_string().contains("no OCR language");
-                let shown = if is_missing_language {
-                    "Install an English language pack in Windows Settings"
-                } else {
-                    "Couldn't read the screen"
-                };
-                (
-                    shown.to_owned(),
-                    Some(format!("Couldn't read the screen: {error}")),
-                )
-            }
+            Self::Unreadable(error) if error.to_string().contains("no OCR language") => (
+                "Install an English language pack in Windows Settings".to_owned(),
+                None,
+            ),
+            Self::Unreadable(error) => (
+                "Couldn't read the screen".to_owned(),
+                Some(format!("Couldn't read the screen: {error}")),
+            ),
             Self::Crashed(message) => (
                 "Huss hit a bug".to_owned(),
                 Some(format!("Huss hit a bug: {message}")),
@@ -1594,7 +1590,7 @@ impl Gate for Context {
         if self.window.is_under_pointer()? {
             return Ok(());
         }
-        Err(wda_core::Error::new("Another window covers the middle of Roblox").into())
+        done("Another window covers the middle of Roblox")
     }
 }
 
@@ -1760,9 +1756,7 @@ fn spawn(
             .event(Event::Started { feature: target.id });
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
             if context.integrity.blocks_input() {
-                return Err(Halt::Failed(wda_core::Error::new(
-                    "Windows is blocking Huss from controlling Roblox. Restart both.",
-                )));
+                return done("Windows is blocking Huss from controlling Roblox. Restart both.");
             }
             fullscreen::leave(&context)?;
             let outcome = context
