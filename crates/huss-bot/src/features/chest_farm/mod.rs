@@ -495,6 +495,18 @@ mod tests {
     }
 
     #[test]
+    fn it_sees_a_hit_on_a_pile_under_a_wing_of_the_dragon() {
+        let eye = Eye::load().expect("a model Windows can run");
+        for (name, expected) in [
+            ("chest-room-wing-hit.jpg", true),
+            ("chest-room-wing.jpg", false),
+        ] {
+            let room = eye.room(&load(name)).expect("a model that runs");
+            assert_eq!(room.is_hitting, expected, "{name}");
+        }
+    }
+
+    #[test]
     fn it_finds_a_chest_that_the_first_look_misses() {
         let eye = Eye::load().expect("a model Windows can run");
         let offline = offline(&["range.jpg", "chest-scope.jpg"]);

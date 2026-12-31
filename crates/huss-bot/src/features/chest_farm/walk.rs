@@ -5,6 +5,7 @@ use crate::actions::walk::{HeldBy, NEAR_WALL, Pathfinder, Place, Walked, Way, mo
 const SPEED: f64 = 0.127;
 // How far the gun reaches depends on the way to the middle of a pile. In the recordings 9 of 10 hits
 // landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
+const REACH: f64 = 0.084;
 const CLOSE_ENOUGH: f64 = 0.075;
 const STILL_CLOSE: f64 = 0.1;
 // A hit lands every 0.27 s.
@@ -23,9 +24,12 @@ const THROUGH_DRAGON: u32 = 40;
 // Every bite in 13 rounds landed within 0.07 of the way to the circle.
 const DIVE_WIDE: f64 = 0.1;
 const CIRCLE_MOST: f64 = 0.2;
-// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s.
+// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s. The middle
+// of the box jumps then, or only its size.
 const DRAGON_LEAPS: f64 = 0.06;
 const LEAP_LASTS: f64 = 0.12;
+// The model loses a pile under the dragon for a few looks at a time.
+const COVERED_FOR: f64 = 0.4;
 // After its touch the character can't move for 1.6 s, just like at a wall.
 const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
@@ -64,6 +68,7 @@ pub struct Walker {
     stunned_for: f64,
     dragon: Option<Area>,
     leaping_for: f64,
+    covered: Vec<(Area, f64)>,
     // On top of the character it turns see-through, and the model loses it.
     dragon_at: Option<Place>,
     blind_for: f64,
@@ -122,10 +127,10 @@ impl Walker {
     }
 
     fn steady_dragon(&mut self, seen: Option<Area>, seconds: f64) -> Option<Area> {
-        let leaps = self
-            .dragon
-            .zip(seen)
-            .is_some_and(|(last, now)| last.middle_gap(now.middle) > DRAGON_LEAPS);
+        let leaps = self.dragon.zip(seen).is_some_and(|(last, now)| {
+            let swells = now.long + now.wide - last.long - last.wide;
+            last.middle_gap(now.middle).max(swells) > DRAGON_LEAPS
+        });
         self.leaping_for = if leaps {
             self.leaping_for + seconds
         } else {
@@ -151,11 +156,31 @@ impl Walker {
         room
     }
 
-    fn feel_walls(&mut self, room: &Room, seconds: f64) {
-        let moved = moved(&[
-            (middles(&self.last.piles), middles(&room.piles)),
-            (middles(&self.last.warnings), middles(&room.warnings)),
-        ]);
+    // Piles lie still, so one that is gone from under the dragon is still there. Only the pile it was
+    // hitting has probably broken.
+    fn with_covered_piles(&mut self, room: &Room, moved: Place, seconds: f64) -> Room {
+        let mut room = room.clone();
+        let is_hitting = self.since_hit < HITTING_FOR;
+        let before = self.last.piles.iter().map(|&pile| (pile, 0.0));
+        self.covered = before
+            .chain(self.covered.iter().copied())
+            .map(|(pile, unseen)| {
+                let middle = (pile.middle.0 - moved.0, pile.middle.1 - moved.1);
+                (Area { middle, ..pile }, unseen + seconds)
+            })
+            .filter(|(pile, unseen)| {
+                let is_seen = |other: &Area| other.middle_gap(pile.middle) < SAME_THING;
+                *unseen < COVERED_FOR
+                    && from_dragon(&room, pile.middle) < pile.long / 2.0
+                    && !room.piles.iter().any(is_seen)
+                    && !(is_hitting && pile.middle_gap((0.0, 0.0)) <= STILL_CLOSE)
+            })
+            .collect();
+        room.piles.extend(self.covered.iter().map(|(pile, _)| pile));
+        room
+    }
+
+    fn feel_walls(&mut self, room: &Room, moved: Place, seconds: f64) {
         self.dragon_at = self
             .dragon_at
             .map(|place| (place.0 - moved.0, place.1 - moved.1));
@@ -217,7 +242,7 @@ impl Walker {
             self.pushed_for = 0.0;
             return None;
         }
-        if self.since_hit < HITTING_FOR && away <= CLOSE_ENOUGH {
+        if self.since_hit < HITTING_FOR && away <= REACH {
             self.pushed_for = 0.0;
             return Some((0, 0));
         }
@@ -304,9 +329,14 @@ impl Walker {
         } else {
             self.stunned_for - seconds
         };
-        self.feel_walls(room, seconds);
         let seen = room;
-        let room = &self.with_dive(seen);
+        let moved = moved(&[
+            (middles(&self.last.piles), middles(&seen.piles)),
+            (middles(&self.last.warnings), middles(&seen.warnings)),
+        ]);
+        let room = &self.with_covered_piles(seen, moved, seconds);
+        self.feel_walls(room, moved, seconds);
+        let room = &self.with_dive(room);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
         let coming = room.ring.filter(|&ring| is_closer(ring));
         let jumps = coming.is_some_and(|ring| ring <= RING_CLOSE);
@@ -817,6 +847,46 @@ mod tests {
     }
 
     #[test]
+    fn it_keeps_walking_to_a_pile_that_the_dragon_hides_for_a_moment() {
+        let mut walker = Walker::default();
+        let covered = Area::new((0.08, 0.08), 0.0, PILE.0, PILE.1);
+        let open = Area::new((0.15, -0.17), 0.0, PILE.0, PILE.1);
+        let room = |piles: &[Area]| Room {
+            piles: piles.to_vec(),
+            dragon: Some(Area::new((0.18, 0.12), 0.4, DRAGON.0, DRAGON.1)),
+            ..Room::default()
+        };
+        for number in 0..30 {
+            let is_hidden = number % 6 >= 3;
+            let piles = [open, covered];
+            let seen = if is_hidden { &piles[..1] } else { &piles };
+            assert_eq!(walker.next(&room(seen), LOOK).way.1, 1, "look {number}");
+        }
+        let looks = (1.0 / LOOK) as usize;
+        let step = (0..looks).map(|_| walker.next(&room(&[open]), LOOK)).last();
+        assert_eq!(
+            step.expect("a look").way.1,
+            -1,
+            "a pile that stays away is gone"
+        );
+    }
+
+    #[test]
+    fn it_keeps_hitting_when_a_flash_swells_the_dragon() {
+        let mut walker = Walker::default();
+        let room = |dragon: Area| Room {
+            piles: vec![Area::new((0.0, 0.065), 0.0, PILE.0, PILE.1)],
+            dragon: Some(dragon),
+            is_hitting: true,
+            ..Room::default()
+        };
+        let calm = Area::new((0.16, 0.0), 0.0, 0.25, 0.18);
+        let swollen = Area::new((0.12, 0.0), 0.0, 0.29, 0.25);
+        assert_eq!(walker.next(&room(calm), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(swollen), LOOK).way, (0, 0));
+    }
+
+    #[test]
     fn it_steps_back_into_reach_right_after_a_hit() {
         let mut walker = Walker::default();
         let room = |down: f64, is_hitting: bool| Room {
@@ -825,6 +895,7 @@ mod tests {
             ..Room::default()
         };
         assert_eq!(walker.next(&room(0.07, true), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(0.08, true), LOOK).way, (0, 0));
         assert_eq!(walker.next(&room(0.09, false), LOOK).way, (0, 1));
     }
 
