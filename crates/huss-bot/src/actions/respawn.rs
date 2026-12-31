@@ -1,4 +1,4 @@
-use super::catch_screen::{Prompt, prompt};
+use super::catch_screen::prompt;
 use super::cutscene::{is_black, shows_bars};
 use super::health::shows_health_bar;
 use super::menu::{Menu, menu};
@@ -12,8 +12,8 @@ const ATTEMPTS: u32 = 4;
 const PATIENCE: Duration = Duration::from_millis(500);
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn can_skip(frame: &Image) -> wda_core::Result<bool> {
-    Ok(prompt(frame)? == Some(Prompt::Skip))
+fn can_click_away(frame: &Image) -> wda_core::Result<bool> {
+    Ok(prompt(frame)?.is_some())
 }
 
 impl Context {
@@ -63,7 +63,7 @@ impl Context {
                 break;
             }
             was_dead = is_dead;
-            if can_skip(&frame).map_err(Halt::Unreadable)? {
+            if can_click_away(&frame).map_err(Halt::Unreadable)? {
                 self.click_here()?;
             } else if !shows_bars(&frame) {
                 break;
@@ -149,7 +149,7 @@ mod tests {
             ("plot.jpg", false),
             ("range.jpg", false),
         ] {
-            let is_clicked = can_skip(&load(name)).expect("a clean read");
+            let is_clicked = can_click_away(&load(name)).expect("a clean read");
             assert_eq!(is_clicked, expected, "{name}");
         }
     }

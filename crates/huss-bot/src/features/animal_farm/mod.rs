@@ -1,5 +1,6 @@
 use super::{Feature, Stats, Target, chest_farm};
 use crate::actions::aim::Turn;
+use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
 use crate::actions::plot::on_plot;
@@ -21,14 +22,14 @@ const SHOTS_PER_LOOK: u32 = 2;
 // After a miss the gun fires again 370 ms after the shot. Until then the aim can rest.
 const RELOAD: Duration = Duration::from_millis(330);
 const HIT_TIMEOUT: Duration = Duration::from_secs(10);
-// A catch that can be skipped is dark long before this. The dice roll plays on over a respawn, and a
-// character that stands up before it ends walks where the camera of the roll looks.
+// A catch that can be skipped is dark long before this.
 const SKIP_TIMEOUT: Duration = Duration::from_millis(650);
 const ROLL_TIMEOUT: Duration = Duration::from_secs(40);
 const LOOK_GAP: Duration = Duration::from_millis(2);
 const FAILURES: u32 = 3;
 const NEVER_IN_RANGE: &str =
     "Walking back never reached the range. Animal farm needs a plot where S leads straight into it";
+const CATCH_NEVER_ENDED: &str = "The catch never ended";
 
 const LUCKY_LEFT_ON: &str =
     "A Lucky Snipe is still on. Start Auto catch once, it turns it off before it shoots";
@@ -36,6 +37,7 @@ const LUCKY_LEFT_ON: &str =
 enum End {
     EquipDue,
     ChestHit,
+    CantSkip,
     Failed(&'static str),
 }
 
@@ -91,28 +93,43 @@ fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
     Ok(false)
 }
 
-fn skip_catch(context: &Context) -> Outcome<bool> {
+fn has_ended(frame: &Seen) -> Outcome<bool> {
+    Ok(!shows_bars(frame) && on_plot(frame).map_err(Halt::Unreadable)?)
+}
+
+fn skip_catch(context: &Context) -> Outcome<Option<End>> {
     let hit = Instant::now();
     let mut skipping = false;
     while hit.elapsed() < ROLL_TIMEOUT {
         context.click_here()?;
         let frame = context.grab()?;
-        if !shows_bars(&frame) && on_plot(&frame).map_err(Halt::Unreadable)? {
-            return Ok(true);
+        if has_ended(&frame)? {
+            return Ok(None);
         }
         skipping |= is_black(&frame);
         if !skipping && hit.elapsed() > SKIP_TIMEOUT {
-            context.status("Can't skip this catch. Respawning");
-            return leave_roll(context);
+            return Ok(Some(End::CantSkip));
+        }
+    }
+    Ok(Some(End::Failed(CATCH_NEVER_ENDED)))
+}
+
+// The dice roll plays on over a respawn, longer the more dice the gun has. A character that walks before
+// it ends goes where the camera of the roll looks, so S has to be up until then.
+fn leave_roll(context: &Context) -> Outcome<bool> {
+    context.status("Can't skip this catch. Respawning");
+    spawn(context)?;
+    let stands = Instant::now();
+    while stands.elapsed() < ROLL_TIMEOUT {
+        let frame = context.next_grab()?;
+        if is_black(&frame) || has_ended(&frame)? {
+            return Ok(true);
+        }
+        if is_catch_screen(&frame).map_err(Halt::Unreadable)? {
+            context.click_here()?;
         }
     }
     Ok(false)
-}
-
-fn leave_roll(context: &Context) -> Outcome<bool> {
-    context.respawn()?;
-    context.wait_for_spawn()?;
-    Ok(true)
 }
 
 fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
@@ -132,8 +149,8 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
         context.caught();
         *failures = 0;
         context.status("Skipping the catch");
-        if !skip_catch(context)? {
-            return Ok(End::Failed("The catch never ended"));
+        if let Some(end) = skip_catch(context)? {
+            return Ok(end);
         }
         if context.is_equip_due() {
             return Ok(End::EquipDue);
@@ -163,6 +180,8 @@ fn run(context: &Context) -> Outcome {
         let failure = match end {
             End::EquipDue => continue,
             End::ChestHit => return Ok(()),
+            End::CantSkip if leave_roll(context)? => continue,
+            End::CantSkip => CATCH_NEVER_ENDED,
             End::Failed(failure) => failure,
         };
         failures += 1;
@@ -208,6 +227,21 @@ mod tests {
         };
         assert_eq!(message, LUCKY_LEFT_ON);
         assert_eq!(offline.keys().len() + offline.clicks().len(), 0);
+    }
+
+    #[test]
+    fn a_catch_screen_after_the_roll_is_clicked_away() {
+        let catch = "catch-screen.png";
+        let asked = ["menu-main.jpg", "menu-respawn.jpg"];
+        let dead = ["respawn-red.jpg"; 2];
+        let after = asked
+            .into_iter()
+            .chain(dead)
+            .chain([catch, catch, "plot.jpg"]);
+        let roll = Cue::ShowUntil(Key::Escape, "luck-roll.png");
+        let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
+        assert!(matches!(leave_roll(&offline.context), Ok(true)));
+        assert_eq!(offline.clicks(), [catch]);
     }
 
     #[test]
