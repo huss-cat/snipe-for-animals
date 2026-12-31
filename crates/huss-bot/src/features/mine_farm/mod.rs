@@ -1,6 +1,6 @@
 use super::{Feature, Stats, Target};
-use crate::actions::failed;
 use crate::actions::walk::{Place, keys};
+use crate::actions::{done, failed};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 pub use eye::Eye;
@@ -152,7 +152,7 @@ fn walk_in(context: &Context) -> Outcome {
         context.wait_until(|frame| Ok(!screen::in_tunnel(frame)), WALKS_IN)
     })?;
     if !has_left {
-        return failed(NOT_IN_MINE);
+        return failed("Couldn't walk into the mine");
     }
     context.status("Melting crystals");
     Ok(())
@@ -227,7 +227,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
 
 fn find_mine(context: &Context, timeout: Duration) -> Outcome {
     if !context.wait_until(|frame| Ok(screen::in_mine(frame)), timeout)? {
-        return failed(NOT_IN_MINE);
+        return done(NOT_IN_MINE);
     }
     Ok(())
 }
