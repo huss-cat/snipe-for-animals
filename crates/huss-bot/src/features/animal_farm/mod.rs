@@ -177,8 +177,12 @@ fn spawn_after_failure(context: &Context) -> Outcome {
     unless_ended(context, spawned)
 }
 
-fn unless_ended(_context: &Context, spawned: Outcome) -> Outcome {
-    spawned
+// A slow game can end the catch by itself during the respawn. The character is on the plot then all the same.
+fn unless_ended(context: &Context, spawned: Outcome) -> Outcome {
+    match spawned {
+        Err(Halt::Failed(_)) if has_ended(&*context.grab()?)? => Ok(()),
+        spawned => spawned,
+    }
 }
 
 // The pistol's view doesn't show whether a Lucky Snipe is on.
