@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { animalFarm, autoCatch } from "./fixture-features";
 import {
   bottomLine,
   type FeatureSnapshot,
@@ -98,6 +99,15 @@ test("a feature waiting for Roblox focus says how to resume", () => {
   const shown = snapshot([autoTrain, paused], { roblox: "unfocused" });
   expect(rowState(paused, shown)).toBe("on");
   expect(rowLine(paused, shown)?.text).toBe("Click into Roblox to resume");
+});
+
+test("only the feature with the open list asks to pick what to catch", () => {
+  const farm = { ...animalFarm, state: "paused" as const };
+  const aimed = { ...autoCatch, state: "paused" as const };
+  const shown = snapshot([aimed, farm], { roblox: "unfocused" });
+  const open = { ...shown, settings: { ...shown.settings, open: "targets" as const } };
+  expect(rowLine(farm, open)?.text).toBe("Click into Roblox to resume");
+  expect(rowLine(aimed, open)?.text).toBe("Pick what to catch to resume");
 });
 
 test("outside Snipe For Animals the card says to open it", () => {
