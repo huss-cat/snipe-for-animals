@@ -5,6 +5,7 @@ use crate::actions::walk::{HeldBy, NEAR_WALL, Pathfinder, Place, Walked, Way, mo
 const SPEED: f64 = 0.127;
 // How far the gun reaches depends on the way to the middle of a pile. In the recordings 9 of 10 hits
 // landed from within 0.084, and at the corners, right beside the pile but from 0.093 on, none did.
+const REACH: f64 = 0.084;
 const CLOSE_ENOUGH: f64 = 0.075;
 const STILL_CLOSE: f64 = 0.1;
 // A hit lands every 0.27 s.
@@ -23,7 +24,8 @@ const THROUGH_DRAGON: u32 = 40;
 // Every bite in 13 rounds landed within 0.07 of the way to the circle.
 const DIVE_WIDE: f64 = 0.1;
 const CIRCLE_MOST: f64 = 0.2;
-// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s.
+// A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s. The middle
+// of the box jumps then, or only its size.
 const DRAGON_LEAPS: f64 = 0.06;
 const LEAP_LASTS: f64 = 0.12;
 // The model loses a pile under the dragon for a few looks at a time.
@@ -125,10 +127,10 @@ impl Walker {
     }
 
     fn steady_dragon(&mut self, seen: Option<Area>, seconds: f64) -> Option<Area> {
-        let leaps = self
-            .dragon
-            .zip(seen)
-            .is_some_and(|(last, now)| last.middle_gap(now.middle) > DRAGON_LEAPS);
+        let leaps = self.dragon.zip(seen).is_some_and(|(last, now)| {
+            let swells = now.long + now.wide - last.long - last.wide;
+            last.middle_gap(now.middle).max(swells) > DRAGON_LEAPS
+        });
         self.leaping_for = if leaps {
             self.leaping_for + seconds
         } else {
@@ -240,7 +242,7 @@ impl Walker {
             self.pushed_for = 0.0;
             return None;
         }
-        if self.since_hit < HITTING_FOR && away <= CLOSE_ENOUGH {
+        if self.since_hit < HITTING_FOR && away <= REACH {
             self.pushed_for = 0.0;
             return Some((0, 0));
         }
