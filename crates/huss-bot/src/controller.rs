@@ -1870,6 +1870,13 @@ pub(crate) mod tests {
         ..FARM
     }];
 
+    fn done(text: &str) -> Ending {
+        Ending {
+            end: End::Done,
+            text: text.to_owned(),
+        }
+    }
+
     fn failed(text: &str) -> Ending {
         Ending {
             end: End::Failed,
@@ -3211,13 +3218,13 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn errors(shared: &Shared) -> Vec<Option<String>> {
+    fn endings(shared: &Shared) -> Vec<Option<Ending>> {
         shared
             .lock()
             .state
             .slots
             .iter()
-            .map(|slot| Some(slot.ending.as_ref()?.text.clone()))
+            .map(|slot| slot.ending.clone())
             .collect()
     }
 
@@ -3257,8 +3264,8 @@ pub(crate) mod tests {
     fn a_feature_sends_no_input_when_roblox_has_a_higher_integrity_level() {
         const BLOCKED: &str = "Windows is blocking Huss from controlling Roblox. Restart both.";
         let huss = integrity::level(std::process::id()).expect("this process's level");
-        for (roblox, clicks, error) in [
-            (Some(huss + 1), vec![], Some(BLOCKED.to_owned())),
+        for (roblox, clicks, ending) in [
+            (Some(huss + 1), vec![], Some(done(BLOCKED))),
             (Some(huss), vec![RANGE], None),
             (Some(huss - 1), vec![RANGE], None),
             (None, vec![RANGE], None),
@@ -3268,7 +3275,7 @@ pub(crate) mod tests {
             let script = Script::with_integrity(1, roblox, [RANGE, RANGE].map(Cue::Show));
             drive(&shared, &script);
             assert_eq!(script.clicks(), clicks, "{roblox:?}");
-            assert_eq!(errors(&shared), [error], "{roblox:?}");
+            assert_eq!(endings(&shared), [ending], "{roblox:?}");
         }
     }
 
@@ -3288,10 +3295,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_lost_game_is_opened_again_without_a_click() {
-        for (log, reopens, error) in [
+        for (log, reopens, ending) in [
             (SERVER_LOST, true, None),
-            (JOINED_ELSEWHERE, false, Some(ANOTHER_DEVICE.to_owned())),
-            (POSSIBLY_ELSEWHERE, false, Some(ANOTHER_DEVICE.to_owned())),
+            (JOINED_ELSEWHERE, false, Some(done(ANOTHER_DEVICE))),
+            (POSSIBLY_ELSEWHERE, false, Some(done(ANOTHER_DEVICE))),
         ] {
             let reports = Reports::new("reconnect-lost");
             let shared = reconnecting(SHOOTS, &reports, &[0]);
@@ -3302,7 +3309,7 @@ pub(crate) mod tests {
             }
             drive(&shared, &script);
             assert_eq!(is_reopening(&shared), reopens, "{log}");
-            assert_eq!(errors(&shared), [error], "{log}");
+            assert_eq!(endings(&shared), [ending], "{log}");
             assert_eq!(script.clicks(), Vec::<&str>::new(), "{log}");
         }
     }
@@ -3371,33 +3378,33 @@ pub(crate) mod tests {
         for (halt, shown, detail) in [
             (
                 Halt::Final(error("Press Q in the scope")),
-                "Press Q in the scope",
-                "Press Q in the scope",
+                failed("Press Q in the scope"),
+                Some("Press Q in the scope"),
             ),
             (
                 Halt::Failed(error("Never saw the range")),
-                "Never saw the range",
-                "Never saw the range",
+                failed("Never saw the range"),
+                Some("Never saw the range"),
             ),
             (
                 Halt::Unreadable(error("the window is gone")),
-                "Couldn't read the screen",
-                "Couldn't read the screen: the window is gone",
+                failed("Couldn't read the screen"),
+                Some("Couldn't read the screen: the window is gone"),
             ),
             (
                 Halt::Unreadable(error("no OCR language from the user profile is installed")),
-                "Install an English language pack in Windows Settings",
-                "Couldn't read the screen: no OCR language from the user profile is installed",
+                done("Install an English language pack in Windows Settings"),
+                None,
             ),
             (
                 Halt::Crashed("index out of bounds".to_owned()),
-                "Huss hit a bug",
-                "Huss hit a bug: index out of bounds",
+                failed("Huss hit a bug"),
+                Some("Huss hit a bug: index out of bounds"),
             ),
         ] {
-            let stop = halt.stop().expect("a failure");
-            assert_eq!(stop.ending, failed(shown));
-            assert_eq!(stop.failure.as_deref(), Some(detail));
+            let stop = halt.stop().expect("an ending");
+            assert_eq!(stop.ending, shown);
+            assert_eq!(stop.failure.as_deref(), detail);
         }
     }
 
@@ -3409,10 +3416,7 @@ pub(crate) mod tests {
         drive(&shared, &script);
         assert_eq!(script.clicks(), Vec::<&str>::new());
         assert_eq!(counts(&shared), [0]);
-        assert_eq!(
-            errors(&shared),
-            [Some("Couldn't read the screen".to_owned())]
-        );
+        assert_eq!(endings(&shared), [Some(failed("Couldn't read the screen"))]);
         assert!(reports.wait_for(1)[0].ends_with("-farm-failed.zip"));
         assert_eq!(
             shared.update(|state| {
