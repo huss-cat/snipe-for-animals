@@ -1,4 +1,5 @@
 use super::catch_screen::is_catch_screen;
+use super::done;
 use super::panel::Panel;
 use super::plot::on_plot;
 use super::range::is_range;
@@ -37,10 +38,7 @@ impl Context {
 
     pub fn reconnect_after_losing_the_game(&self) -> Outcome {
         if self.disconnect_reason()? == Some(DisconnectReason::AnotherDevice) {
-            return Err(Error::new(
-                "You joined from another device. Click Reconnect in Roblox to play here.",
-            )
-            .into());
+            return done("You joined from another device. Click Reconnect in Roblox to play here.");
         }
         self.reconnect()
     }

@@ -1,6 +1,6 @@
 use super::{Feature, Stats, Target};
-use crate::actions::failed;
 use crate::actions::walk::{Place, keys};
+use crate::actions::{done, failed};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 pub use eye::Eye;
@@ -152,7 +152,7 @@ fn walk_in(context: &Context) -> Outcome {
         context.wait_until(|frame| Ok(!screen::in_tunnel(frame)), WALKS_IN)
     })?;
     if !has_left {
-        return failed(NOT_IN_MINE);
+        return failed("Couldn't walk into the mine");
     }
     context.status("Melting crystals");
     Ok(())
@@ -225,10 +225,15 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     }
 }
 
-fn run(context: &Context) -> Outcome {
-    if !context.wait_until(|frame| Ok(screen::in_mine(frame)), FINDS_TANK)? {
-        return failed(NOT_IN_MINE);
+fn find_mine(context: &Context, timeout: Duration) -> Outcome {
+    if !context.wait_until(|frame| Ok(screen::in_mine(frame)), timeout)? {
+        return done(NOT_IN_MINE);
     }
+    Ok(())
+}
+
+fn run(context: &Context) -> Outcome {
+    find_mine(context, FINDS_TANK)?;
     let eye = context.mine_eye()?;
     context.status("Looking around the mine");
     look_down(context, eye)?;
@@ -261,7 +266,20 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controller::End;
+    use crate::controller::tests::card_and_reports_after;
     use crate::features::ALL;
+
+    #[test]
+    fn a_start_outside_the_mine_tells_the_player_without_a_report() {
+        let (card, reports) = card_and_reports_after("outside-the-mine", |context| {
+            find_mine(context, Duration::ZERO)
+        });
+        let card = card.expect("a message");
+        assert_eq!(card.text, "Walk into the Goblin Mine first");
+        assert_eq!(reports, Vec::<String>::new());
+        assert_eq!(card.end, End::Done);
+    }
 
     #[test]
     fn every_other_feature_can_start_when_the_mine_closes() {
