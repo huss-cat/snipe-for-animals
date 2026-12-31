@@ -1,4 +1,4 @@
-use super::catch_screen::{Prompt, prompt};
+use super::catch_screen::prompt;
 use super::cutscene::{is_black, shows_bars};
 use super::health::shows_health_bar;
 use super::menu::{Menu, menu};
@@ -12,8 +12,8 @@ const ATTEMPTS: u32 = 4;
 const PATIENCE: Duration = Duration::from_millis(500);
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn can_skip(frame: &Image) -> wda_core::Result<bool> {
-    Ok(prompt(frame)? == Some(Prompt::Skip))
+fn can_click_away(frame: &Image) -> wda_core::Result<bool> {
+    Ok(prompt(frame)?.is_some())
 }
 
 impl Context {
@@ -63,7 +63,7 @@ impl Context {
                 break;
             }
             was_dead = is_dead;
-            if can_skip(&frame).map_err(Halt::Unreadable)? {
+            if can_click_away(&frame).map_err(Halt::Unreadable)? {
                 self.click_here()?;
             } else if !shows_bars(&frame) {
                 break;
@@ -128,6 +128,14 @@ mod tests {
     }
 
     #[test]
+    fn a_catch_screen_that_opens_after_the_respawn_is_clicked_away() {
+        let catch = "catch-screen.png";
+        let offline = playing([catch, catch, "plot.jpg"].map(Cue::Show), true);
+        assert!(offline.context.click_catch_away().is_ok());
+        assert_eq!(offline.clicks(), [catch, catch]);
+    }
+
+    #[test]
     fn a_menu_that_can_not_be_read_still_gets_r_and_enter() {
         let (offline, _) = dying(&["luck-roll.png"], "menu-side-panel.jpg");
         assert_eq!(pressed(&offline)[..3], [Key::Escape, Key::R, Key::Enter]);
@@ -141,7 +149,7 @@ mod tests {
             ("plot.jpg", false),
             ("range.jpg", false),
         ] {
-            let is_clicked = can_skip(&load(name)).expect("a clean read");
+            let is_clicked = can_click_away(&load(name)).expect("a clean read");
             assert_eq!(is_clicked, expected, "{name}");
         }
     }
