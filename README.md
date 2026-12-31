@@ -2,7 +2,7 @@
 
 Huss is a macro that plays the Roblox game [Snipe For Animals](https://www.roblox.com/games/134649509355224) (SFA) for you. It clicks the x2 training popups, snipes Mystery animals, hunts rare animals, and finds the animals your Animal Index is missing. It runs on Windows 10 and 11.
 
-<img src="docs/images/overlay.png" width="420" alt="The Huss card: Auto x2 waiting on F6, Auto catch sniping in Snow on F7, Animal farm on F8, 2 Mysteries in 41 snipes, 1h 12m run time, watching for rare spawns, 128 online">
+<img src="docs/images/overlay.png" width="420" alt="The Huss card: Auto x2 waiting on F6, Auto catch sniping in Snow on F7, Animal farm on F8, 2 Mysteries in 41 snipes, 1h 12m run time, 1.7 per hour, watching for rare spawns, 128 online">
 
 Huss is free and open source. It is not made by Roblox or by the makers of Snipe For Animals. Huss macros for other games will be at [github.com/huss-cat](https://github.com/huss-cat).
 

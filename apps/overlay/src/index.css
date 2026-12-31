@@ -53,50 +53,20 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --animate-turn: turn 900ms linear infinite;
-  --animate-icon-start: icon-start 280ms var(--ease-out);
-  --animate-fade-in: fade-in 280ms var(--ease-out);
-  --animate-text-in: text-in 280ms var(--ease-out);
-  --animate-text-out: text-out 220ms var(--ease-out);
+  --animate-fade-in: fade-in 150ms var(--ease-out);
   --animate-shake: shake 280ms var(--ease-out);
-  --animate-key-press: key-press 160ms var(--ease-out);
   --animate-digit-in: digit-in 280ms var(--ease-out);
   --animate-digit-gain: digit-in 280ms var(--ease-out), digit-glow 1100ms ease;
   --animate-digit-out: digit-out 220ms var(--ease-out);
-  --animate-gain: gain 1100ms var(--ease-out);
 
   @keyframes turn {
     to {
       transform: rotate(360deg);
     }
   }
-  @keyframes icon-start {
-    35% {
-      transform: scale(1.32) rotate(-9deg);
-    }
-    70% {
-      transform: scale(0.94) rotate(3deg);
-    }
-  }
   @keyframes fade-in {
     from {
       opacity: 0;
-    }
-  }
-  @keyframes text-in {
-    from {
-      opacity: 0;
-      filter: blur(2px);
-      transform: translateY(12px);
-    }
-  }
-  @keyframes text-out {
-    from {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-      filter: blur(2px);
-      transform: translateY(-12px);
     }
   }
   @keyframes shake {
@@ -108,13 +78,6 @@
     }
     70% {
       transform: translateX(-2px);
-    }
-  }
-  @keyframes key-press {
-    30% {
-      color: var(--color-foreground);
-      background: var(--color-input);
-      transform: translateY(2px) scale(0.93);
     }
   }
   @keyframes digit-in {
@@ -138,21 +101,6 @@
     from,
     35% {
       color: var(--color-primary);
-    }
-  }
-  @keyframes gain {
-    from {
-      opacity: 0;
-      transform: translateY(14px) scale(0.8);
-    }
-    20%,
-    60% {
-      opacity: 1;
-      transform: none;
-    }
-    to {
-      opacity: 0;
-      transform: translateY(-12px);
     }
   }
 }

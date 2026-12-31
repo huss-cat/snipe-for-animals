@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatCount, type StatCard } from "./model";
+import type { StatCard } from "./model";
 import { useSwap } from "./swap";
 
 function Digit({ digit }: { digit: string }) {
@@ -31,11 +31,10 @@ function Digit({ digit }: { digit: string }) {
 function Count({ amount, value }: { amount: number; value: string }) {
   const [shown, setShown] = useState({ amount, before: amount });
   if (shown.amount !== amount) setShown({ amount, before: shown.amount });
-  const gain = shown.amount - shown.before;
   return (
     <span
       className="group/figure data-down:[--from:-100%] data-down:[--to:100%]"
-      data-down={gain < 0 || undefined}
+      data-down={shown.amount < shown.before || undefined}
     >
       <span className="sr-only">{value}</span>
       <span aria-hidden>
@@ -49,15 +48,6 @@ function Count({ amount, value }: { amount: number; value: string }) {
           );
         })}
       </span>
-      {gain > 0 && (
-        <span
-          key={shown.amount}
-          className="absolute ml-2 animate-gain text-base text-primary opacity-0 motion-reduce:animate-none"
-          aria-hidden
-        >
-          +{formatCount(gain)}
-        </span>
-      )}
     </span>
   );
 }

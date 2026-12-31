@@ -31,8 +31,8 @@ This file records the current design language and changes with it. When a rule h
 - **Everything clickable changes on hover. Key caps are labels, not buttons, so they don't.**
   Why: without a hover state, players can't tell what they can click.
 
-- **What changes moves once, in its own place: counts roll, status text slides, a started row fades in, a pressed key dips and an error shakes once. The run time changes without an animation. Nothing moves while nothing changes.**
-  Why: changes that snapped in one frame felt rough, but the card sits over the game all session, so constant movement would distract.
+- **What changes moves once, in its own place: the digits of a count roll and glow, status text fades in, a started row lights up and an error shakes once. A hotkey never gets an animation of its own, and the run time changes without one. Nothing moves while nothing changes.**
+  Why: changes that snapped in one frame felt rough, but the card sits over the game all session, and several movements for one press or one catch distract.
 
 - **Settings has two tabs, General and Hotkeys. Settings that belong together share one raised group with its name above it. A row has its label, below it the features it is for, and one control at the right. On or off is a switch.**
   Why: one long list of equal rows felt crammed, and players couldn't tell which feature a setting changes.
