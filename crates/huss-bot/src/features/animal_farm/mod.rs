@@ -219,6 +219,17 @@ mod tests {
     use crate::controller::tests::{Cue, playing};
 
     #[test]
+    fn it_never_shoots_at_an_event_popup() {
+        let offline = playing(["join-event.png"; 5].map(Cue::Show), true);
+        let Ok(first) = offline.context.grab() else {
+            panic!("no picture");
+        };
+        let shot = shoot(&offline.context, Turn::from_settings(), first);
+        assert!(shot.is_ok());
+        assert_eq!(offline.clicks().len(), 0);
+    }
+
+    #[test]
     fn it_never_shoots_with_a_lucky_snipe_that_was_left_on() {
         let offline = playing(Vec::new(), true);
         assert!(offline.context.save_lucky_left_on(true));
