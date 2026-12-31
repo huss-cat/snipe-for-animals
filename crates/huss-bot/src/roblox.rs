@@ -1,7 +1,7 @@
 use crate::integrity;
-use crate::sight::{Camera, Stream};
 use std::time::Duration;
-use wda_core::win::stream::{StreamOptions, WindowStream};
+use wda_core::win::frames::FrameSource;
+use wda_core::win::stream::StreamOptions;
 use wda_core::win::{input, screen, window};
 use wda_core::{Image, Rect, Result};
 use windows::Win32::Foundation::FILETIME;
@@ -49,16 +49,8 @@ impl Roblox {
         screen::capture_window(self.handle, true)
     }
 
-    pub(crate) fn stream(&self) -> Result<Stream> {
-        let stream = WindowStream::start(self.handle, StreamOptions::default())?;
-        Ok(Box::new(move |seq, timeout, frame| {
-            stream.next_into(seq, timeout, frame)
-        }))
-    }
-
-    pub(crate) fn camera(&self) -> Camera {
-        let mut capture = screen::WindowCapture::new(self.handle, true);
-        Box::new(move |image| capture.capture_into(image))
+    pub(crate) fn frames(&self) -> FrameSource {
+        FrameSource::open(self.handle, StreamOptions::default())
     }
 
     pub(crate) fn integrity(&self) -> Option<u32> {

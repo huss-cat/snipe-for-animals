@@ -24,7 +24,7 @@ sha2 = "0.11"
 tauri = "2"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "native-tls"] }
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
-wda-core = "0.5.1"
+wda-core = "0.6.0"
 windows = "0.101"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 

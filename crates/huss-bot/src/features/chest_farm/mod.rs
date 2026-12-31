@@ -12,7 +12,7 @@ use crate::scope::view::HEIGHT;
 use crate::sight::Seen;
 use crate::text::{Ink, Region, find_word};
 use countdown::{can_enter, next_chest};
-use huss_input::{Key, MouseButton, Press, hold, hold_only};
+use huss_input::{Hold, Key, MouseButton, Press, hold};
 use room::Area;
 pub use room::Eye;
 use std::rc::Rc;
@@ -260,6 +260,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     let mut walker = Walker::default();
     let mut last = started;
     let mut looks_without_room = 0;
+    let mut held = Hold::nothing(context)?;
     while started.elapsed() < ROUND_TIMEOUT {
         let frame = context.grab()?;
         let room = eye.room(&frame).map_err(Halt::Unreadable)?;
@@ -268,7 +269,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             if looks_without_room >= LOOKS_WITHOUT_ROOM
                 && !in_room(&frame).map_err(Halt::Unreadable)?
             {
-                hold_only(context, &[])?;
+                held.change_to(&[])?;
                 if has_ended(context)? {
                     break;
                 }
@@ -281,11 +282,11 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         }
         let seconds = frame.at().saturating_duration_since(last).as_secs_f64();
         last = frame.at();
-        hold_only(context, &presses(walker.next(&room, seconds)))?;
+        held.change_to(&presses(walker.next(&room, seconds)))?;
         // A character without health starts over at the entrance, with the camera behind it. If that isn't
         // it, a wall is still in the way.
         if walker.is_lost() {
-            hold_only(context, &[])?;
+            held.change_to(&[])?;
             if look_from_above(context, eye, VIEW_TIMEOUT)? {
                 walker = Walker::default();
             } else {
@@ -295,7 +296,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             last = Instant::now();
         }
     }
-    hold_only(context, &[])
+    held.release()
 }
 
 fn click_until_it_hatches(context: &Context) -> Outcome<bool> {

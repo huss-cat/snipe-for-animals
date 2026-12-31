@@ -4,7 +4,7 @@ use crate::actions::walk::{Place, keys};
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 pub use eye::Eye;
-use huss_input::{Key, MouseButton, Point, Press, hold, hold_only, move_toward, tap};
+use huss_input::{Hold, Key, MouseButton, Point, Press, hold, move_toward, tap};
 use miner::{Act, Look, Miner};
 use std::time::{Duration, Instant};
 
@@ -101,24 +101,29 @@ fn point_at(context: &Context, place: Place, seconds: f64) -> Outcome<bool> {
     move_toward(context, target, step)
 }
 
-fn act_on(context: &Context, act: Act, seconds: f64, is_burning: &mut bool) -> Outcome {
-    let mut held: Vec<Press> = keys(act.way).collect();
+fn act_on(
+    context: &Context,
+    held: &mut Hold<Context>,
+    act: Act,
+    seconds: f64,
+    is_burning: &mut bool,
+) -> Outcome {
+    let mut wanted: Vec<Press> = keys(act.way).collect();
     if act.jumps {
-        held.push(Press::Key(Key::Space));
+        wanted.push(Press::Key(Key::Space));
     }
     *is_burning = match act.burns {
         Some(place) => point_at(context, place, seconds)? || *is_burning,
         None => false,
     };
     if *is_burning {
-        held.push(Press::Button(MouseButton::Left));
+        wanted.push(Press::Button(MouseButton::Left));
     }
-    hold_only(context, &held)
+    held.change_to(&wanted)
 }
 
 // The game has the flamethrower in the first slot, and usually in the hand of whoever comes in.
 fn take_flamethrower(context: &Context) -> Outcome {
-    hold_only(context, &[])?;
     tap(context, Key::One)?;
     context.wait_until(|frame| Ok(screen::has_item_in_hand(frame)), TAKES_IN_HAND)?;
     Ok(())
@@ -126,7 +131,6 @@ fn take_flamethrower(context: &Context) -> Outcome {
 
 fn collect(context: &Context) -> Outcome {
     context.status("Pressing the gold into coins");
-    hold_only(context, &[])?;
     let has_started = hold(context, Key::E, || {
         context.wait_until(|frame| Ok(!screen::can_collect(frame)?), PRESS_STARTS)
     })?;
@@ -162,11 +166,12 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
     let mut pressed: Option<f64> = None;
     let mut is_burning = false;
     let mut takes = 0;
+    let mut held = Hold::nothing(context)?;
     context.status("Melting crystals");
     loop {
         let frame = context.grab()?;
         let Some(tank) = screen::tank(&frame).map_err(Halt::Unreadable)? else {
-            hold_only(context, &[])?;
+            held.change_to(&[])?;
             is_burning = false;
             if screen::in_tunnel(&frame) {
                 walk_in(context)?;
@@ -187,6 +192,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         } else if pressed.is_none() && takes < TAKES {
             is_burning = false;
             takes += 1;
+            held.change_to(&[])?;
             take_flamethrower(context)?;
             continue;
         }
@@ -206,14 +212,15 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
         let act = miner.next(&look, seconds);
         if act.collects {
             is_burning = false;
+            held.change_to(&[])?;
             collect(context)?;
             pressed = Some(tank);
         } else if let Some(degrees) = act.turns {
             is_burning = false;
-            hold_only(context, &[])?;
+            held.change_to(&[])?;
             context.turn_view(degrees)?;
         } else {
-            act_on(context, act, seconds, &mut is_burning)?;
+            act_on(context, &mut held, act, seconds, &mut is_burning)?;
         }
     }
 }

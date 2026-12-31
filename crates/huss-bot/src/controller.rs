@@ -14,7 +14,7 @@ use crate::relaunch::{Desktop, Look, Relaunch, Work};
 use crate::roblox::{self, Roblox};
 use crate::scope::animals::Detector;
 use crate::scope::place::Reach;
-use crate::sight::{Camera, Eyes, FRAME_POLL, Seen, Stream, Streamed, rest_after};
+use crate::sight::{Eyes, FRAME_POLL, Frames, Seen, rest_after};
 use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
 use huss_notifier::spawns::Spawn;
@@ -25,13 +25,13 @@ use std::mem;
 use std::panic::{self, AssertUnwindSafe, Location};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use wda_core::Rect;
+use wda_core::cancel::Cancel;
 use wda_core::win::hooks::{self, InputEvent};
-use windows::Win32::System::Com::CoIncrementMTAUsage;
+use wda_core::win::session::{InputError, InputSession};
 
 pub enum Halt {
     Aborted,
@@ -104,20 +104,39 @@ impl From<wda_core::Error> for Halt {
     }
 }
 
+impl From<InputError> for Halt {
+    fn from(error: InputError) -> Self {
+        match error {
+            InputError::Failed(error) => Self::Failed(error),
+            _ => Self::Aborted,
+        }
+    }
+}
+
 pub type Outcome<T = ()> = Result<T, Halt>;
 
-pub struct Signal(pub(crate) Receiver<()>);
+pub struct Signal(Cancel);
 
 impl Signal {
     pub fn sleep(&self, duration: Duration) -> Outcome {
-        match self.0.recv_timeout(duration) {
-            Err(RecvTimeoutError::Timeout) => Ok(()),
-            _ => Err(Halt::Aborted),
+        if self.0.wait(duration) {
+            Err(Halt::Aborted)
+        } else {
+            Ok(())
         }
     }
 
     pub fn is_aborted(&self) -> bool {
-        matches!(self.0.try_recv(), Err(TryRecvError::Disconnected))
+        self.0.is_cancelled()
+    }
+}
+
+// Whoever holds this keeps the run going. The run also stops when its owner crashes.
+pub(crate) struct Abort(Cancel);
+
+impl Drop for Abort {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
 }
 
@@ -1143,8 +1162,7 @@ impl Shared {
 pub trait Window: Send {
     fn handle(&self) -> isize;
     fn client(&self) -> wda_core::Result<Rect>;
-    fn stream(&self) -> wda_core::Result<Stream>;
-    fn camera(&self) -> Camera;
+    fn frames(&self) -> Box<dyn Frames>;
     fn integrity(&self) -> Option<u32>;
     fn open_for(&self) -> Option<Duration>;
     fn is_focused(&self) -> bool;
@@ -1165,12 +1183,8 @@ impl Window for Roblox {
         Roblox::client(self)
     }
 
-    fn stream(&self) -> wda_core::Result<Stream> {
-        Roblox::stream(self)
-    }
-
-    fn camera(&self) -> Camera {
-        Roblox::camera(self)
+    fn frames(&self) -> Box<dyn Frames> {
+        Box::new(Roblox::frames(self))
     }
 
     fn integrity(&self) -> Option<u32> {
@@ -1216,6 +1230,7 @@ impl Window for Roblox {
 
 pub struct Context {
     pub signal: Signal,
+    session: InputSession,
     window: Box<dyn Window>,
     shared: Arc<Shared>,
     run: Run,
@@ -1228,7 +1243,8 @@ pub struct Context {
     integrity: Integrity,
     eyes: RefCell<Option<Eyes>>,
     last_look: Cell<Instant>,
-    last_input: Cell<Option<Instant>>,
+    // The session doesn't see what goes out without it, such as part of a wheel notch.
+    last_sent: Cell<Option<Instant>>,
     last_stored: Cell<Option<Instant>>,
 }
 
@@ -1239,6 +1255,7 @@ impl Context {
             roblox: window.integrity(),
         };
         Self {
+            session: InputSession::new(window.handle(), signal.0.clone()),
             signal,
             window,
             shared,
@@ -1252,7 +1269,7 @@ impl Context {
             integrity,
             eyes: RefCell::new(None),
             last_look: Cell::new(Instant::now()),
-            last_input: Cell::new(None),
+            last_sent: Cell::new(None),
             last_stored: Cell::new(None),
         }
     }
@@ -1351,45 +1368,34 @@ impl Context {
     }
 
     pub(crate) fn capture(&self) -> Outcome<Rc<Seen>> {
-        self.look(Duration::ZERO)
+        self.look()
     }
 
     pub(crate) fn next_capture(&self) -> Outcome<Rc<Seen>> {
-        let is_streaming = self.eyes.borrow().as_ref().is_some_and(Eyes::is_streaming);
-        if is_streaming {
-            #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
-            self.signal
-                .sleep(rest_after(self.last_look.get().elapsed()))?;
-        }
-        self.look(FRAME_POLL)
+        let gap = match self.eyes.borrow().as_ref() {
+            None => Duration::ZERO,
+            Some(eyes) if eyes.stream_failure().is_some() => FRAME_POLL,
+            Some(_) => rest_after(self.last_look.get().elapsed()),
+        };
+        #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
+        self.signal.sleep(gap)?;
+        self.look()
     }
 
-    fn look(&self, camera_gap: Duration) -> Outcome<Rc<Seen>> {
+    fn look(&self) -> Outcome<Rc<Seen>> {
         let mut eyes = self.eyes.borrow_mut();
         if self.signal.is_aborted() {
             return Err(Halt::Aborted);
         }
         let eyes = eyes.get_or_insert_with(|| {
-            let stream = self.window.stream().map_err(|error| self.blind(&error));
-            Eyes::new(stream.ok(), self.window.camera())
+            let eyes = Eyes::new(self.window.frames());
+            self.report_blind(None, eyes.stream_failure());
+            eyes
         });
-        let streamed = eyes
-            .stream(self.last_input.get(), || self.signal.is_aborted())
-            .unwrap_or_else(|error| {
-                self.blind(&error);
-                Streamed::Off
-            });
-        if streamed == Streamed::Off {
-            #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
-            self.signal.sleep(camera_gap)?;
-        }
-        if self.signal.is_aborted() {
-            return Err(Halt::Aborted);
-        }
-        if streamed != Streamed::Fresh {
-            eyes.capture()?;
-        }
-        let seen = eyes.seen();
+        let before = eyes.stream_failure();
+        let looked = eyes.look(self.last_input(), &self.signal.0);
+        self.report_blind(before.as_deref(), eyes.stream_failure());
+        let seen = looked?.ok_or(Halt::Aborted)?;
         self.last_look.set(Instant::now());
         if self
             .last_stored
@@ -1401,10 +1407,12 @@ impl Context {
         Ok(seen)
     }
 
-    fn blind(&self, error: &wda_core::Error) {
-        self.shared.recorder.event(Event::StreamFailed {
-            error: error.to_string(),
-        });
+    fn report_blind(&self, before: Option<&str>, now: Option<String>) {
+        if now.as_deref() != before
+            && let Some(error) = now
+        {
+            self.shared.recorder.event(Event::StreamFailed { error });
+        }
     }
 
     fn store(&self, seen: &Seen, must_keep: bool) {
@@ -1415,7 +1423,7 @@ impl Context {
     }
 
     fn keep_seen(&self) {
-        let seen = self.eyes.borrow().as_ref().map(Eyes::seen);
+        let seen = self.eyes.borrow().as_ref().and_then(Eyes::seen);
         if let Some(seen) = seen {
             self.store(&seen, true);
         }
@@ -1537,8 +1545,12 @@ impl Context {
         self.shared.lock().state.features[run.feature].targets[run.target].id
     }
 
+    fn last_input(&self) -> Option<Instant> {
+        self.last_sent.get().max(self.session.last_input())
+    }
+
     #[track_caller]
-    fn let_through(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+    fn let_through(&self, input: impl FnOnce() -> Result<(), InputError>) -> Outcome {
         let caller = Location::caller();
         self.keep_seen();
         let inner = self.shared.lock();
@@ -1552,7 +1564,7 @@ impl Context {
         let sent = input();
         self.shared.recorder.sent(caller, true);
         drop(inner);
-        self.released();
+        self.last_sent.set(Some(Instant::now()));
         Ok(sent?)
     }
 }
@@ -1560,21 +1572,17 @@ impl Context {
 impl Gate for Context {
     type Error = Halt;
 
-    fn send(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+    fn send(&self, input: impl FnOnce(&InputSession) -> Result<(), InputError>) -> Outcome {
         self.let_through(|| {
             if cfg!(test) {
-                return Err(wda_core::Error::new("A test can't send real input"));
+                return Err(wda_core::Error::new("A test can't send real input").into());
             }
-            input()
+            input(&self.session)
         })
     }
 
-    fn released(&self) {
-        self.last_input.set(Some(Instant::now()));
-    }
-
-    fn window(&self) -> isize {
-        self.window.handle()
+    fn session(&self) -> &InputSession {
+        &self.session
     }
 
     fn point_at_window(&self) -> Outcome {
@@ -1608,11 +1616,6 @@ pub fn start(
     recorder: Recorder,
     publish: Publish,
 ) -> wda_core::Result<Arc<Shared>> {
-    // OCR runs on feature threads that come and go. Without a process-wide hold on the
-    // multithreaded apartment, COM unloads the OCR library while every feature is idle and
-    // windows-rs's cached OCR factory then crashes the next read.
-    // SAFETY: CoIncrementMTAUsage has no preconditions; the hold lasts for the process.
-    unsafe { CoIncrementMTAUsage() }.map_err(|error| wda_core::Error::new(error.to_string()))?;
     let saved = Saved::load(&settings_path);
     let shared = Arc::new(Shared {
         publish,
@@ -1693,7 +1696,7 @@ pub fn start(
 
 fn tick(
     shared: &Arc<Shared>,
-    abort: &mut Option<Sender<()>>,
+    abort: &mut Option<Abort>,
     relaunch: &mut Relaunch,
     whereabouts: &mut Whereabouts,
 ) {
@@ -1744,11 +1747,12 @@ fn spawn(
     window: Box<dyn Window>,
     target: &'static Target,
     run: Run,
-) -> Sender<()> {
-    let (abort, signal) = mpsc::channel();
+) -> Abort {
+    let cancel = Cancel::default();
+    let abort = Abort(cancel.clone());
     let shared = Arc::clone(shared);
     let run = move || {
-        let context = Context::new(Signal(signal), window, shared, run);
+        let context = Context::new(Signal(cancel), window, shared, run);
         context.shared.recorder.watch(context.window.handle());
         context
             .shared
@@ -1766,10 +1770,7 @@ fn spawn(
                 .and_then(|()| graphics::lower(&context))
                 .and_then(|()| (target.run)(&context));
             match outcome {
-                Err(Halt::Disconnected) => {
-                    huss_input::release_held()?;
-                    context.reconnect_after_losing_the_game()
-                }
+                Err(Halt::Disconnected) => context.reconnect_after_losing_the_game(),
                 outcome => outcome,
             }
         }))
@@ -1951,9 +1952,8 @@ pub(crate) mod tests {
         let shared = with_models(FEATURES);
         let detector = hold(&shared.detector.0).clone().expect("a kept model");
         let eye = hold(&shared.eye.0).clone().expect("a kept model");
-        let (_abort, receiver) = mpsc::channel();
         let window = Box::new(Roblox { handle: 0 });
-        let context = Context::new(Signal(receiver), window, shared, FIRST);
+        let context = Context::new(Signal(Cancel::default()), window, shared, FIRST);
         let used = context.detector().ok().expect("a model");
         assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
         let used = context.eye().ok().expect("a model");
@@ -2089,8 +2089,7 @@ pub(crate) mod tests {
 
     #[test]
     fn input_is_refused_while_roblox_is_not_the_foreground_window() {
-        let (_abort, receiver) = mpsc::channel();
-        let context = context(0, Signal(receiver));
+        let context = context(0, Signal(Cancel::default()));
         assert!(matches!(move_by(&context, 0, 0), Err(Halt::Aborted)));
     }
 
@@ -2098,7 +2097,7 @@ pub(crate) mod tests {
     fn a_test_never_sends_real_input() {
         let offline = playing(Vec::new(), true);
         let sent = Cell::new(false);
-        let outcome = offline.context.send(|| {
+        let outcome = offline.context.send(|_| {
             sent.set(true);
             Ok(())
         });
@@ -2108,9 +2107,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stopped_feature_reads_no_more_frames() {
-        let (abort, receiver) = mpsc::channel();
-        drop(abort);
-        let context = context(0, Signal(receiver));
+        let cancel = Cancel::default();
+        cancel.cancel();
+        let context = context(0, Signal(cancel));
         assert!(matches!(context.grab(), Err(Halt::Aborted)));
     }
 
@@ -2964,20 +2963,8 @@ pub(crate) mod tests {
             Err(wda_core::Error::new("a script has no client area"))
         }
 
-        fn stream(&self) -> wda_core::Result<Stream> {
-            Err(wda_core::Error::new("a script has no stream"))
-        }
-
-        fn camera(&self) -> Camera {
-            let script = Arc::clone(self);
-            Box::new(move |image| {
-                let Some(name) = script.next_frame() else {
-                    return Err(wda_core::Error::new("the script ran out of frames"));
-                };
-                *hold(&script.shown) = name;
-                *image = huss_fixtures::load(name);
-                Ok(())
-            })
+        fn frames(&self) -> Box<dyn Frames> {
+            Box::new(Arc::clone(self))
         }
 
         fn integrity(&self) -> Option<u32> {
@@ -3029,6 +3016,20 @@ pub(crate) mod tests {
         }
     }
 
+    impl Frames for Arc<Script> {
+        fn next(&mut self, _: Option<Instant>, _: &Cancel) -> wda_core::Result<Option<Seen>> {
+            let Some(name) = self.next_frame() else {
+                return Err(wda_core::Error::new("the script ran out of frames"));
+            };
+            *hold(&self.shown) = name;
+            Ok(Some(Seen::new(huss_fixtures::load(name), Instant::now())))
+        }
+
+        fn stream_failure(&self) -> Option<String> {
+            Some("a script has no stream".to_owned())
+        }
+    }
+
     pub(crate) struct Reports(PathBuf);
 
     impl Reports {
@@ -3069,7 +3070,6 @@ pub(crate) mod tests {
         pub(crate) context: Context,
         script: Arc<Script>,
         pub(crate) reports: Reports,
-        abort: Sender<()>,
     }
 
     impl Offline {
@@ -3104,8 +3104,8 @@ pub(crate) mod tests {
             self.context.shared.choose_rejoin(1);
         }
 
-        pub(crate) fn abort(&mut self) {
-            self.abort = mpsc::channel().0;
+        pub(crate) fn abort(&self) {
+            self.context.signal.0.cancel();
         }
 
         pub(crate) fn is_reopening(&self) -> bool {
@@ -3123,7 +3123,6 @@ pub(crate) mod tests {
             "offline-{}",
             OPENED.fetch_add(1, Ordering::SeqCst)
         ));
-        let (abort, receiver) = mpsc::channel();
         let script = Script::new(1, cues);
         script.blurred.store(!takes_input, Ordering::SeqCst);
         let shared = Shared {
@@ -3132,14 +3131,13 @@ pub(crate) mod tests {
         };
         Offline {
             context: Context::new(
-                Signal(receiver),
+                Signal(Cancel::default()),
                 Box::new(Arc::clone(&script)),
                 Arc::new(shared),
                 FIRST,
             ),
             script,
             reports,
-            abort,
         }
     }
 
@@ -3148,8 +3146,6 @@ pub(crate) mod tests {
         reports: &Reports,
         enabled: &[usize],
     ) -> Arc<Shared> {
-        // SAFETY: CoIncrementMTAUsage has no preconditions; the hold lasts for the process.
-        unsafe { CoIncrementMTAUsage() }.expect("a hold on the multithreaded apartment");
         let shared = shared_in(features, reports.0.clone());
         shared.update(|state| {
             state.roblox = RobloxState::Focused;
@@ -3239,9 +3235,8 @@ pub(crate) mod tests {
         while Arc::strong_count(&shared) > 1 {
             thread::sleep(Duration::from_millis(5));
         }
-        let (_abort, receiver) = mpsc::channel();
         let after = Context::new(
-            Signal(receiver),
+            Signal(Cancel::default()),
             Box::new(script),
             Arc::clone(&shared),
             FIRST,
