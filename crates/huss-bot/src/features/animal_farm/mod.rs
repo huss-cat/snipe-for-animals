@@ -230,6 +230,15 @@ mod tests {
     }
 
     #[test]
+    fn it_shoots_after_a_gun_animation_that_the_game_mostly_froze_through() {
+        for name in ["pistol-treasure-chest.jpg", "lucky-on-bandit-six.jpg"] {
+            let offline = playing(["moth-catch.jpg", name].map(Cue::Show), true);
+            let reached = reach_range(&offline.context);
+            assert!(matches!(reached, Ok(Some(_))), "{name}");
+        }
+    }
+
+    #[test]
     fn a_catch_screen_after_the_roll_is_clicked_away() {
         let catch = "catch-screen.png";
         let asked = ["menu-main.jpg", "menu-respawn.jpg"];
