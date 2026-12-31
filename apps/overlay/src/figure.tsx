@@ -5,13 +5,23 @@ import { useSwap } from "./swap";
 function Digit({ digit }: { digit: string }) {
   const shown = useSwap(digit, Object.is);
   return (
-    <span className="digit">
+    <span className="inline-grid h-[30px] overflow-clip align-bottom *:[grid-area:1/1]">
       {shown.last !== undefined && (
-        <span key={`last-${shown.turn}`} className="last">
+        <span
+          key={`last-${shown.turn}`}
+          className="animate-digit-out opacity-0 motion-reduce:animate-none"
+        >
           {shown.last}
         </span>
       )}
-      <span key={shown.turn} className={shown.turn > 0 ? "next" : undefined}>
+      <span
+        key={shown.turn}
+        className={
+          shown.turn > 0
+            ? "animate-digit-in group-data-gain/figure:group-not-data-down/figure:animate-digit-gain motion-reduce:animate-none!"
+            : undefined
+        }
+      >
         {shown.value}
       </span>
     </span>
@@ -24,7 +34,11 @@ export function Figure({ card }: { card: StatCard }) {
   if (shown.amount !== amount) setShown({ amount, before: shown.amount });
   const gain = shown.amount - shown.before;
   return (
-    <dd className="figure" data-down={gain < 0 || undefined} data-gain={showsGain || undefined}>
+    <dd
+      className="group/figure col-span-2 mt-1 truncate text-2xl/[30px] font-semibold text-foreground [word-spacing:0.08em] tabular-nums data-down:[--from:-100%] data-down:[--to:100%]"
+      data-down={gain < 0 || undefined}
+      data-gain={showsGain || undefined}
+    >
       <span className="sr-only">{value}</span>
       <span aria-hidden>
         {Array.from(value, (character, index) => {
@@ -38,7 +52,11 @@ export function Figure({ card }: { card: StatCard }) {
         })}
       </span>
       {showsGain && gain > 0 && (
-        <span key={shown.amount} className="gain" aria-hidden>
+        <span
+          key={shown.amount}
+          className="absolute ml-2 animate-gain text-base text-primary opacity-0 motion-reduce:animate-none"
+          aria-hidden
+        >
           +{formatCount(gain)}
         </span>
       )}
