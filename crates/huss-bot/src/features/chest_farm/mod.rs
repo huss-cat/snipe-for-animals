@@ -18,7 +18,7 @@ pub use room::Eye;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
-use wda_core::Image;
+use wda_core::{Error, Image};
 
 mod countdown;
 mod room;
@@ -71,15 +71,21 @@ fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
 }
 
+fn without_plot(_frame: &Image, error: Error) -> Halt {
+    Halt::Failed(error)
+}
+
 // In the room, a respawn leads back to its entrance. The piles show the room also where the words can't
 // be read.
 fn leaves_room(context: &Context, eye: &Eye) -> Outcome<bool> {
     match context.go_to_plot() {
-        Err(Halt::Failed(_))
+        Err(Halt::Failed(error)) => {
             if in_room(&*context.grab()?).map_err(Halt::Unreadable)?
-                || look_from_above(context, eye, VIEW_TIMEOUT)? =>
-        {
-            Ok(false)
+                || look_from_above(context, eye, VIEW_TIMEOUT)?
+            {
+                return Ok(false);
+            }
+            Err(without_plot(&*context.grab()?, error))
         }
         outcome => outcome.map(|()| true),
     }
@@ -474,6 +480,23 @@ mod tests {
         let offline = playing(stays, true);
         let eye = Eye::load().expect("a model Windows can run");
         assert!(matches!(leaves_room(&offline.context, &eye), Ok(false)));
+    }
+
+    #[test]
+    fn a_start_in_the_goblin_mine_tells_the_player_to_leave_it() {
+        for (name, is_in_mine) in [
+            ("mine-gate.jpg", true),
+            ("mine-tunnel.jpg", true),
+            ("mine-above.jpg", true),
+            ("range.jpg", false),
+        ] {
+            for frame in at_sizes(name) {
+                let halt = without_plot(&frame, Error::new("Never saw the INDEX button"));
+                let tells =
+                    matches!(halt, Halt::Done(message) if message == "Leave the Goblin Mine first");
+                assert_eq!(tells, is_in_mine, "{name} at {}px", frame.width);
+            }
+        }
     }
 
     #[test]
