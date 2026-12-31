@@ -142,7 +142,7 @@ fn collect(context: &Context) -> Outcome {
     Ok(())
 }
 
-fn is_there(frame: &wda_core::Image) -> bool {
+pub fn in_goblin_mine(frame: &wda_core::Image) -> bool {
     screen::in_mine(frame) || screen::in_tunnel(frame)
 }
 
@@ -176,7 +176,7 @@ fn play(context: &Context, eye: &Eye) -> Outcome {
             if screen::in_tunnel(&frame) {
                 walk_in(context)?;
                 miner.came_in();
-            } else if !context.wait_until(|frame| Ok(is_there(frame)), TANK_COMES_BACK)? {
+            } else if !context.wait_until(|frame| Ok(in_goblin_mine(frame)), TANK_COMES_BACK)? {
                 return Ok(());
             }
             last = Instant::now();

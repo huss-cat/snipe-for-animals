@@ -68,6 +68,7 @@ Animal farm catches the animals of the Farm zone as fast as it can. It finds the
 
 Chest farm waits on your plot until a treasure chest stands in the Farm zone. Then it walks into the range, shoots the chest, breaks as many piles of treasure as it can, stays out of the dragon's attacks, and hatches the egg. It finds the piles and the attacks with a model of its own.
 
+- Start it outside the Goblin Mine. A respawn in there doesn't lead back to your plot.
 - It can take turns with another feature. Turn on Animal farm as well, and it plays until the next chest is there. Huss reads that time from the countdown on your plot.
 - Turn shift lock off. With it, every move of the mouse turns the view.
 - A shot at the chest never uses a Lucky Snipe, so Chest farm leaves yours as it is.
