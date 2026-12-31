@@ -1,3 +1,4 @@
+use super::mine_farm::in_goblin_mine;
 use super::{Feature, Stats, Target};
 use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
@@ -18,7 +19,7 @@ pub use room::Eye;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use walk::{Step, Walker};
-use wda_core::Image;
+use wda_core::{Error, Image};
 
 mod countdown;
 mod room;
@@ -56,6 +57,7 @@ const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
 const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
+const IN_MINE: &str = "Leave the Goblin Mine first";
 
 // The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
@@ -71,15 +73,26 @@ fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
 }
 
+// A respawn in the Goblin Mine stays there. Its tunnel looks like the room, so rule out the room first.
+fn without_plot(frame: &Image, error: Error) -> Halt {
+    if in_goblin_mine(frame) {
+        Halt::Done(IN_MINE.to_owned())
+    } else {
+        Halt::Failed(error)
+    }
+}
+
 // In the room, a respawn leads back to its entrance. The piles show the room also where the words can't
 // be read.
 fn leaves_room(context: &Context, eye: &Eye) -> Outcome<bool> {
     match context.go_to_plot() {
-        Err(Halt::Failed(_))
+        Err(Halt::Failed(error)) => {
             if in_room(&*context.grab()?).map_err(Halt::Unreadable)?
-                || look_from_above(context, eye, VIEW_TIMEOUT)? =>
-        {
-            Ok(false)
+                || look_from_above(context, eye, VIEW_TIMEOUT)?
+            {
+                return Ok(false);
+            }
+            Err(without_plot(&*context.grab()?, error))
         }
         outcome => outcome.map(|()| true),
     }
@@ -474,6 +487,21 @@ mod tests {
         let offline = playing(stays, true);
         let eye = Eye::load().expect("a model Windows can run");
         assert!(matches!(leaves_room(&offline.context, &eye), Ok(false)));
+    }
+
+    #[test]
+    fn a_start_in_the_goblin_mine_tells_the_player_to_leave_it() {
+        for (name, is_in_mine) in [
+            ("mine-gate.jpg", true),
+            ("mine-tunnel.jpg", true),
+            ("mine-above.jpg", true),
+            ("range.jpg", false),
+        ] {
+            let halt = without_plot(&load(name), Error::new("Never saw the INDEX button"));
+            let tells =
+                matches!(halt, Halt::Done(message) if message == "Leave the Goblin Mine first");
+            assert_eq!(tells, is_in_mine, "{name}");
+        }
     }
 
     #[test]
