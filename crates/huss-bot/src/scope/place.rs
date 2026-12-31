@@ -18,6 +18,7 @@ const TOLERANCE: f64 = 0.25;
 const VISITS: usize = 5;
 const FIRST_END: f64 = 3.0;
 const LEAD: f64 = 2.0;
+const NEXT_ZONE_SHARE: f64 = 0.25;
 
 // The slider covers the zones the player's range reaches, from the second one on.
 pub fn zones_on_slider(deepest: usize) -> f64 {
@@ -85,8 +86,17 @@ impl Reach {
         self.end
     }
 
+    fn sums(&self) -> [f64; AREAS.len()] {
+        std::array::from_fn(|end| self.visits.iter().map(|visit| visit[end]).sum())
+    }
+
+    // A range can end between the places two ends stand for. Both then fit in part, and the next zone
+    // starts right in front of the scope.
     pub fn reaches(&self, area: usize) -> bool {
-        self.end.is_some_and(|end| area <= end)
+        let sums = self.sums();
+        self.end.is_some_and(|end| {
+            area <= end || (area == end + 1 && sums[area] >= NEXT_ZONE_SHARE * sums[end])
+        })
     }
 
     pub fn add(&mut self, votes: [f64; AREAS.len()]) -> bool {
@@ -94,8 +104,7 @@ impl Reach {
         if self.visits.len() > VISITS {
             self.visits.pop_front();
         }
-        let sums: [f64; AREAS.len()] =
-            std::array::from_fn(|end| self.visits.iter().map(|visit| visit[end]).sum());
+        let sums = self.sums();
         let leader = best(&sums);
         let end = match self.end {
             None => (sums[leader] >= FIRST_END).then_some(leader),
