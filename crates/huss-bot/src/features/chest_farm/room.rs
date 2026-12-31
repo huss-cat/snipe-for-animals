@@ -15,6 +15,9 @@ const PILE_FROM_ABOVE: std::ops::Range<f64> = 0.09..0.24;
 const PILE_BODY: Place = (0.46, 0.38);
 const RING_PIECE_HALF: f64 = 0.0074;
 const FLASH_BLUE: u8 = 55;
+// A wing of the dragon can cover most of a pile. In the recordings a flash still lit a quarter of it, and
+// without one hardly ever a sixth.
+const LIT_PART: u32 = 4;
 const BLINKING: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,7 +227,7 @@ fn is_flashing(frame: &Image, pile: &Area) -> bool {
             lit += u32::from(frame.pixel(column, row)[0] > FLASH_BLUE);
         }
     }
-    lit * 2 > total
+    lit * LIT_PART > total
 }
 
 #[cfg(test)]

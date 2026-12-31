@@ -26,6 +26,8 @@ const CIRCLE_MOST: f64 = 0.2;
 // A flash of a pile beside it can look like one big dragon on top of both, for up to 0.1 s.
 const DRAGON_LEAPS: f64 = 0.06;
 const LEAP_LASTS: f64 = 0.12;
+// The model loses a pile under the dragon for a few looks at a time.
+const COVERED_FOR: f64 = 0.4;
 // After its touch the character can't move for 1.6 s, just like at a wall.
 const STUNNED: f64 = 1.5;
 const RING_CLOSE: f64 = 0.1;
@@ -64,6 +66,7 @@ pub struct Walker {
     stunned_for: f64,
     dragon: Option<Area>,
     leaping_for: f64,
+    covered: Vec<(Area, f64)>,
     // On top of the character it turns see-through, and the model loses it.
     dragon_at: Option<Place>,
     blind_for: f64,
@@ -151,11 +154,31 @@ impl Walker {
         room
     }
 
-    fn feel_walls(&mut self, room: &Room, seconds: f64) {
-        let moved = moved(&[
-            (middles(&self.last.piles), middles(&room.piles)),
-            (middles(&self.last.warnings), middles(&room.warnings)),
-        ]);
+    // Piles lie still, so one that is gone from under the dragon is still there. Only the pile it was
+    // hitting has probably broken.
+    fn with_covered_piles(&mut self, room: &Room, moved: Place, seconds: f64) -> Room {
+        let mut room = room.clone();
+        let is_hitting = self.since_hit < HITTING_FOR;
+        let before = self.last.piles.iter().map(|&pile| (pile, 0.0));
+        self.covered = before
+            .chain(self.covered.iter().copied())
+            .map(|(pile, unseen)| {
+                let middle = (pile.middle.0 - moved.0, pile.middle.1 - moved.1);
+                (Area { middle, ..pile }, unseen + seconds)
+            })
+            .filter(|(pile, unseen)| {
+                let is_seen = |other: &Area| other.middle_gap(pile.middle) < SAME_THING;
+                *unseen < COVERED_FOR
+                    && from_dragon(&room, pile.middle) < pile.long / 2.0
+                    && !room.piles.iter().any(is_seen)
+                    && !(is_hitting && pile.middle_gap((0.0, 0.0)) <= STILL_CLOSE)
+            })
+            .collect();
+        room.piles.extend(self.covered.iter().map(|(pile, _)| pile));
+        room
+    }
+
+    fn feel_walls(&mut self, room: &Room, moved: Place, seconds: f64) {
         self.dragon_at = self
             .dragon_at
             .map(|place| (place.0 - moved.0, place.1 - moved.1));
@@ -304,9 +327,14 @@ impl Walker {
         } else {
             self.stunned_for - seconds
         };
-        self.feel_walls(room, seconds);
         let seen = room;
-        let room = &self.with_dive(seen);
+        let moved = moved(&[
+            (middles(&self.last.piles), middles(&seen.piles)),
+            (middles(&self.last.warnings), middles(&seen.warnings)),
+        ]);
+        let room = &self.with_covered_piles(seen, moved, seconds);
+        self.feel_walls(room, moved, seconds);
+        let room = &self.with_dive(room);
         let is_closer = |ring: f64| self.last.ring.is_none_or(|last| ring < last);
         let coming = room.ring.filter(|&ring| is_closer(ring));
         let jumps = coming.is_some_and(|ring| ring <= RING_CLOSE);
