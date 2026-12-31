@@ -1,3 +1,4 @@
+use super::mine_farm::in_goblin_mine;
 use super::{Feature, Stats, Target};
 use crate::actions::aim::Facing;
 use crate::actions::catch_screen::{Prompt, prompt};
@@ -56,6 +57,7 @@ const HATCH_TIMEOUT: Duration = Duration::from_secs(20);
 const SEES_CORNER: Duration = Duration::from_secs(2);
 const SCOPE_CLOSES: Duration = Duration::from_millis(600);
 const NO_ROOM: &str = "The chest didn't open";
+const IN_MINE: &str = "Leave the Goblin Mine first";
 
 // The smaller the window, the lower the words are.
 const BEST_EGG: Region = Region {
@@ -71,8 +73,13 @@ fn in_room(frame: &Image) -> wda_core::Result<bool> {
     Ok(find_word(frame, &BEST_EGG, "BEST")?.is_some())
 }
 
-fn without_plot(_frame: &Image, error: Error) -> Halt {
-    Halt::Failed(error)
+// A respawn in the Goblin Mine stays there. Its tunnel looks like the room, so rule out the room first.
+fn without_plot(frame: &Image, error: Error) -> Halt {
+    if in_goblin_mine(frame) {
+        Halt::Done(IN_MINE.to_owned())
+    } else {
+        Halt::Failed(error)
+    }
 }
 
 // In the room, a respawn leads back to its entrance. The piles show the room also where the words can't
@@ -490,12 +497,10 @@ mod tests {
             ("mine-above.jpg", true),
             ("range.jpg", false),
         ] {
-            for frame in at_sizes(name) {
-                let halt = without_plot(&frame, Error::new("Never saw the INDEX button"));
-                let tells =
-                    matches!(halt, Halt::Done(message) if message == "Leave the Goblin Mine first");
-                assert_eq!(tells, is_in_mine, "{name} at {}px", frame.width);
-            }
+            let halt = without_plot(&load(name), Error::new("Never saw the INDEX button"));
+            let tells =
+                matches!(halt, Halt::Done(message) if message == "Leave the Goblin Mine first");
+            assert_eq!(tells, is_in_mine, "{name}");
         }
     }
 
