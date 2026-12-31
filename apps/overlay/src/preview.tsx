@@ -48,7 +48,7 @@ export function Preview() {
   const snapshot = isSize(size) ? { ...fixture, settings: { ...fixture.settings, size } } : fixture;
   return (
     <>
-      <Overlay snapshot={snapshot} version="0.1.0" />
+      <Overlay snapshot={snapshot} version={name.startsWith("worst") ? "10.12.3" : "0.1.0"} />
       <div
         style={{
           position: "fixed",

@@ -1,140 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Fragment, useState } from "react";
+import { useState } from "react";
+import { Button } from "./components/ui/button";
 import { Figure } from "./figure";
-import {
-  BoltIcon,
-  BookIcon,
-  ChevronDownIcon,
-  CrosshairsIcon,
-  CrownIcon,
-  GearIcon,
-  PawIcon,
-  PickaxeIcon,
-  QuestionIcon,
-  TreasureChestIcon,
-} from "./icons";
+import { Fold } from "./fold";
+import { FeatureIcon, GearIcon } from "./icons";
 import {
   bottomLine,
   canInstall,
   type FeatureSnapshot,
   formatCount,
   isBusy,
-  type Line,
   picksNext,
-  rowLine,
-  rowState,
   type Snapshot,
   type Stats,
   statCards,
-  zoneOf,
 } from "./model";
-import { useSwap } from "./swap";
+import { Row } from "./row";
 import { Installing, UpdateControl, UpdateFailure } from "./update";
-import { Picture, ZoneGrid } from "./zones";
-
-type Icon = typeof BoltIcon;
+import { ZoneGrid } from "./zones";
 
 const appIcon = new URL("../src-tauri/icons/128x128.png", import.meta.url).href;
-
-const icons: Record<string, Icon> = {
-  "auto-train": BoltIcon,
-  "animal-farm": PawIcon,
-  "chest-farm": TreasureChestIcon,
-  "mine-farm": PickaxeIcon,
-  "auto-catch": CrosshairsIcon,
-  "mystery-farm": QuestionIcon,
-  "rarity-hunt": CrownIcon,
-  "index-hunt": BookIcon,
-};
-
-function Shortcut({ keys, isOn, ended }: { keys: string; isOn: boolean; ended: boolean }) {
-  const [shown, setShown] = useState({ isOn, presses: 0 });
-  // A feature that ends turns itself off, so nobody pressed its key.
-  if (shown.isOn !== isOn) setShown({ isOn, presses: shown.presses + (ended ? 0 : 1) });
-  return (
-    <kbd key={shown.presses} className="hot" data-pressed={shown.presses > 0 || undefined}>
-      {keys.split(/(?<=\+)/u).map((part) => (
-        <Fragment key={part}>
-          {part.replaceAll(" ", "\u00A0")}
-          <wbr />
-        </Fragment>
-      ))}
-    </kbd>
-  );
-}
-
-const isSameLine = (one: Line, other: Line) => one.text === other.text && one.end === other.end;
-
-function Detail({ line }: { line: Line | undefined }) {
-  const { value, last, turn, isGone } = useSwap(line, isSameLine);
-  return (
-    <span className="detail" data-open={!isGone || undefined} aria-live="polite">
-      <span className="lines">
-        {last && (
-          <span key={`last-${turn}`} className="text last" data-end={last.end} aria-hidden>
-            {last.text}
-          </span>
-        )}
-        {value && (
-          <span
-            key={turn}
-            className={turn > 0 ? "text next" : "text"}
-            data-end={value.end}
-            aria-hidden={isGone}
-          >
-            {value.text}
-          </span>
-        )}
-      </span>
-    </span>
-  );
-}
-
-function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot: Snapshot }) {
-  const RowIcon = icons[feature.id] ?? BoltIcon;
-  const line = rowLine(feature, snapshot);
-  const locked = isBusy(snapshot);
-  const target = feature.targets[feature.target];
-  const menu = picksNext(target) ? "next" : "targets";
-  const open = snapshot.settings.open === menu;
-  const zone = zoneOf(target);
-  const label = (
-    <>
-      <span className="icon">
-        <RowIcon aria-hidden />
-      </span>
-      <span className="name">
-        <span className="title">{feature.name}</span>
-        <Detail line={line} />
-      </span>
-    </>
-  );
-  return (
-    <div className="item" data-state={rowState(feature, snapshot)} data-end={line?.end}>
-      {feature.targets.length > 1 || menu === "next" ? (
-        <button
-          type="button"
-          className="aim"
-          aria-expanded={open}
-          disabled={locked}
-          data-clickable={locked ? undefined : true}
-          onClick={() => void invoke("show", { menu: open ? null : menu })}
-        >
-          {label}
-          {zone !== undefined && <Picture zone={zone} />}
-          <ChevronDownIcon />
-        </button>
-      ) : (
-        label
-      )}
-      <Shortcut
-        keys={feature.hotkey}
-        isOn={feature.state !== "off"}
-        ended={feature.ending !== null}
-      />
-    </div>
-  );
-}
 
 function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boolean }) {
   const chosen = feature.targets[feature.target];
@@ -144,35 +29,31 @@ function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boole
   };
   return (
     <>
-      <div
-        className="fold"
-        data-open={open || undefined}
-        data-clickable={open || undefined}
-        inert={!open}
-      >
-        <div>
-          <fieldset className="targets">
-            <legend className="sr-only">What to catch</legend>
-            {feature.targets.map((target, index) => {
-              const TargetIcon = icons[target.id] ?? BoltIcon;
-              return (
-                <label key={target.id} className="target">
-                  <input
-                    type="radio"
-                    name={feature.id}
-                    className="sr-only"
-                    checked={index === feature.target}
-                    readOnly
-                    onClick={() => aim(index)}
-                  />
-                  <TargetIcon aria-hidden />
-                  {target.name}
-                </label>
-              );
-            })}
-          </fieldset>
-        </div>
-      </div>
+      <Fold open={open} isClickable>
+        <fieldset className="grid min-w-0 auto-cols-fr grid-flow-col gap-1.5 pt-2">
+          <legend className="sr-only">What to catch</legend>
+          {feature.targets.map((target, index) => (
+            <label
+              key={target.id}
+              className="group/target grid cursor-pointer justify-items-center gap-1.5 rounded-xl bg-card px-1 py-3 font-medium transition-[background-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] motion-reduce:active:scale-100 has-checked:bg-secondary has-checked:inset-ring has-checked:inset-ring-input has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring"
+            >
+              <input
+                type="radio"
+                name={feature.id}
+                className="sr-only"
+                checked={index === feature.target}
+                readOnly
+                onClick={() => aim(index)}
+              />
+              <FeatureIcon
+                id={target.id}
+                className="text-muted-foreground group-has-checked/target:text-primary"
+              />
+              {target.name}
+            </label>
+          ))}
+        </fieldset>
+      </Fold>
       {chosen && (
         <ZoneGrid
           name={`card-${chosen.id}`}
@@ -205,21 +86,26 @@ function StatList({ stats, statsKey }: { stats: Stats | null; statsKey: string |
   const [shown, setShown] = useState({ stats, statsKey });
   if (stats && stats !== shown.stats) setShown({ stats, statsKey });
   return (
-    <div className="fold stats-fold" data-open={stats !== null || undefined} inert={stats === null}>
-      <div>
-        {shown.stats && (
-          <dl key={shown.statsKey} className="stats">
-            {statCards(shown.stats).map((card) => (
-              <div key={card.label}>
-                <dt>{card.label}</dt>
-                <Figure card={card} />
-                {card.note !== null && <dd className="note">{card.note}</dd>}
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
-    </div>
+    <Fold open={stats !== null}>
+      {shown.stats && (
+        <dl key={shown.statsKey} className="grid grid-cols-2 gap-2 pt-2">
+          {statCards(shown.stats).map((card) => (
+            <div
+              key={card.label}
+              className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl bg-card px-3.5 py-3 text-xs text-subtle-foreground"
+            >
+              <dt className="whitespace-nowrap">{card.label}</dt>
+              <Figure card={card} />
+              {card.note !== null && (
+                <dd className="col-start-2 row-start-1 truncate text-right tabular-nums">
+                  {card.note}
+                </dd>
+              )}
+            </div>
+          ))}
+        </dl>
+      )}
+    </Fold>
   );
 }
 
@@ -227,10 +113,15 @@ function Bottom({ snapshot }: { snapshot: Snapshot }) {
   const line = bottomLine(snapshot);
   if (!line) return null;
   return (
-    <div className="watch" data-dot={line.dot}>
+    <div
+      className="flex h-9 items-center gap-2.5 px-3.5 pt-1.5 text-xs text-muted-foreground before:size-[7px] before:shrink-0 before:rounded-full before:bg-success data-[dot=off]:before:bg-subtle-foreground data-[dot=warn]:before:bg-warning"
+      data-dot={line.dot}
+    >
       <span>{line.text}</span>
       {snapshot.online !== null && (
-        <span className="online">{formatCount(snapshot.online)} online</span>
+        <span className="ml-auto text-subtle-foreground tabular-nums">
+          {formatCount(snapshot.online)} online
+        </span>
       )}
     </div>
   );
@@ -254,25 +145,27 @@ export function Card({
   const installing = update.state === "installing";
   return (
     <>
-      <div className="head">
-        <span className="brand">
-          <img alt="" src={appIcon} draggable={false} />
+      <div className="flex h-11 items-center justify-between gap-2 pb-2 pl-3.5">
+        <span className="flex min-w-0 items-center gap-2.5 font-semibold">
+          <img alt="" className="size-6 rounded-md" src={appIcon} draggable={false} />
           Huss
-          <small>{version}</small>
+          <small className="text-xs font-normal text-subtle-foreground tabular-nums">
+            {version}
+          </small>
         </span>
         {!installing && (
-          <span className="tools">
+          <span className="flex shrink-0 items-center gap-1">
             <UpdateControl update={update} locked={!canInstall(snapshot)} />
-            <button
-              type="button"
-              className="tool"
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label="Settings"
               disabled={busy}
               data-clickable={busy ? undefined : true}
               onClick={() => void invoke("show", { menu: "settings" })}
             >
-              <GearIcon />
-            </button>
+              <GearIcon className="size-[18px]" />
+            </Button>
           </span>
         )}
       </div>
@@ -281,7 +174,7 @@ export function Card({
         <Installing version={update.version} />
       ) : (
         <>
-          <div className="list">
+          <div className="rounded-xl bg-card inset-ring inset-ring-border">
             {snapshot.features.map((feature) => (
               <Row key={feature.id} feature={feature} snapshot={snapshot} />
             ))}

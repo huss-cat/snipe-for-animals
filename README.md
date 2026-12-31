@@ -2,7 +2,7 @@
 
 Huss is a macro that plays the Roblox game [Snipe For Animals](https://www.roblox.com/games/134649509355224) (SFA) for you. It clicks the x2 training popups, snipes Mystery animals, hunts rare animals, and finds the animals your Animal Index is missing. It runs on Windows 10 and 11.
 
-<img src="docs/images/overlay.png" width="420" alt="The Huss card: Auto x2 waiting on F6, Auto catch sniping in Snow on F7, Animal farm on F8, 2 Mysteries in 41 snipes, 1h 12m run time, watching for rare spawns, 128 online">
+<img src="docs/images/overlay.png" width="420" alt="The Huss card: Auto x2 waiting on F6, Auto catch sniping in Snow on F7, Animal farm on F8, 2 Mysteries in 41 snipes, 1h 12m run time, 1.7 per hour, watching for rare spawns, 128 online">
 
 Huss is free and open source. It is not made by Roblox or by the makers of Snipe For Animals. Huss macros for other games will be at [github.com/huss-cat](https://github.com/huss-cat).
 
@@ -53,13 +53,12 @@ While you are in the range, the game holds your mouse. Press **E** to leave the 
 
 Click the gear on the card to open settings.
 
-- **Zone** and **Minimum rarity** pick what Auto catch goes for.
 - **Go for rare spawns** makes Auto catch go after an Ascended or Infinite animal when the game announces one.
 - **Lucky Snipe on Ascended** and **Lucky Snipe on Infinite** use a Lucky Snipe on those announced animals.
 - **Equip best every** presses EQUIP BEST after that many catches.
 - **Rejoin every** opens the game again after that many hours, because Roblox gets slow when it runs for a long time.
-- **Overlay size** makes the card smaller or larger.
-- Click a key to change it. Settings warns you when Roblox, another app or another feature uses the same key.
+- **Size** makes the card smaller or larger.
+- On the **Hotkeys** tab, click a key to change it. Settings warns you when Roblox, another app or another feature uses the same key.
 - **Discord server** opens the Huss Discord server.
 
 **Go for rare spawns**, both Lucky Snipe settings, **Equip best every** and **Rejoin every** are off until you turn them on. [Features in detail](docs/features.md) explains each feature and setting, and what Huss does when Roblox crashes.

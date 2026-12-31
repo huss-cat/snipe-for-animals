@@ -110,9 +110,10 @@ h1 {
 }
 
 .downloads {
-  display: grid;
-  grid-template-columns: 216px 216px;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   margin-top: 36px;
 }
 .download {
@@ -120,6 +121,7 @@ h1 {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: 264px;
   height: 64px;
   border-radius: 18px;
   background: var(--control);
@@ -143,7 +145,7 @@ h1 {
   opacity: 0;
 }
 .download:active,
-.discord:active {
+.quiet:active {
   transform: scale(0.97);
 }
 .download small {
@@ -161,26 +163,28 @@ h1 {
   color: #5c3310;
 }
 
-.discord {
+.quiet {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 52px;
-  border-radius: 18px;
-  background: #5865f2;
-  font-size: 18px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 16px;
   font-weight: 500;
+  color: var(--fg-2);
   transition:
-    transform 160ms var(--ease-out),
-    background-color 150ms ease;
-}
-.discord svg {
-  width: 22px;
-  height: 22px;
+    color 150ms ease,
+    background-color 150ms ease,
+    transform 160ms var(--ease-out);
 }
 
+footer nav {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
 footer {
   padding-bottom: 24px;
   font-size: 15px;
@@ -195,14 +199,9 @@ footer {
   .download:first-child:hover {
     background: #ffb87d;
   }
-  .discord:hover {
-    background: #6d78f5;
-  }
-}
-
-@media (max-width: 640px) {
-  .downloads {
-    grid-template-columns: 264px;
+  .quiet:hover {
+    color: var(--fg);
+    background: var(--control);
   }
 }
 
@@ -228,7 +227,7 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   .cat:active img,
   .download:active,
-  .discord:active {
+  .quiet:active {
     transform: none;
   }
   .download span {

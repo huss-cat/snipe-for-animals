@@ -4,31 +4,26 @@ import { repository } from "../../../package.json";
 
 const Manifest = object({ version: string() });
 
-async function latestVersion(manifest: string) {
-  const response = await fetch(`https://api.huss.cat/updates/${manifest}`);
+async function latestVersion() {
+  const response = await fetch("https://api.huss.cat/updates/latest.json");
   return response.ok ? Manifest.parse(await response.json()).version : undefined;
 }
 
-export function DownloadLink({
-  installer,
-  manifest,
-  label,
-}: {
-  installer: string;
-  manifest: string;
-  label: string;
-}) {
+export const installerUrl = (installer: string) =>
+  `${repository}/releases/latest/download/${installer}`;
+
+export function DownloadLink() {
   const [version, setVersion] = useState<string>();
   useEffect(() => {
     async function showVersion() {
-      setVersion(await latestVersion(manifest));
+      setVersion(await latestVersion());
     }
     void showVersion();
-  }, [manifest]);
+  }, []);
 
   return (
-    <a href={`${repository}/releases/latest/download/${installer}`} className="download">
-      <span>{label}</span>
+    <a href={installerUrl("huss-setup.exe")} className="download">
+      <span>Download Macro</span>
       <small>{version && `v${version}`}</small>
     </a>
   );

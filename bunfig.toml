@@ -75,6 +75,10 @@ restriction = "error"
 "unicorn/no-null" = "off"
 
 [[lint.overrides]]
+files = ["apps/overlay/src/components/ui/**"]
+rules = { "react/jsx-props-no-spreading" = "off" }
+
+[[lint.overrides]]
 files = ["**/*.test.ts"]
 rules = { "@typescript-eslint/no-unsafe-call" = "off", "@typescript-eslint/no-unsafe-member-access" = "off" }
 

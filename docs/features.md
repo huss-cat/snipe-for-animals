@@ -4,7 +4,9 @@ This page explains how each part of Huss behaves. The [README](../README.md) has
 
 ## The card
 
-The card sits in the top-right corner of your main monitor and stays on top of other windows. It shows each feature's key and what the feature is doing, what Huss has caught since it opened, and whether Huss is watching for rare spawns.
+The card sits in the top-right corner of your main monitor and stays on top of other windows. It shows each feature's key and what the feature is doing, what Huss has caught since it opened, how much that is per hour, and whether Huss is watching for rare spawns.
+
+The number per hour is everything a feature has caught, divided by its run time. It shows after the first minute, because one early catch says little.
 
 The card never takes focus. It takes clicks only on its buttons, the zone picker and the settings panel. Everywhere else, clicks go through to the game. In the range the game holds the mouse, so press E to leave the range before you click the card.
 
@@ -66,6 +68,7 @@ Animal farm catches the animals of the Farm zone as fast as it can. It finds the
 
 Chest farm waits on your plot until a treasure chest stands in the Farm zone. Then it walks into the range, shoots the chest, breaks as many piles of treasure as it can, stays out of the dragon's attacks, and hatches the egg. It finds the piles and the attacks with a model of its own.
 
+- Start it outside the Goblin Mine. A respawn in there doesn't lead back to your plot.
 - It can take turns with another feature. Turn on Animal farm as well, and it plays until the next chest is there. Huss reads that time from the countdown on your plot.
 - Turn shift lock off. With it, every move of the mouse turns the view.
 - A shot at the chest never uses a Lucky Snipe, so Chest farm leaves yours as it is.
@@ -87,7 +90,7 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 ## Settings
 
-**Zone** and **Minimum rarity** are the same choices as in the Auto catch picker.
+Settings has two tabs. **General** holds the settings below, and **Hotkeys** holds the key of each feature. You pick the zone and the minimum rarity on the Auto catch row of the card.
 
 **Equip best every** opens My Animals after that many catches and presses EQUIP BEST. Turn shift lock off for it, because shift lock keeps the mouse off the buttons. It is off until you set it.
 
@@ -99,7 +102,7 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 A Lucky Snipe stays on after the shot it was used for, and you can turn one on by accident. So when the scope shows one on, Auto catch turns it off before it shoots, also with these settings off. When Huss can't tell whether it is off, it goes on. But when Huss itself may have left one on, also before a crash or a restart, or when one of these settings is on, it shoots nothing and stops the feature.
 
-**Overlay size** makes the card small, medium or large.
+**Size** makes the card small, medium or large.
 
 **Discord server** opens the Huss Discord server in your browser.
 
