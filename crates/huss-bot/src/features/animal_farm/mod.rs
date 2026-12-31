@@ -3,7 +3,9 @@ use crate::actions::aim::Turn;
 use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
+use crate::actions::event_popup::shows_event_popup;
 use crate::actions::plot::on_plot;
+use crate::actions::shows_leave;
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::sight::Seen;
@@ -38,9 +40,12 @@ enum End {
     EquipDue,
     ChestHit,
     CantSkip,
+    EventPopup,
     Failed(&'static str),
 }
 
+// The first picture after the gun animation is too dark to read, but good enough to aim. When the game
+// froze through the animation, only the range itself tells.
 fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
     let deadline = Instant::now() + REACH_RANGE_TIMEOUT;
     let mut cutscene: Option<Instant> = None;
@@ -51,6 +56,7 @@ fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
         } else if cutscene
             .take()
             .is_some_and(|start| start.elapsed() > CUTSCENE)
+            || shows_leave(&frame).map_err(Halt::Unreadable)?
         {
             return Ok(Some(frame));
         }
@@ -60,7 +66,7 @@ fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
     Ok(None)
 }
 
-fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
+fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<Option<End>> {
     let opened = Instant::now();
     context.status("Shooting");
     let detector = context.detector()?;
@@ -69,9 +75,12 @@ fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
     while opened.elapsed() < HIT_TIMEOUT {
         let frame = first.take().map_or_else(|| context.grab(), Ok)?;
         if shows_bars(&frame) {
-            return Ok(true);
+            return Ok(None);
         }
         if aimed.is_none_or(|at| at.elapsed() > RELOAD) {
+            if shows_event_popup(&frame).map_err(Halt::Unreadable)? {
+                return Ok(Some(End::EventPopup));
+            }
             let turn =
                 at_animal(detector, &frame, turn, aimed.is_some()).map_err(Halt::Unreadable)?;
             if turn.is_none() && aimed.is_none() && opened.elapsed() < FIRST_AIM {
@@ -90,7 +99,7 @@ fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<bool> {
             context.signal.sleep(SHOT_GAP)?;
         }
     }
-    Ok(false)
+    Ok(Some(End::Failed("Never hit an animal in the range")))
 }
 
 fn has_ended(frame: &Seen) -> Outcome<bool> {
@@ -142,8 +151,8 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
         if chest_farm::shoot_if_due(context, &mut first)? {
             return Ok(End::ChestHit);
         }
-        if !shoot(context, turn, first)? {
-            return Ok(End::Failed("Never hit an animal in the range"));
+        if let Some(end) = shoot(context, turn, first)? {
+            return Ok(end);
         }
         context.record();
         context.caught();
@@ -163,6 +172,19 @@ fn spawn(context: &Context) -> Outcome {
     context.wait_for_spawn()
 }
 
+fn spawn_after_failure(context: &Context) -> Outcome {
+    let spawned = spawn(context);
+    unless_ended(context, spawned)
+}
+
+// A slow game can end the catch by itself during the respawn. The character is on the plot then all the same.
+fn unless_ended(context: &Context, spawned: Outcome) -> Outcome {
+    match spawned {
+        Err(Halt::Failed(_)) if has_ended(&*context.grab()?)? => Ok(()),
+        spawned => spawned,
+    }
+}
+
 // The pistol's view doesn't show whether a Lucky Snipe is on.
 fn run(context: &Context) -> Outcome {
     if context.rare_spawns().left_on {
@@ -180,6 +202,11 @@ fn run(context: &Context) -> Outcome {
         let failure = match end {
             End::EquipDue => continue,
             End::ChestHit => return Ok(()),
+            End::EventPopup => {
+                context.close_event_popup()?;
+                spawn(context)?;
+                continue;
+            }
             End::CantSkip if leave_roll(context)? => continue,
             End::CantSkip => CATCH_NEVER_ENDED,
             End::Failed(failure) => failure,
@@ -189,7 +216,7 @@ fn run(context: &Context) -> Outcome {
             return Err(wda_core::Error::new(failure).into());
         }
         context.retry(failure);
-        spawn(context)?;
+        spawn_after_failure(context)?;
     }
 }
 
@@ -219,6 +246,17 @@ mod tests {
     use crate::controller::tests::{Cue, playing};
 
     #[test]
+    fn it_never_shoots_at_an_event_popup() {
+        let offline = playing(["join-event.png"; 5].map(Cue::Show), true);
+        let Ok(first) = offline.context.grab() else {
+            panic!("no picture");
+        };
+        let shot = shoot(&offline.context, Turn::from_settings(), first);
+        assert!(shot.is_ok());
+        assert_eq!(offline.clicks().len(), 0);
+    }
+
+    #[test]
     fn it_never_shoots_with_a_lucky_snipe_that_was_left_on() {
         let offline = playing(Vec::new(), true);
         assert!(offline.context.save_lucky_left_on(true));
@@ -227,6 +265,15 @@ mod tests {
         };
         assert_eq!(message, LUCKY_LEFT_ON);
         assert_eq!(offline.keys().len() + offline.clicks().len(), 0);
+    }
+
+    #[test]
+    fn it_shoots_after_a_gun_animation_that_the_game_mostly_froze_through() {
+        for name in ["pistol-treasure-chest.jpg", "lucky-on-bandit-six.jpg"] {
+            let offline = playing(["moth-catch.jpg", name].map(Cue::Show), true);
+            let reached = reach_range(&offline.context);
+            assert!(matches!(reached, Ok(Some(_))), "{name}");
+        }
     }
 
     #[test]
@@ -242,6 +289,16 @@ mod tests {
         let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
         assert!(matches!(leave_roll(&offline.context), Ok(true)));
         assert_eq!(offline.clicks(), [catch]);
+    }
+
+    #[test]
+    fn a_respawn_that_failed_only_matters_while_the_catch_still_plays() {
+        for (shown, goes_on) in [("plot.jpg", true), ("catch-screen.png", false)] {
+            let offline = playing([Cue::Show(shown)], true);
+            let failed = Err(wda_core::Error::new("The character didn't respawn").into());
+            let outcome = unless_ended(&offline.context, failed);
+            assert_eq!(outcome.is_ok(), goes_on, "{shown}");
+        }
     }
 
     #[test]
