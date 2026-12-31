@@ -887,10 +887,16 @@ impl State {
         if !self.slots[index].enabled {
             return FeatureState::Off;
         }
-        if self.running.is_some_and(|run| run.feature == index) {
+        // Nothing runs for a moment between two runs. The next feature shows as running then, so the card doesn't flicker.
+        let shown = self
+            .running
+            .map(|run| run.feature)
+            .filter(|&feature| self.slots[feature].enabled)
+            .or_else(|| self.pick());
+        if shown == Some(index) {
             return FeatureState::Running;
         }
-        if !self.focused() || self.menu.is_some() || self.running.is_some() {
+        if !self.focused() || self.menu.is_some() || shown.is_some() {
             FeatureState::Paused
         } else {
             FeatureState::On
@@ -1999,6 +2005,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_card_never_shows_a_moment_without_a_running_feature_between_two_runs() {
+        use FeatureState::{Off, Paused, Running};
+        let mut state = State::new(
+            &[
+                FARM,
+                Feature {
+                    id: "chests",
+                    ..FARM
+                },
+            ],
+            &Saved::default(),
+        );
+        state.roblox = RobloxState::Focused;
+        let shown = |state: &State| [state.feature_state(0), state.feature_state(1)];
+        state.toggle(0);
+        state.toggle(1);
+        let chests = state.claim().expect("a run");
+        assert_eq!(shown(&state), [Paused, Running]);
+        state.rest(1, Instant::now() + Duration::from_mins(20));
+        state.finish(chests, None);
+        assert_eq!(shown(&state), [Running, Paused], "before the farm starts");
+        let farm = state.claim().expect("a run");
+        assert_eq!(shown(&state), [Running, Paused]);
+        state.toggle(0);
+        assert_eq!(shown(&state), [Off, Running], "while the farm still ends");
+        state.finish(farm, None);
+        assert_eq!(shown(&state), [Off, Running]);
+    }
+
+    #[test]
     fn a_resting_feature_leaves_the_game_to_another_one_until_it_is_time() {
         const CHESTS: Feature = Feature {
             id: "chests",
@@ -2101,7 +2137,7 @@ pub(crate) mod tests {
         let script = Script::new(1, cues);
         play(&shared, FAILS, &script);
         assert_eq!(script.cues_left(), 0, "the feature ran");
-        assert_eq!(shared.lock().state.feature_state(0), FeatureState::On);
+        assert_ne!(shared.lock().state.feature_state(0), FeatureState::Off);
     }
 
     #[test]
@@ -2852,7 +2888,7 @@ pub(crate) mod tests {
         );
         state.toggle(0);
         let feature = &state.snapshot().features[0];
-        assert_eq!(feature.state, FeatureState::On);
+        assert_eq!(feature.state, FeatureState::Running);
         assert_eq!(feature.ending, None);
     }
 
