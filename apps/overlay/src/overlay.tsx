@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { cn } from "cn";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card } from "./card";
 import { type Snapshot, statsFeature, statsKey } from "./model";
@@ -20,7 +21,7 @@ const LEAVE_MS = 110;
 const RESIZE_MS = { card: 180, settings: 240 } satisfies Record<View, number>;
 
 function visibleArea(element: HTMLElement, panel: HTMLElement) {
-  const frames = [element.closest(".view") ?? panel, panel].map((frame) =>
+  const frames = [element.closest("[data-view]") ?? panel, panel].map((frame) =>
     frame.getBoundingClientRect(),
   );
   const box = element.getBoundingClientRect();
@@ -34,7 +35,7 @@ function visibleArea(element: HTMLElement, panel: HTMLElement) {
 export function clickableAreas(panel: HTMLElement) {
   const self = panel.dataset.clickable === undefined ? [] : [panel];
   return [...panel.querySelectorAll<HTMLElement>("[data-clickable]"), ...self]
-    .filter((element) => !element.closest(".leaving"))
+    .filter((element) => !element.closest("[data-leaving]"))
     .map((element) => visibleArea(element, panel))
     .filter((area) => area.width > 0 && area.height > 0);
 }
@@ -78,7 +79,7 @@ function useViews(view: View, panel: RefObject<HTMLDivElement | null>) {
     setViews({ current: view, leaving: views.current, fromHeight: panel.current?.offsetHeight });
   }
   useLayoutEffect(() => {
-    const entering = panel.current?.querySelector<HTMLElement>(".view:not(.leaving)");
+    const entering = panel.current?.querySelector<HTMLElement>("[data-view]:not([data-leaving])");
     if (views.leaving === undefined || !entering) return;
     resize.current?.cancel();
     if (reducedMotion || views.fromHeight === undefined) return;
@@ -117,7 +118,7 @@ export function Overlay({ snapshot, version }: { snapshot: Snapshot; version: st
   return (
     <div
       ref={panel}
-      className="panel"
+      className="relative w-[420px] overflow-hidden rounded-[22px] bg-background text-base font-normal text-foreground antialiased shadow-panel inset-ring inset-ring-border select-none [--zoom:1] [zoom:var(--zoom)] data-[size=large]:[--zoom:1.15] data-[size=small]:[--zoom:0.86]"
       data-size={snapshot.settings.size}
       data-clickable={view === "settings" || undefined}
     >
@@ -126,7 +127,17 @@ export function Overlay({ snapshot, version }: { snapshot: Snapshot; version: st
         .map((name) => {
           const leaving = name !== views.current;
           return (
-            <div key={name} className={`view ${name} ${leaving ? "leaving" : ""}`} inert={leaving}>
+            <div
+              key={name}
+              data-view={name}
+              data-leaving={leaving || undefined}
+              className={cn(
+                "max-h-[calc((100vh-40px)/var(--zoom))] overflow-y-auto py-2.5 [scrollbar-gutter:stable_both-edges] transition-[opacity,filter] duration-160 ease-out motion-reduce:transition-[opacity] motion-safe:starting:blur-[2px] starting:opacity-0",
+                leaving &&
+                  "pointer-events-none absolute inset-x-0 top-0 opacity-0 duration-100 motion-safe:blur-[2px]",
+              )}
+              inert={leaving}
+            >
               {render(name)}
             </div>
           );
