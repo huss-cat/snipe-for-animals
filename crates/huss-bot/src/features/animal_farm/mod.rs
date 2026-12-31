@@ -172,6 +172,15 @@ fn spawn(context: &Context) -> Outcome {
     context.wait_for_spawn()
 }
 
+fn spawn_after_failure(context: &Context) -> Outcome {
+    let spawned = spawn(context);
+    unless_ended(context, spawned)
+}
+
+fn unless_ended(_context: &Context, spawned: Outcome) -> Outcome {
+    spawned
+}
+
 // The pistol's view doesn't show whether a Lucky Snipe is on.
 fn run(context: &Context) -> Outcome {
     if context.rare_spawns().left_on {
@@ -203,7 +212,7 @@ fn run(context: &Context) -> Outcome {
             return Err(wda_core::Error::new(failure).into());
         }
         context.retry(failure);
-        spawn(context)?;
+        spawn_after_failure(context)?;
     }
 }
 
@@ -276,6 +285,16 @@ mod tests {
         let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
         assert!(matches!(leave_roll(&offline.context), Ok(true)));
         assert_eq!(offline.clicks(), [catch]);
+    }
+
+    #[test]
+    fn a_respawn_that_failed_only_matters_while_the_catch_still_plays() {
+        for (shown, goes_on) in [("plot.jpg", true), ("catch-screen.png", false)] {
+            let offline = playing([Cue::Show(shown)], true);
+            let failed = Err(wda_core::Error::new("The character didn't respawn").into());
+            let outcome = unless_ended(&offline.context, failed);
+            assert_eq!(outcome.is_ok(), goes_on, "{shown}");
+        }
     }
 
     #[test]
