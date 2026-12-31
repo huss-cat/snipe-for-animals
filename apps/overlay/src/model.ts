@@ -201,7 +201,7 @@ export function rowLine(feature: FeatureSnapshot, snapshot: Snapshot): Line | un
   if (["missing", "reopening", "elsewhere"].includes(snapshot.roblox)) {
     return goalLine(feature);
   }
-  if (snapshot.settings.open === "targets") {
+  if (snapshot.settings.open === "targets" && feature.targets.length > 1) {
     return { text: "Pick what to catch to resume" };
   }
   if (snapshot.roblox === "unfocused") {

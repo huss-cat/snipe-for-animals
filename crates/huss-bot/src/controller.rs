@@ -740,14 +740,25 @@ impl State {
         self.roblox == RobloxState::Focused
     }
 
+    fn is_held_by_menu(&self, index: usize) -> bool {
+        let targets = self.features[index].targets;
+        match self.menu {
+            None => false,
+            Some(Menu::Settings) => true,
+            Some(Menu::Targets) => targets.len() > 1,
+            Some(Menu::Next) => targets.len() == 1 && !targets[0].choices.is_empty(),
+        }
+    }
+
     fn pick(&self) -> Option<usize> {
-        if !self.focused()
-            || self.menu.is_some()
-            || matches!(self.update, UpdateState::Installing { .. })
-        {
+        if !self.focused() || matches!(self.update, UpdateState::Installing { .. }) {
             return None;
         }
-        let is_on = |index: &usize| self.slots[*index].enabled && !self.features[*index].is_over();
+        let is_on = |index: &usize| {
+            self.slots[*index].enabled
+                && !self.features[*index].is_over()
+                && !self.is_held_by_menu(*index)
+        };
         let is_awake = |index: &usize| {
             self.slots[*index]
                 .rests_until
@@ -776,6 +787,7 @@ impl State {
             target: self.slots[feature].target,
         });
         if let Some(run) = self.running {
+            self.menu = None;
             self.slots[run.feature].targets[run.target]
                 .run_time
                 .get_or_insert_default()
@@ -896,7 +908,7 @@ impl State {
         if shown == Some(index) {
             return FeatureState::Running;
         }
-        if !self.focused() || self.menu.is_some() || shown.is_some() {
+        if !self.focused() || self.is_held_by_menu(index) || shown.is_some() {
             FeatureState::Paused
         } else {
             FeatureState::On
@@ -2827,12 +2839,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn no_feature_starts_while_the_zone_picker_is_open_and_picking_a_zone_closes_it() {
+    fn a_feature_waits_while_its_own_zone_picker_is_open_and_picking_a_zone_closes_it() {
         const ZONED: &[Feature] = &[Feature {
-            targets: &[Target {
-                choices: &["Farm", "Snow"],
-                ..CATCH
-            }],
+            targets: &[
+                Target {
+                    choices: &["Farm", "Snow"],
+                    ..CATCH
+                },
+                CATCH,
+            ],
             ..FARM
         }];
         let mut state = State::new(ZONED, &Saved::default());
@@ -2845,6 +2860,19 @@ pub(crate) mod tests {
         assert_eq!(state.menu, None);
         assert_eq!(state.snapshot().features[0].targets[0].choice, 1);
         assert_eq!(state.claim(), Some(FIRST));
+    }
+
+    #[test]
+    fn the_list_of_one_feature_holds_no_other_feature_back() {
+        for menu in [Menu::Targets, Menu::Next] {
+            let mut state = State::new(FEATURES, &Saved::default());
+            state.roblox = RobloxState::Focused;
+            state.show(Some(menu));
+            state.toggle(0);
+            assert_eq!(state.claim(), Some(FIRST));
+            assert_eq!(state.menu, None);
+            assert!(!state.should_stop(state.pick()));
+        }
     }
 
     #[test]
