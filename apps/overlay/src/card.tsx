@@ -9,6 +9,7 @@ import {
   CrownIcon,
   GearIcon,
   PawIcon,
+  PickaxeIcon,
   QuestionIcon,
   TreasureChestIcon,
 } from "./icons";
@@ -39,6 +40,7 @@ const icons: Record<string, Icon> = {
   "auto-train": BoltIcon,
   "animal-farm": PawIcon,
   "chest-farm": TreasureChestIcon,
+  "mine-farm": PickaxeIcon,
   "auto-catch": CrosshairsIcon,
   "mystery-farm": QuestionIcon,
   "rarity-hunt": CrownIcon,
