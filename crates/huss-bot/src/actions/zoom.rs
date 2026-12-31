@@ -279,16 +279,18 @@ impl Context {
 
     // The range can grow while Huss runs, so a zone beyond the known end gets a fresh look.
     pub fn reaches(&self, area: usize) -> Outcome<bool> {
-        if area <= self.range_end()? {
+        self.range_end()?;
+        if self.reach().reaches(area) {
             return Ok(true);
         }
         *self.reach() = Reach::default();
-        Ok(area <= self.range_end()?)
+        self.range_end()?;
+        Ok(self.reach().reaches(area))
     }
 
     pub fn entry_for(&self, area: usize) -> Entry {
         let end = self.reach().end();
-        if end.is_none_or(|end| area > 0 && area == end) {
+        if end.is_none_or(|end| area > 0 && area >= end) {
             Entry::ZoomingIn
         } else {
             Entry::Still

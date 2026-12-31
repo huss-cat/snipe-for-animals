@@ -18,6 +18,7 @@ const TOLERANCE: f64 = 0.25;
 const VISITS: usize = 5;
 const FIRST_END: f64 = 3.0;
 const LEAD: f64 = 2.0;
+const NEXT_ZONE_SHARE: f64 = 0.25;
 
 // The slider covers the zones the player's range reaches, from the second one on.
 pub fn zones_on_slider(deepest: usize) -> f64 {
@@ -85,13 +86,25 @@ impl Reach {
         self.end
     }
 
+    fn sums(&self) -> [f64; AREAS.len()] {
+        std::array::from_fn(|end| self.visits.iter().map(|visit| visit[end]).sum())
+    }
+
+    // A range can end between the places two ends stand for. Both then fit in part, and the next zone
+    // starts right in front of the scope.
+    pub fn reaches(&self, area: usize) -> bool {
+        let sums = self.sums();
+        self.end.is_some_and(|end| {
+            area <= end || (area == end + 1 && sums[area] >= NEXT_ZONE_SHARE * sums[end])
+        })
+    }
+
     pub fn add(&mut self, votes: [f64; AREAS.len()]) -> bool {
         self.visits.push_back(votes);
         if self.visits.len() > VISITS {
             self.visits.pop_front();
         }
-        let sums: [f64; AREAS.len()] =
-            std::array::from_fn(|end| self.visits.iter().map(|visit| visit[end]).sum());
+        let sums = self.sums();
         let leader = best(&sums);
         let end = match self.end {
             None => (sums[leader] >= FIRST_END).then_some(leader),
@@ -107,7 +120,7 @@ mod tests {
     use super::*;
     use crate::scope::animals::{Detector, named};
     use crate::scope::zoom_level;
-    use huss_fixtures::at_sizes;
+    use huss_fixtures::{at_sizes, load};
     use huss_notifier::animals::ANIMALS;
 
     fn standing(name: &str, feet: f64) -> Spotted {
@@ -152,6 +165,18 @@ mod tests {
             let height = pictures[0][size].height;
             assert_eq!(best(&sums), AREAS.len() - 1, "{height} high: {sums:?}");
         }
+    }
+
+    #[test]
+    fn a_range_that_ends_where_a_zone_starts_reaches_that_zone() {
+        let frame = load("zoom-full-robot-city.jpg");
+        let level = zoom_level(&frame).expect("a slider");
+        let detector = Detector::load().expect("a model Windows can run");
+        let seen = detector.look(&frame).expect("a model that runs").animals();
+        let mut reach = Reach::default();
+        reach.add(votes(&seen, level));
+        let farthest = (0..AREAS.len()).rfind(|&area| reach.reaches(area));
+        assert_eq!(farthest.map(|area| AREAS[area]), Some("Robot City"));
     }
 
     #[test]
