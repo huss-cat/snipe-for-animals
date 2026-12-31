@@ -17,6 +17,14 @@ const SHOOT_AN_ANIMAL: Region = Region {
     ocr_heights: &[211.0],
     ink: Ink::White(235),
 };
+const E_LEAVE: Region = Region {
+    left: 0.85,
+    top: 0.0,
+    width: 0.15,
+    height: 0.1,
+    ocr_heights: &[90.0, 180.0],
+    ink: Ink::White(200),
+};
 const ZOOM_KEYS: [(f64, f64); 2] = [(0.0934, 0.268), (0.0934, 0.731)];
 const KEY_REACH: f64 = 0.02;
 const KEY_CAP_SHARE: f64 = 0.4;
@@ -119,6 +127,11 @@ fn scope_in(frame: &Image) -> wda_core::Result<Scope> {
 
 pub fn is_range(frame: &Image) -> wda_core::Result<bool> {
     Ok(scope_in(frame)? == Scope::Shown)
+}
+
+// Shows with every gun, and no announcement covers it.
+pub fn shows_leave(frame: &Image) -> wda_core::Result<bool> {
+    Ok(find_word(frame, &E_LEAVE, "LEAVE")?.is_some())
 }
 
 fn settle<T: PartialEq>(

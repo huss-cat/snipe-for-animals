@@ -4,6 +4,7 @@ use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
 use crate::actions::plot::on_plot;
+use crate::actions::shows_leave;
 use crate::controller::{Context, Halt, Outcome};
 use crate::hotkey::Hotkey;
 use crate::sight::Seen;
@@ -41,6 +42,8 @@ enum End {
     Failed(&'static str),
 }
 
+// The first picture after the gun animation is too dark to read, but good enough to aim. When the game
+// froze through the animation, only the range itself tells.
 fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
     let deadline = Instant::now() + REACH_RANGE_TIMEOUT;
     let mut cutscene: Option<Instant> = None;
@@ -51,6 +54,7 @@ fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
         } else if cutscene
             .take()
             .is_some_and(|start| start.elapsed() > CUTSCENE)
+            || shows_leave(&frame).map_err(Halt::Unreadable)?
         {
             return Ok(Some(frame));
         }
