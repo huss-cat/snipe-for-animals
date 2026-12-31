@@ -128,6 +128,14 @@ mod tests {
     }
 
     #[test]
+    fn a_catch_screen_that_opens_after_the_respawn_is_clicked_away() {
+        let catch = "catch-screen.png";
+        let offline = playing([catch, catch, "plot.jpg"].map(Cue::Show), true);
+        assert!(offline.context.click_catch_away().is_ok());
+        assert_eq!(offline.clicks(), [catch, catch]);
+    }
+
+    #[test]
     fn a_menu_that_can_not_be_read_still_gets_r_and_enter() {
         let (offline, _) = dying(&["luck-roll.png"], "menu-side-panel.jpg");
         assert_eq!(pressed(&offline)[..3], [Key::Escape, Key::R, Key::Enter]);

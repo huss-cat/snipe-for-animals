@@ -103,12 +103,16 @@ fn skip_catch(context: &Context) -> Outcome<bool> {
         skipping |= is_black(&frame);
         if !skipping && hit.elapsed() > SKIP_TIMEOUT {
             context.status("Can't skip this catch. Respawning");
-            context.respawn()?;
-            context.wait_for_spawn()?;
-            return Ok(true);
+            return leave_roll(context);
         }
     }
     Ok(false)
+}
+
+fn leave_roll(context: &Context) -> Outcome<bool> {
+    context.respawn()?;
+    context.wait_for_spawn()?;
+    Ok(true)
 }
 
 fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
@@ -207,12 +211,24 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_back_under_a_black_screen_still_ends_the_catch() {
-        let asked = ["menu-main.jpg", "menu-respawn.jpg", "respawn-red.jpg"];
-        let after = asked.into_iter().chain(["roll-ends-after-respawn.jpg"; 10]);
-        let roll = Cue::ShowUntil(Key::Escape, "luck-roll.png");
-        let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
-        let ended = skip_catch(&offline.context);
-        assert!(matches!(ended, Ok(true)), "{}", offline.status());
+    fn it_walks_back_only_once_the_roll_is_over() {
+        for (last, is_over) in [
+            ("roll-outlives-respawn.jpg", false),
+            ("roll-ends-after-respawn.jpg", true),
+            ("plot.jpg", true),
+        ] {
+            let asked = ["menu-main.jpg", "menu-respawn.jpg"];
+            let dead = ["respawn-red.jpg"; 2];
+            let rolling = ["roll-outlives-respawn.jpg"; 3];
+            let after = asked
+                .into_iter()
+                .chain(dead)
+                .chain(rolling)
+                .chain([last; 3]);
+            let roll = Cue::ShowUntil(Key::Escape, "luck-roll.png");
+            let offline = playing([roll].into_iter().chain(after.map(Cue::Show)), true);
+            let left = leave_roll(&offline.context);
+            assert_eq!(matches!(left, Ok(true)), is_over, "{last}");
+        }
     }
 }
