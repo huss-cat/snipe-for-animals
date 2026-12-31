@@ -14,8 +14,10 @@ This file records the current design language and changes with it. When a rule h
 
 ## Colour and icons
 
-- **The palette is neutral grey on near black, with the cat's orange as the one accent. Orange is only for the icon of what is running or picked, the dot on a feature that is on, a count that just went up, and focus outlines. Highlighted rows and tiles are grey, never tinted orange. Green, yellow and red are only for the watch dot, warnings and errors. Use the variables at the top of `apps/overlay/src/index.css`, never a raw colour in a rule.**
+- **The palette is neutral grey on near black, with the cat's orange as the one accent. Orange is only for the icon of what is running or picked, a switch or dot of something that is on, a count that just went up, and focus outlines. Highlighted rows and tiles are grey, never tinted orange. Green, yellow and red are only for the watch dot, warnings and errors. Use the theme at the top of `apps/overlay/src/index.css`, never a raw colour in a class.**
   Why: the overlay and the download page share one look, taken from T3 Code's dark theme.
+- **The overlay is built with Tailwind classes and shadcn components from `apps/overlay/src/components/ui`. `index.css` holds only the theme and what a class can't say. Never use a component that opens in a portal, such as a dropdown or a dialog.**
+  Why: Huss takes clicks only inside the card, so clicks on a portal would go through to the game.
 - **The overlay's font is Cal Sans.**
 - **Icons are Nucleo's filled 18 px set.**
   Why: over a busy game, outlines are too thin at this size and duotone fades into the card. They live in `apps/overlay/src/icons.tsx`. Ask a maintainer for a new one, because taking icons from the set needs a license.
@@ -29,11 +31,14 @@ This file records the current design language and changes with it. When a rule h
 - **Everything clickable changes on hover. Key caps are labels, not buttons, so they don't.**
   Why: without a hover state, players can't tell what they can click.
 
-- **What changes moves once, in its own place: numbers roll, status text slides, a started row fades in, a pressed key dips and an error shakes once. Nothing moves while nothing changes.**
+- **What changes moves once, in its own place: counts roll, status text slides, a started row fades in, a pressed key dips and an error shakes once. The run time changes without an animation. Nothing moves while nothing changes.**
   Why: changes that snapped in one frame felt rough, but the card sits over the game all session, so constant movement would distract.
 
-- **In Settings, a setting with many options (such as the 19 zones) is one row showing the current value and a chevron. Its options open inline below the row on click and close when one is picked. Never show the full option grid by default.**
-  Why: with every option list closed, Settings should fit its window without scrolling. An open list may scroll.
+- **Settings has two tabs, General and Hotkeys. Settings that belong together share one raised group with its name above it. A row has its label, below it the features it is for, and one control at the right. On or off is a switch.**
+  Why: one long list of equal rows felt crammed, and players couldn't tell which feature a setting changes.
+
+- **A picker with many options (such as the 19 zones) opens inline below its row on click. Never show the full option grid by default. Settings fits its window without scrolling. An open picker may scroll.**
+  Why: the card should stay small over the game until the player asks for more.
 
 ## Download page
 

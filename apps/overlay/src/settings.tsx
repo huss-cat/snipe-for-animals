@@ -194,8 +194,7 @@ function Hotkeys({ snapshot }: { snapshot: Snapshot }) {
     <>
       {snapshot.areHotkeysReset && (
         <p className="px-3.5 pt-4 text-xs text-warning">
-          This update reset your hotkeys, because some old ones clashed with Roblox shortcuts. Click
-          a key to change it.
+          This update reset your hotkeys, because some old ones clashed with Roblox shortcuts.
         </p>
       )}
       <Group name="Click a key to change it">

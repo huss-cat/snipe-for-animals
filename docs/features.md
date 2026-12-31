@@ -89,7 +89,7 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 ## Settings
 
-**Zone** and **Minimum rarity** are the same choices as in the Auto catch picker.
+Settings has two tabs. **General** holds the settings below, and **Hotkeys** holds the key of each feature. You pick the zone and the minimum rarity on the Auto catch row of the card.
 
 **Equip best every** opens My Animals after that many catches and presses EQUIP BEST. Turn shift lock off for it, because shift lock keeps the mouse off the buttons. It is off until you set it.
 
@@ -101,7 +101,7 @@ Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the
 
 A Lucky Snipe stays on after the shot it was used for, and you can turn one on by accident. So when the scope shows one on, Auto catch turns it off before it shoots, also with these settings off. When Huss can't tell whether it is off, it goes on. But when Huss itself may have left one on, also before a crash or a restart, or when one of these settings is on, it shoots nothing and stops the feature.
 
-**Overlay size** makes the card small, medium or large.
+**Size** makes the card small, medium or large.
 
 **Discord server** opens the Huss Discord server in your browser.
 

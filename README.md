@@ -53,13 +53,12 @@ While you are in the range, the game holds your mouse. Press **E** to leave the 
 
 Click the gear on the card to open settings.
 
-- **Zone** and **Minimum rarity** pick what Auto catch goes for.
 - **Go for rare spawns** makes Auto catch go after an Ascended or Infinite animal when the game announces one.
 - **Lucky Snipe on Ascended** and **Lucky Snipe on Infinite** use a Lucky Snipe on those announced animals.
 - **Equip best every** presses EQUIP BEST after that many catches.
 - **Rejoin every** opens the game again after that many hours, because Roblox gets slow when it runs for a long time.
-- **Overlay size** makes the card smaller or larger.
-- Click a key to change it. Settings warns you when Roblox, another app or another feature uses the same key.
+- **Size** makes the card smaller or larger.
+- On the **Hotkeys** tab, click a key to change it. Settings warns you when Roblox, another app or another feature uses the same key.
 - **Discord server** opens the Huss Discord server.
 
 **Go for rare spawns**, both Lucky Snipe settings, **Equip best every** and **Rejoin every** are off until you turn them on. [Features in detail](docs/features.md) explains each feature and setting, and what Huss does when Roblox crashes.

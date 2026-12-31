@@ -113,7 +113,7 @@ export function Row({ feature, snapshot }: { feature: FeatureSnapshot; snapshot:
       {feature.targets.length > 1 || menu === "next" ? (
         <button
           type="button"
-          className="-ml-3.5 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-xl pl-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default"
+          className="-ml-3.5 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-xl pl-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring transition-[background-color] duration-150 active:bg-secondary disabled:cursor-default disabled:bg-transparent"
           aria-expanded={open}
           disabled={locked}
           data-clickable={locked ? undefined : true}

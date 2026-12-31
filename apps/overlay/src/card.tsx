@@ -35,7 +35,7 @@ function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boole
           {feature.targets.map((target, index) => (
             <label
               key={target.id}
-              className="group/target grid cursor-pointer justify-items-center gap-1.5 rounded-xl bg-card px-1 py-3 font-medium transition-[background-color] duration-150 hover:bg-muted has-checked:bg-secondary has-checked:inset-ring has-checked:inset-ring-input has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring"
+              className="group/target grid cursor-pointer justify-items-center gap-1.5 rounded-xl bg-card px-1 py-3 font-medium transition-[background-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] motion-reduce:active:scale-100 has-checked:bg-secondary has-checked:inset-ring has-checked:inset-ring-input has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring"
             >
               <input
                 type="radio"
