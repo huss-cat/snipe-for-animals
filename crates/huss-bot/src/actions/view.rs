@@ -1,6 +1,6 @@
 use super::aim::Turn;
 use crate::controller::{Context, Halt, Outcome};
-use huss_input::{Gate, MouseButton, Press, glide_by, hold_only, scroll};
+use huss_input::{Gate, Hold, MouseButton, Press, glide_by, scroll};
 use std::time::{Duration, Instant};
 use wda_core::win::pointer::hold_pointer;
 use wda_core::{Image, Rect};
@@ -39,14 +39,14 @@ fn inner_half(client: Rect) -> Rect {
 // every view goes all the way to one first, and is the same whatever the player had before.
 impl Context {
     fn tilt_down(&self, degrees: f64) -> Outcome {
-        hold_only(self, &[Press::Button(MouseButton::Right)])?;
+        let button = Hold::new(self, &[Press::Button(MouseButton::Right)])?;
         glide_by(
             self,
             0,
             Turn::from_settings().tilt_units(degrees),
             TILT_TIME,
         )?;
-        hold_only(self, &[])
+        button.release()
     }
 
     fn tilt_as_usual(&self) -> Outcome {
@@ -75,17 +75,17 @@ impl Context {
         let turn = Turn::from_settings();
         let units = turn.turn_units(degrees);
         let tilt = inside_window(turn.tilt_units(WHOLE_TILT), frame.height);
-        hold_only(self, &[Press::Button(MouseButton::Right)])?;
+        let button = Hold::new(self, &[Press::Button(MouseButton::Right)])?;
         let hold = hold_pointer(inner_half(self.roblox().client()?))?;
         let step = inside_window(units, frame.height);
         let mut left = units;
         while left != 0 {
             let now = if left.abs() < step.abs() { left } else { step };
-            self.send(|| hold.move_by(now, tilt))?;
+            self.send(|_| Ok(hold.move_by(now, tilt)?))?;
             self.next_grab()?;
             left -= now;
         }
-        hold_only(self, &[])
+        button.release()
     }
 
     // Turns and zooms at the same time, and only until the caller sees what it needs. The game holds the
@@ -101,14 +101,14 @@ impl Context {
         while Instant::now() < deadline {
             let frame = self.grab()?;
             self.hover(middle(&frame))?;
-            hold_only(self, &[Press::Button(MouseButton::Right)])?;
+            let button = Hold::new(self, &[Press::Button(MouseButton::Right)])?;
             scroll(self, -NOTCH)?;
             self.grab()?;
             let hold = hold_pointer(inner_half(self.roblox().client()?))?;
-            self.send(|| hold.move_by(0, inside_window(tilt, frame.height)))?;
+            self.send(|_| Ok(hold.move_by(0, inside_window(tilt, frame.height))?))?;
             scroll(self, -NOTCH)?;
             let frame = self.grab()?;
-            hold_only(self, &[])?;
+            button.release()?;
             drop(hold);
             if is_there(&frame).map_err(Halt::Unreadable)? {
                 return Ok(true);

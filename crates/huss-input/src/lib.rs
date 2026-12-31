@@ -1,11 +1,10 @@
 use rand::RngExt;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wda_core::win::input as native;
-pub use wda_core::win::input::MouseButton;
-use wda_core::win::pointer::press_over;
+pub use wda_core::win::input::{MouseButton, release_held};
+use wda_core::win::session::{Held, InputError, InputSession};
 use wda_core::{Error, Result};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
@@ -59,8 +58,6 @@ impl Key {
 
 const KEY_DELAY: Duration = Duration::from_millis(10);
 
-static HELD: Mutex<Vec<Press>> = Mutex::new(Vec::new());
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Press {
     Key(Key),
@@ -68,71 +65,83 @@ pub enum Press {
 }
 
 impl Press {
-    fn down(self, window: isize) -> Result<()> {
+    fn native(self) -> native::Press {
         match self {
-            // Roblox ignores a key-down for a key it still counts as held, and the last key-up
-            // may have gone to another window if Roblox lost focus while the key was held.
-            Self::Key(key) => {
-                native::key(key.vk(), false, false)?;
-                native::key(key.vk(), false, true)
+            Self::Key(key) => native::Press::Key {
+                vk: key.vk(),
+                extended: false,
+            },
+            Self::Button(button) => native::Press::Button(button),
+        }
+    }
+}
+
+// Keys and buttons that are down until this is dropped.
+pub struct Hold<'gate, G: Gate> {
+    gate: &'gate G,
+    held: Held<'gate>,
+    down: Vec<Press>,
+}
+
+impl<'gate, G: Gate> Hold<'gate, G> {
+    pub fn nothing(gate: &'gate G) -> std::result::Result<Self, G::Error> {
+        Ok(Self {
+            gate,
+            held: gate.session().hold(&[])?,
+            down: Vec::new(),
+        })
+    }
+
+    #[track_caller]
+    pub fn new(gate: &'gate G, wanted: &[Press]) -> std::result::Result<Self, G::Error> {
+        let mut hold = Self::nothing(gate)?;
+        hold.change_to(wanted)?;
+        Ok(hold)
+    }
+
+    // What is held already stays down, and everything else goes up.
+    #[track_caller]
+    pub fn change_to(&mut self, wanted: &[Press]) -> std::result::Result<(), G::Error> {
+        self.down.retain(|press| wanted.contains(press));
+        self.held.change_to(&natives(&self.down))?;
+        for &press in wanted {
+            if self.down.contains(&press) {
+                continue;
             }
-            Self::Button(button) => press_over(window, button),
-        }
-    }
-
-    fn up(self) -> Result<()> {
-        match self {
-            Self::Key(key) => native::key(key.vk(), false, false),
-            Self::Button(button) => native::button(button, false),
-        }
-    }
-}
-
-fn held() -> MutexGuard<'static, Vec<Press>> {
-    HELD.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn release_all_but(wanted: &[Press]) -> Result<bool> {
-    let mut held = held();
-    let before = held.len();
-    let mut released = Ok(());
-    held.retain(|press| {
-        wanted.contains(press) || press.up().map_err(|error| released = Err(error)).is_err()
-    });
-    released.map(|()| held.len() < before)
-}
-
-// What is held already stays down, and everything else goes up.
-#[track_caller]
-pub fn hold_only<G: Gate>(gate: &G, wanted: &[Press]) -> std::result::Result<(), G::Error> {
-    if release_all_but(wanted)? {
-        gate.released();
-    }
-    for &press in wanted {
-        if !held().contains(&press) {
             if let Press::Button(_) = press {
-                gate.point_at_window()?;
+                self.gate.point_at_window()?;
             }
-            gate.send(|| {
-                held().push(press);
-                let pressed = press.down(gate.window());
-                // A refused button never went down. Its release would reach whatever is under the pointer.
-                if pressed.is_err() && matches!(press, Press::Button(_)) {
-                    held().retain(|one| *one != press);
+            let down = [&self.down[..], &[press]].concat();
+            self.gate.send(|_| {
+                // Roblox ignores a key-down for a key it still counts as held, and the last key-up
+                // may have gone to another window if Roblox lost focus while the key was held.
+                if let Press::Key(key) = press {
+                    native::key(key.vk(), false, false)?;
                 }
-                pressed
+                self.held.change_to(&natives(&down))
             })?;
+            self.down = down;
         }
+        Ok(())
     }
-    Ok(())
+
+    pub fn release(self) -> std::result::Result<(), G::Error> {
+        Ok(self.held.release()?)
+    }
+}
+
+fn natives(presses: &[Press]) -> Vec<native::Press> {
+    presses.iter().map(|press| press.native()).collect()
 }
 
 pub trait Gate {
-    type Error: From<wda_core::Error>;
+    type Error: From<wda_core::Error> + From<InputError>;
     #[track_caller]
-    fn send(&self, input: impl FnOnce() -> Result<()>) -> std::result::Result<(), Self::Error>;
-    fn released(&self);
-    fn window(&self) -> isize;
+    fn send(
+        &self,
+        input: impl FnOnce(&InputSession) -> std::result::Result<(), InputError>,
+    ) -> std::result::Result<(), Self::Error>;
+    fn session(&self) -> &InputSession;
     // Puts the pointer on the window if it is anywhere else, or fails.
     #[track_caller]
     fn point_at_window(&self) -> std::result::Result<(), Self::Error>;
@@ -140,18 +149,17 @@ pub trait Gate {
 
 #[track_caller]
 pub fn tap<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
-    gate.send(|| native::tap(key.vk()))?;
+    gate.send(|session| session.tap(key.vk(), false))?;
     sleep(KEY_DELAY);
     Ok(())
 }
 
 #[track_caller]
 pub fn tap_with_shift<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
-    gate.send(|| {
-        native::key(Key::Shift.vk(), false, true)?;
-        let tapped = native::tap(key.vk());
-        native::key(Key::Shift.vk(), false, false)?;
-        tapped
+    gate.send(|session| {
+        let shift = session.hold(&[Press::Key(Key::Shift).native()])?;
+        session.tap(key.vk(), false)?;
+        shift.release()
     })?;
     sleep(KEY_DELAY);
     Ok(())
@@ -163,20 +171,14 @@ pub fn hold<G: Gate, T>(
     key: Key,
     body: impl FnOnce() -> std::result::Result<T, G::Error>,
 ) -> std::result::Result<T, G::Error> {
-    release_held()?;
-    hold_only(gate, &[Press::Key(key)])?;
+    let hold = Hold::new(gate, &[Press::Key(key)])?;
     sleep(KEY_DELAY);
     let result = body();
-    let released = release_held();
-    gate.released();
+    let released = hold.release();
     let value = result?;
     released?;
     sleep(KEY_DELAY);
     Ok(value)
-}
-
-pub fn release_held() -> Result<()> {
-    release_all_but(&[]).map(|_| ())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -268,7 +270,7 @@ pub fn human_to(to: Point) -> Result<Vec<Point>> {
 
 #[track_caller]
 fn jump<G: Gate>(gate: &G, point: Point) -> std::result::Result<(), G::Error> {
-    gate.send(|| native::move_to(point.x.round() as i32, point.y.round() as i32))
+    gate.send(|session| session.move_to(point.x.round() as i32, point.y.round() as i32))
 }
 
 #[track_caller]
@@ -337,17 +339,14 @@ pub fn move_toward<G: Gate>(
 
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
-    gate.point_at_window()?;
-    gate.send(|| press_over(gate.window(), MouseButton::Left))?;
+    let press = Hold::new(gate, &[Press::Button(MouseButton::Left)])?;
     sleep(CLICK_HOLD);
-    let released = native::button(MouseButton::Left, false);
-    gate.released();
-    Ok(released?)
+    press.release()
 }
 
 #[track_caller]
 pub fn move_by<G: Gate>(gate: &G, dx: i32, dy: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|| native::move_by(dx, dy))
+    gate.send(|session| session.move_by(dx, dy))
 }
 
 #[track_caller]
@@ -377,7 +376,7 @@ pub fn glide_by<G: Gate>(
 
 #[track_caller]
 pub fn scroll<G: Gate>(gate: &G, delta: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|| wheel(delta))
+    gate.send(|_| Ok(wheel(delta)?))
 }
 
 // 120 is one notch. Roblox also scrolls by less, which wda-core can't send.
@@ -404,28 +403,40 @@ fn wheel(delta: i32) -> Result<()> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use wda_core::cancel::Cancel;
 
-    const NO_WINDOW: isize = 0;
+    struct Covered {
+        steps: RefCell<Vec<&'static str>>,
+        session: InputSession,
+    }
 
-    struct Covered(RefCell<Vec<&'static str>>);
+    impl Covered {
+        fn new() -> Self {
+            Self {
+                steps: RefCell::default(),
+                session: InputSession::new(0, Cancel::default()),
+            }
+        }
+    }
 
     // Neither step lets anything through, so the test presses nothing on this PC.
     impl Gate for Covered {
         type Error = Error;
 
-        fn send(&self, _: impl FnOnce() -> Result<()>) -> Result<()> {
-            self.0.borrow_mut().push("sent");
+        fn send(
+            &self,
+            _: impl FnOnce(&InputSession) -> std::result::Result<(), InputError>,
+        ) -> Result<()> {
+            self.steps.borrow_mut().push("sent");
             Err(Error::new("nothing gets through"))
         }
 
-        fn released(&self) {}
-
-        fn window(&self) -> isize {
-            NO_WINDOW
+        fn session(&self) -> &InputSession {
+            &self.session
         }
 
         fn point_at_window(&self) -> Result<()> {
-            self.0.borrow_mut().push("pointed");
+            self.steps.borrow_mut().push("pointed");
             Err(Error::new("another window is in the way"))
         }
     }
@@ -433,46 +444,18 @@ mod tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "this tests the click itself")]
     fn no_button_goes_down_on_another_window() {
-        let gate = Covered(RefCell::default());
+        let gate = Covered::new();
         for button in [MouseButton::Left, MouseButton::Right] {
-            assert!(hold_only(&gate, &[Press::Button(button)]).is_err());
+            assert!(Hold::new(&gate, &[Press::Button(button)]).is_err());
         }
         assert!(click(&gate).is_err());
-        assert_eq!(gate.0.take(), ["pointed"; 3]);
-    }
-
-    // The pointer got away between the look and the press. Without a window, nothing is pressed.
-    struct TooLate;
-
-    impl Gate for TooLate {
-        type Error = Error;
-
-        fn send(&self, input: impl FnOnce() -> Result<()>) -> Result<()> {
-            input()
-        }
-
-        fn released(&self) {}
-
-        fn window(&self) -> isize {
-            NO_WINDOW
-        }
-
-        fn point_at_window(&self) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_refused_button_does_not_count_as_held() {
-        let button = Press::Button(MouseButton::Left);
-        assert!(hold_only(&TooLate, &[button]).is_err());
-        assert!(!held().contains(&button));
+        assert_eq!(gate.steps.take(), ["pointed"; 3]);
     }
 
     #[test]
     fn a_key_goes_down_wherever_the_pointer_is() {
-        let gate = Covered(RefCell::default());
-        assert!(hold_only(&gate, &[Press::Key(Key::W)]).is_err());
-        assert_eq!(gate.0.take(), ["sent"]);
+        let gate = Covered::new();
+        assert!(Hold::new(&gate, &[Press::Key(Key::W)]).is_err());
+        assert_eq!(gate.steps.take(), ["sent"]);
     }
 }

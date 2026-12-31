@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use wda_core::Rect;
 use wda_core::cancel::Cancel;
 use wda_core::win::hooks::{self, InputEvent};
+use wda_core::win::session::{InputError, InputSession};
 
 pub enum Halt {
     Aborted,
@@ -100,6 +101,15 @@ impl Halt {
 impl From<wda_core::Error> for Halt {
     fn from(error: wda_core::Error) -> Self {
         Self::Failed(error)
+    }
+}
+
+impl From<InputError> for Halt {
+    fn from(error: InputError) -> Self {
+        match error {
+            InputError::Failed(error) => Self::Failed(error),
+            _ => Self::Aborted,
+        }
     }
 }
 
@@ -1220,6 +1230,7 @@ impl Window for Roblox {
 
 pub struct Context {
     pub signal: Signal,
+    session: InputSession,
     window: Box<dyn Window>,
     shared: Arc<Shared>,
     run: Run,
@@ -1232,7 +1243,8 @@ pub struct Context {
     integrity: Integrity,
     eyes: RefCell<Option<Eyes>>,
     last_look: Cell<Instant>,
-    last_input: Cell<Option<Instant>>,
+    // The session doesn't see what goes out without it, such as part of a wheel notch.
+    last_sent: Cell<Option<Instant>>,
     last_stored: Cell<Option<Instant>>,
 }
 
@@ -1243,6 +1255,7 @@ impl Context {
             roblox: window.integrity(),
         };
         Self {
+            session: InputSession::new(window.handle(), signal.0.clone()),
             signal,
             window,
             shared,
@@ -1256,7 +1269,7 @@ impl Context {
             integrity,
             eyes: RefCell::new(None),
             last_look: Cell::new(Instant::now()),
-            last_input: Cell::new(None),
+            last_sent: Cell::new(None),
             last_stored: Cell::new(None),
         }
     }
@@ -1380,7 +1393,7 @@ impl Context {
             eyes
         });
         let before = eyes.stream_failure();
-        let looked = eyes.look(self.last_input.get(), &self.signal.0);
+        let looked = eyes.look(self.last_input(), &self.signal.0);
         self.report_blind(before.as_deref(), eyes.stream_failure());
         let seen = looked?.ok_or(Halt::Aborted)?;
         self.last_look.set(Instant::now());
@@ -1532,8 +1545,12 @@ impl Context {
         self.shared.lock().state.features[run.feature].targets[run.target].id
     }
 
+    fn last_input(&self) -> Option<Instant> {
+        self.last_sent.get().max(self.session.last_input())
+    }
+
     #[track_caller]
-    fn let_through(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+    fn let_through(&self, input: impl FnOnce() -> Result<(), InputError>) -> Outcome {
         let caller = Location::caller();
         self.keep_seen();
         let inner = self.shared.lock();
@@ -1547,7 +1564,7 @@ impl Context {
         let sent = input();
         self.shared.recorder.sent(caller, true);
         drop(inner);
-        self.released();
+        self.last_sent.set(Some(Instant::now()));
         Ok(sent?)
     }
 }
@@ -1555,21 +1572,17 @@ impl Context {
 impl Gate for Context {
     type Error = Halt;
 
-    fn send(&self, input: impl FnOnce() -> wda_core::Result<()>) -> Outcome {
+    fn send(&self, input: impl FnOnce(&InputSession) -> Result<(), InputError>) -> Outcome {
         self.let_through(|| {
             if cfg!(test) {
-                return Err(wda_core::Error::new("A test can't send real input"));
+                return Err(wda_core::Error::new("A test can't send real input").into());
             }
-            input()
+            input(&self.session)
         })
     }
 
-    fn released(&self) {
-        self.last_input.set(Some(Instant::now()));
-    }
-
-    fn window(&self) -> isize {
-        self.window.handle()
+    fn session(&self) -> &InputSession {
+        &self.session
     }
 
     fn point_at_window(&self) -> Outcome {
@@ -1757,10 +1770,7 @@ fn spawn(
                 .and_then(|()| graphics::lower(&context))
                 .and_then(|()| (target.run)(&context));
             match outcome {
-                Err(Halt::Disconnected) => {
-                    huss_input::release_held()?;
-                    context.reconnect_after_losing_the_game()
-                }
+                Err(Halt::Disconnected) => context.reconnect_after_losing_the_game(),
                 outcome => outcome,
             }
         }))
@@ -2087,7 +2097,7 @@ pub(crate) mod tests {
     fn a_test_never_sends_real_input() {
         let offline = playing(Vec::new(), true);
         let sent = Cell::new(false);
-        let outcome = offline.context.send(|| {
+        let outcome = offline.context.send(|_| {
             sent.set(true);
             Ok(())
         });
