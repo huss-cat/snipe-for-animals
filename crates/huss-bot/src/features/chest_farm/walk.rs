@@ -870,6 +870,21 @@ mod tests {
     }
 
     #[test]
+    fn it_keeps_hitting_when_a_flash_swells_the_dragon() {
+        let mut walker = Walker::default();
+        let room = |dragon: Area| Room {
+            piles: vec![Area::new((0.0, 0.065), 0.0, PILE.0, PILE.1)],
+            dragon: Some(dragon),
+            is_hitting: true,
+            ..Room::default()
+        };
+        let calm = Area::new((0.16, 0.0), 0.0, 0.25, 0.18);
+        let swollen = Area::new((0.12, 0.0), 0.0, 0.29, 0.25);
+        assert_eq!(walker.next(&room(calm), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(swollen), LOOK).way, (0, 0));
+    }
+
+    #[test]
     fn it_steps_back_into_reach_right_after_a_hit() {
         let mut walker = Walker::default();
         let room = |down: f64, is_hitting: bool| Room {
@@ -878,6 +893,7 @@ mod tests {
             ..Room::default()
         };
         assert_eq!(walker.next(&room(0.07, true), LOOK).way, (0, 0));
+        assert_eq!(walker.next(&room(0.08, true), LOOK).way, (0, 0));
         assert_eq!(walker.next(&room(0.09, false), LOOK).way, (0, 1));
     }
 
