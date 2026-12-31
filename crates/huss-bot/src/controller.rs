@@ -740,14 +740,25 @@ impl State {
         self.roblox == RobloxState::Focused
     }
 
+    fn is_held_by_menu(&self, index: usize) -> bool {
+        let targets = self.features[index].targets;
+        match self.menu {
+            None => false,
+            Some(Menu::Settings) => true,
+            Some(Menu::Targets) => targets.len() > 1,
+            Some(Menu::Next) => targets.len() == 1 && !targets[0].choices.is_empty(),
+        }
+    }
+
     fn pick(&self) -> Option<usize> {
-        if !self.focused()
-            || self.menu.is_some()
-            || matches!(self.update, UpdateState::Installing { .. })
-        {
+        if !self.focused() || matches!(self.update, UpdateState::Installing { .. }) {
             return None;
         }
-        let is_on = |index: &usize| self.slots[*index].enabled && !self.features[*index].is_over();
+        let is_on = |index: &usize| {
+            self.slots[*index].enabled
+                && !self.features[*index].is_over()
+                && !self.is_held_by_menu(*index)
+        };
         let is_awake = |index: &usize| {
             self.slots[*index]
                 .rests_until
@@ -776,6 +787,7 @@ impl State {
             target: self.slots[feature].target,
         });
         if let Some(run) = self.running {
+            self.menu = None;
             self.slots[run.feature].targets[run.target]
                 .run_time
                 .get_or_insert_default()
@@ -890,7 +902,7 @@ impl State {
         if self.running.is_some_and(|run| run.feature == index) {
             return FeatureState::Running;
         }
-        if !self.focused() || self.menu.is_some() || self.running.is_some() {
+        if !self.focused() || self.is_held_by_menu(index) || self.running.is_some() {
             FeatureState::Paused
         } else {
             FeatureState::On

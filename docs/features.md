@@ -8,7 +8,7 @@ The card sits in the top-right corner of your main monitor and stays on top of o
 
 The card never takes focus. It takes clicks only on its buttons, the zone picker and the settings panel. Everywhere else, clicks go through to the game. In the range the game holds the mouse, so press E to leave the range before you click the card.
 
-The Auto catch row and the gear are locked while a feature runs. Features pause while the picker or settings is open.
+The Auto catch row and the gear are locked while a feature runs. Features pause while settings is open. An open list holds back only the feature it belongs to, and closes when another one starts.
 
 Huss saves your choices to `%APPDATA%\com.huss.overlay\settings.json`.
 
