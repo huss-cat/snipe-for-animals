@@ -2,11 +2,15 @@ use super::*;
 use crate::disconnect::{self, DisconnectReason};
 use crate::features::Stats;
 use crate::hotkey::Hotkey;
-use crate::sight::Frames;
+use crate::sight::{Frames, Seen};
 use crate::text::scripted::{self, Read};
+use huss_input::Key;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{MutexGuard, PoisonError};
 use wda_core::Rect;
+use wda_core::win::input::Press;
+use wda_core::win::session::Input;
 
 pub(super) const CATCH: Target = Target {
     id: "farm",
