@@ -12,6 +12,7 @@
     "test": "vite build --config=test/build.vite.config.ts --logLevel=warn && bun test --parallel --timeout=70000 --only-failures ./test"
   },
   "devDependencies": {
+    "@cloudflare/test-server": "0.3.2",
     "@cloudflare/vite-plugin": "^2.2.3",
     "cf": "^1.4.0",
     "vite": "^8.4.6"

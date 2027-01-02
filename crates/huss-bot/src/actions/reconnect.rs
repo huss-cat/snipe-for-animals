@@ -6,7 +6,7 @@ use super::range::is_range;
 use crate::controller::{Context, Halt, Outcome};
 use crate::disconnect::DisconnectReason;
 use crate::text::{Ink, Region, WHITE_FLOOR, find_word};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image};
 
 const PANEL: [u8; 3] = [61, 59, 57];
@@ -44,10 +44,10 @@ impl Context {
     }
 
     fn disconnect_reason(&self) -> Outcome<Option<DisconnectReason>> {
-        let deadline = Instant::now() + REASON_TIMEOUT;
+        let deadline = self.signal.now() + REASON_TIMEOUT;
         loop {
             let reason = self.roblox().disconnect_reason();
-            if reason.is_some() || Instant::now() >= deadline {
+            if reason.is_some() || self.signal.now() >= deadline {
                 return Ok(reason);
             }
             #[expect(

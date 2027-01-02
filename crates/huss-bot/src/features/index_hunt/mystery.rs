@@ -5,7 +5,7 @@ use crate::controller::{Context, Halt, Outcome};
 use huss_notifier::animals::MYSTERIES;
 use huss_notifier::game::AREAS;
 use std::ops::RangeInclusive;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TO_TOP: f64 = -3000.0;
 const STEP: f64 = 150.0;
@@ -65,7 +65,7 @@ fn cards(list: &List) -> Outcome<Vec<usize>> {
     }
     let (mut missing, mut next) = (Vec::new(), 0);
     loop {
-        let deadline = Instant::now() + CARD_TIMEOUT;
+        let deadline = list.context.signal.now() + CARD_TIMEOUT;
         while next < MYSTERIES.len() && IN_VIEW.contains(&(first + (next / ROW) as f64 * ROW_PITCH))
         {
             let lacks = list
@@ -79,7 +79,7 @@ fn cards(list: &List) -> Outcome<Vec<usize>> {
                     }
                     next += 1;
                 }
-                None if Instant::now() < deadline => frame = list.context.next_grab()?,
+                None if list.context.signal.now() < deadline => frame = list.context.next_grab()?,
                 None => {
                     return failed(format!(
                         "Couldn't see the Mystery of {} in the index",

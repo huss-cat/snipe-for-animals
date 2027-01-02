@@ -30,7 +30,8 @@ use std::time::{Duration, Instant};
 use wda_core::Rect;
 use wda_core::cancel::Cancel;
 use wda_core::win::hooks;
-use wda_core::win::session::{InputError, InputSession};
+use wda_core::win::input::Press;
+use wda_core::win::session::{Input, InputError, InputSession};
 
 pub enum Halt {
     Aborted,
@@ -110,19 +111,64 @@ impl From<InputError> for Halt {
 
 pub type Outcome<T = ()> = Result<T, Halt>;
 
-pub struct Signal(Cancel);
+pub struct Signal {
+    cancel: Cancel,
+    clock: Clock,
+}
+
+enum Clock {
+    Real,
+    // Moves forward by each wait at once, so that a test never waits.
+    #[cfg(test)]
+    Moved(Cell<Instant>),
+}
 
 impl Signal {
+    fn new(cancel: Cancel) -> Self {
+        Self {
+            cancel,
+            clock: Clock::Real,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn moved(cancel: Cancel) -> Self {
+        Self {
+            cancel,
+            clock: Clock::Moved(Cell::new(Instant::now())),
+        }
+    }
+
     pub fn sleep(&self, duration: Duration) -> Outcome {
-        if self.0.wait(duration) {
+        let is_cancelled = match &self.clock {
+            Clock::Real => self.cancel.wait(duration),
+            #[cfg(test)]
+            Clock::Moved(now) => {
+                now.set(now.get() + duration);
+                self.cancel.is_cancelled()
+            }
+        };
+        if is_cancelled {
             Err(Halt::Aborted)
         } else {
             Ok(())
         }
     }
 
+    pub fn now(&self) -> Instant {
+        match &self.clock {
+            Clock::Real => Instant::now(),
+            #[cfg(test)]
+            Clock::Moved(now) => now.get(),
+        }
+    }
+
+    pub fn since(&self, earlier: Instant) -> Duration {
+        self.now().saturating_duration_since(earlier)
+    }
+
     pub fn is_aborted(&self) -> bool {
-        self.0.is_cancelled()
+        self.cancel.is_cancelled()
     }
 }
 
@@ -1133,9 +1179,11 @@ pub trait Window: Send {
     fn is_focused(&self) -> bool;
     fn is_under_pointer(&self) -> wda_core::Result<bool>;
     fn click(&self, context: &Context, at: (i32, i32)) -> Outcome;
-    fn click_here(&self, context: &Context) -> Outcome;
-    fn tap(&self, context: &Context, key: Key) -> Outcome;
-    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome;
+    fn send(
+        &self,
+        inputs: &[Input],
+        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+    ) -> Result<(), InputError>;
     fn disconnect_reason(&self) -> Option<DisconnectReason>;
 }
 
@@ -1172,20 +1220,15 @@ impl Window for Roblox {
         context.click_at(at)
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one place that clicks, for Context::click_here and Context::shoot"
-    )]
-    fn click_here(&self, context: &Context) -> Outcome {
-        huss_input::click(context)
-    }
-
-    fn tap(&self, context: &Context, key: Key) -> Outcome {
-        huss_input::tap(context, key)
-    }
-
-    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
-        huss_input::tap_with_shift(context, key)
+    fn send(
+        &self,
+        _: &[Input],
+        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+    ) -> Result<(), InputError> {
+        if cfg!(test) {
+            return Err(wda_core::Error::new("A test can't send real input").into());
+        }
+        send()
     }
 
     fn disconnect_reason(&self) -> Option<DisconnectReason> {
@@ -1218,7 +1261,7 @@ impl Context {
             roblox: window.integrity(),
         };
         Self {
-            session: InputSession::new(window.handle(), signal.0.clone()),
+            session: InputSession::new(window.handle(), signal.cancel.clone()),
             signal,
             window,
             shared,
@@ -1258,16 +1301,20 @@ impl Context {
         self.window.click(self, at)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that clicks, for Context::click_here and Context::shoot"
+    )]
     pub fn click_here(&self) -> Outcome {
-        self.window.click_here(self)
+        huss_input::click(self)
     }
 
     pub(crate) fn tap_key(&self, key: Key) -> Outcome {
-        self.window.tap(self, key)
+        huss_input::tap(self, key)
     }
 
     pub(crate) fn tap_with_shift(&self, key: Key) -> Outcome {
-        self.window.tap_with_shift(self, key)
+        huss_input::tap_with_shift(self, key)
     }
 
     pub(crate) fn is_arriving(&self) -> bool {
@@ -1323,7 +1370,7 @@ impl Context {
             eyes
         });
         let before = eyes.stream_failure();
-        let looked = eyes.look(self.last_input(), &self.signal.0);
+        let looked = eyes.look(self.last_input(), &self.signal.cancel);
         self.report_blind(before.as_deref(), eyes.stream_failure());
         let seen = looked?.ok_or(Halt::Aborted)?;
         self.last_look.set(Instant::now());
@@ -1489,13 +1536,18 @@ impl Context {
 impl Gate for Context {
     type Error = Halt;
 
-    fn send(&self, input: impl FnOnce(&InputSession) -> Result<(), InputError>) -> Outcome {
-        self.let_through(|| {
-            if cfg!(test) {
-                return Err(wda_core::Error::new("A test can't send real input").into());
-            }
-            input(&self.session)
-        })
+    fn send(
+        &self,
+        inputs: &[Input],
+        send: impl FnOnce(&InputSession) -> Result<(), InputError>,
+    ) -> Outcome {
+        self.let_through(|| self.window.send(inputs, Box::new(|| send(&self.session))))
+    }
+
+    fn release(&self, press: Press, release: impl FnOnce() -> Result<(), InputError>) -> Outcome {
+        Ok(self
+            .window
+            .send(&[Input::Release(press)], Box::new(release))?)
     }
 
     fn session(&self) -> &InputSession {
@@ -1656,7 +1708,7 @@ fn spawn(
     let abort = Abort(cancel.clone());
     let shared = Arc::clone(shared);
     let run = move || {
-        let context = Context::new(Signal(cancel), window, shared, run);
+        let context = Context::new(Signal::new(cancel), window, shared, run);
         context.shared.recorder.watch(context.window.handle());
         context
             .shared
@@ -1853,7 +1905,7 @@ pub(crate) mod tests {
         let shared = with_models(FEATURES);
         let detector = hold(&shared.detector.0).clone().expect("a kept model");
         let window = Box::new(Roblox { handle: 0 });
-        let context = Context::new(Signal(Cancel::default()), window, shared, FIRST);
+        let context = Context::new(Signal::new(Cancel::default()), window, shared, FIRST);
         let used = context.detector().ok().expect("a model");
         assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
     }
@@ -1932,7 +1984,7 @@ pub(crate) mod tests {
         }];
         let script = Script::new(1, [Cue::Show(RANGE)]);
         play(&shared(FEATURES), FEATURES, &script);
-        let keys: Vec<Key> = hold(&script.keys).iter().map(|&(key, _)| key).collect();
+        let keys: Vec<Key> = script.keys().iter().map(|&(key, _)| key).collect();
         let lowered = [Key::Shift, Key::F10].repeat(10);
         assert_eq!(keys, [lowered, vec![Key::E]].concat());
     }
@@ -1954,27 +2006,29 @@ pub(crate) mod tests {
 
     #[test]
     fn input_is_refused_while_roblox_is_not_the_foreground_window() {
-        let context = context(0, Signal(Cancel::default()));
+        let context = context(0, Signal::new(Cancel::default()));
         assert!(matches!(move_by(&context, 0, 0), Err(Halt::Aborted)));
     }
 
     #[test]
     fn a_test_never_sends_real_input() {
-        let offline = playing(Vec::new(), true);
         let sent = Cell::new(false);
-        let outcome = offline.context.send(|_| {
-            sent.set(true);
-            Ok(())
-        });
+        let outcome = Roblox { handle: 0 }.send(
+            &[],
+            Box::new(|| {
+                sent.set(true);
+                Ok(())
+            }),
+        );
         assert!(!sent.get());
-        assert!(matches!(outcome, Err(Halt::Failed(_))));
+        assert!(outcome.is_err());
     }
 
     #[test]
     fn a_stopped_feature_reads_no_more_frames() {
         let cancel = Cancel::default();
         cancel.cancel();
-        let context = context(0, Signal(cancel));
+        let context = context(0, Signal::new(cancel));
         assert!(matches!(context.grab(), Err(Halt::Aborted)));
     }
 
@@ -2457,6 +2511,74 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_key_pressed_while_binding_becomes_the_hotkey_and_escape_keeps_the_old_one() {
+        let escape = Hotkey::from(hotkey::Hotkey::new(Modifiers::NONE, 0x1b));
+        let mut state = State::new(FEATURES, &Saved::default());
+        state.show(Some(Menu::Settings));
+        state.bind("farm");
+        state.press(Hotkey::F7);
+        assert_eq!(state.slots[0].hotkey, Hotkey::F7);
+        state.bind("farm");
+        state.press(escape);
+        assert_eq!(state.slots[0].hotkey, Hotkey::F7);
+        assert!(!state.slots[0].enabled, "binding toggles nothing");
+    }
+
+    #[test]
+    fn a_running_feature_stops_when_turned_off_a_menu_opens_or_another_target_is_picked() {
+        const TWO_TARGETS: &[Feature] = &[Feature {
+            targets: &[CATCH, CATCH],
+            ..FARM
+        }];
+        let stops: [fn(&mut State); 3] = [
+            |state| state.toggle(0),
+            |state| state.show(Some(Menu::Targets)),
+            |state| state.aim("farm", 1),
+        ];
+        for (index, stop) in stops.into_iter().enumerate() {
+            let mut state = State::new(TWO_TARGETS, &Saved::default());
+            state.roblox = RobloxState::Focused;
+            state.toggle(0);
+            assert_eq!(state.claim(), Some(FIRST));
+            assert!(!state.should_stop(state.pick()), "{index}");
+            stop(&mut state);
+            assert!(state.should_stop(state.pick()), "{index}");
+        }
+    }
+
+    #[test]
+    fn a_zone_picked_on_the_card_reaches_only_the_run_of_its_feature() {
+        const ZONES: Target = Target {
+            id: "zones",
+            choices: &["Farm", "Snow"],
+            ..CATCH
+        };
+        const TWO: &[Feature] = &[
+            FARM,
+            Feature {
+                id: "mystery",
+                hotkey: Hotkey::F8,
+                targets: &[ZONES],
+                ..FARM
+            },
+        ];
+        let shared = shared(TWO);
+        shared.choose("zones", 1);
+        let run = |feature| {
+            let window = Box::new(Roblox { handle: 0 });
+            let run = Run { feature, target: 0 };
+            Context::new(
+                Signal::new(Cancel::default()),
+                window,
+                Arc::clone(&shared),
+                run,
+            )
+        };
+        assert_eq!(run(1).choice(), 1);
+        assert_eq!(run(0).choice(), 0);
+    }
+
+    #[test]
     fn a_saved_hotkey_that_clashes_with_another_feature_is_flagged() {
         const TWO: &[Feature] = &[
             FARM,
@@ -2746,8 +2868,7 @@ pub(crate) mod tests {
         blurred: AtomicBool,
         toggles: Mutex<Vec<usize>>,
         shown: Mutex<&'static str>,
-        clicks: Mutex<Vec<&'static str>>,
-        keys: Mutex<Vec<(Key, &'static str)>>,
+        sent: Mutex<Vec<(Input, &'static str)>>,
         log: Mutex<String>,
     }
 
@@ -2772,8 +2893,7 @@ pub(crate) mod tests {
                 blurred: AtomicBool::new(false),
                 toggles: Mutex::new(Vec::new()),
                 shown: Mutex::new(""),
-                clicks: Mutex::new(Vec::new()),
-                keys: Mutex::new(Vec::new()),
+                sent: Mutex::new(Vec::new()),
                 log: Mutex::new(SERVER_LOST.to_owned()),
             })
         }
@@ -2798,7 +2918,20 @@ pub(crate) mod tests {
         }
 
         fn has_pressed(&self, key: Key) -> bool {
-            hold(&self.keys).iter().any(|&(pressed, _)| pressed == key)
+            self.keys().iter().any(|&(pressed, _)| pressed == key)
+        }
+
+        fn keys(&self) -> Vec<(Key, &'static str)> {
+            let key = |vk| Key::ALL.into_iter().find(|key| key.vk() == vk);
+            hold(&self.sent)
+                .iter()
+                .filter_map(|&(input, shown)| match input {
+                    Input::Tap { vk, .. } | Input::Press(Press::Key { vk, .. }) => {
+                        Some((key(vk)?, shown))
+                    }
+                    _ => None,
+                })
+                .collect()
         }
 
         fn next_frame(&self) -> Option<&'static str> {
@@ -2814,7 +2947,11 @@ pub(crate) mod tests {
         }
 
         fn clicks(&self) -> Vec<&'static str> {
-            hold(&self.clicks).clone()
+            hold(&self.sent)
+                .iter()
+                .filter(|(input, _)| matches!(input, Input::Press(Press::Button(_))))
+                .map(|&(_, shown)| shown)
+                .collect()
         }
 
         fn cues_left(&self) -> usize {
@@ -2851,30 +2988,18 @@ pub(crate) mod tests {
             Ok(true)
         }
 
-        fn click_here(&self, context: &Context) -> Outcome {
-            context.let_through(|| {
-                hold(&self.clicks).push(*hold(&self.shown));
-                Ok(())
-            })
-        }
-
-        fn tap(&self, context: &Context, key: Key) -> Outcome {
-            context.let_through(|| {
-                hold(&self.keys).push((key, *hold(&self.shown)));
-                Ok(())
-            })
-        }
-
-        fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
-            self.tap(context, Key::Shift)?;
-            self.tap(context, key)
+        fn send(
+            &self,
+            inputs: &[Input],
+            _: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+        ) -> Result<(), InputError> {
+            let shown = *hold(&self.shown);
+            hold(&self.sent).extend(inputs.iter().map(|&input| (input, shown)));
+            Ok(())
         }
 
         fn click(&self, context: &Context, _: (i32, i32)) -> Outcome {
-            context.let_through(|| {
-                hold(&self.clicks).push(*hold(&self.shown));
-                Ok(())
-            })?;
+            context.click_here()?;
             self.follow_cues();
             Ok(())
         }
@@ -2955,7 +3080,14 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn keys(&self) -> Vec<(Key, &'static str)> {
-            hold(&self.script.keys).clone()
+            self.script.keys()
+        }
+
+        pub(crate) fn sent(&self) -> Vec<Input> {
+            hold(&self.script.sent)
+                .iter()
+                .map(|&(input, _)| input)
+                .collect()
         }
 
         pub(crate) fn use_lucky(&self) {
@@ -2973,7 +3105,7 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn abort(&self) {
-            self.context.signal.0.cancel();
+            self.context.signal.cancel.cancel();
         }
 
         pub(crate) fn is_reopening(&self) -> bool {
@@ -2999,7 +3131,7 @@ pub(crate) mod tests {
         };
         Offline {
             context: Context::new(
-                Signal(Cancel::default()),
+                Signal::moved(Cancel::default()),
                 Box::new(Arc::clone(&script)),
                 Arc::new(shared),
                 FIRST,
@@ -3104,7 +3236,7 @@ pub(crate) mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         let after = Context::new(
-            Signal(Cancel::default()),
+            Signal::new(Cancel::default()),
             Box::new(script),
             Arc::clone(&shared),
             FIRST,

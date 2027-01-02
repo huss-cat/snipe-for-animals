@@ -46,8 +46,8 @@ impl Context {
             worth: &|animal| (takes_any || area(animal) == zone).then_some(1.0),
             zones: zone.saturating_sub(1)..=zone + 1,
         };
-        let started = Instant::now();
-        while started.elapsed() < HIT_TIMEOUT {
+        let started = self.signal.now();
+        while self.signal.since(started) < HIT_TIMEOUT {
             if hunter.look_around(&wanted)? == Look::Closed {
                 let only_shot = hunter.only_shot.take();
                 return Ok(self.has_hit()?.then_some(Hit { only_shot }));
@@ -65,15 +65,17 @@ impl Context {
         if !self.can_skip()? {
             return Ok(false);
         }
-        let deadline = Instant::now() + CATCH_TIMEOUT;
+        let deadline = self.signal.now() + CATCH_TIMEOUT;
         let mut clicked: Option<Instant> = None;
         let mut new_frame = self.new_frames();
-        while Instant::now() < deadline {
+        while self.signal.now() < deadline {
             match prompt(&*new_frame()?).map_err(Halt::Unreadable)? {
                 Some(Prompt::Continue) => return Ok(true),
-                Some(Prompt::Skip) if clicked.is_none_or(|at| at.elapsed() >= FRAME_POLL) => {
+                Some(Prompt::Skip)
+                    if clicked.is_none_or(|at| self.signal.since(at) >= FRAME_POLL) =>
+                {
                     self.click_here()?;
-                    clicked = Some(Instant::now());
+                    clicked = Some(self.signal.now());
                 }
                 Some(Prompt::Skip) | None => {}
             }
@@ -159,12 +161,13 @@ mod tests {
     #[test]
     fn a_catch_that_cannot_be_skipped_is_never_waited_out() {
         let unskippable = offline(&["moth-catch.jpg"; 60]);
-        let started = Instant::now();
+        let signal = &unskippable.context.signal;
+        let started = signal.now();
         assert!(matches!(
             unskippable.context.skip_to_catch_screen(),
             Ok(false)
         ));
-        assert!(started.elapsed() < CATCH_TIMEOUT / 4);
+        assert!(signal.since(started) < CATCH_TIMEOUT / 4);
     }
 
     #[test]

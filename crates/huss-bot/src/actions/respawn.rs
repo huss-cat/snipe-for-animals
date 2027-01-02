@@ -5,7 +5,7 @@ use super::menu::{Menu, menu};
 use super::range::is_scope_open;
 use crate::controller::{Context, Halt, Outcome};
 use huss_input::Key;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image};
 
 const ATTEMPTS: u32 = 4;
@@ -53,10 +53,10 @@ impl Context {
 
     // The catch can play on over the new character, so a click ends it.
     fn click_catch_away(&self) -> Outcome {
-        let deadline = Instant::now() + SPAWN_TIMEOUT;
+        let deadline = self.signal.now() + SPAWN_TIMEOUT;
         let mut new_frame = self.new_frames();
         let mut was_dead = false;
-        while Instant::now() < deadline {
+        while self.signal.now() < deadline {
             let frame = new_frame()?;
             let is_dead = shows_health_bar(&frame);
             if is_black(&frame) || is_scope_open(&frame) || (was_dead && !is_dead) {
