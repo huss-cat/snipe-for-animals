@@ -1,6 +1,5 @@
 """run.json: how a run was made and how well it did."""
 
-import csv
 import hashlib
 import json
 import platform
@@ -44,8 +43,14 @@ def hash_of(data, folders=("backgrounds", "cutouts", "things", "real")):
     return digest.hexdigest()
 
 
-def last_epoch(run):
-    """The last epoch on the real pictures of `val`."""
-    with open(run / "train/results.csv", newline="") as file:
-        last = list(csv.DictReader(file))[-1]
-    return {key.strip(): float(value) for key, value in last.items() if key.strip().startswith("metrics/")}
+def val_score(metrics, names):
+    """How best.pt, the epoch with the best mAP50-95, did on the real pictures of `val`, for each animal too.
+    The confusion matrix is in train/."""
+    box = metrics.box
+    return {
+        "mAP50": round(float(box.map50), 4),
+        "mAP50-95": round(float(box.map), 4),
+        "precision": round(float(box.mp), 4),
+        "recall": round(float(box.mr), 4),
+        "animals": {names[number]: round(float(ap), 3) for number, ap in zip(box.ap_class_index, box.ap)},
+    }

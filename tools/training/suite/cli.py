@@ -55,20 +55,22 @@ def scenes(model, data, run, count, val, variants):
 
 def train(model, run, seed, epochs, resume):
     from ultralytics import YOLO
+    from ultralytics import settings as ultralytics_settings
 
+    ultralytics_settings.update({"sync": False})
     run = run.resolve()
     settings = model.settings | {"epochs": epochs, "seed": seed, "deterministic": True}
     # Ultralytics downloads its starter weights to the current folder.
     os.chdir(run)
     if resume:
-        YOLO(run / "train/weights/last.pt").train(resume=True)
+        trained = YOLO(run / "train/weights/last.pt")
+        trained.train(resume=True)
     else:
         shutil.rmtree(run / "train", ignore_errors=True)
         record.write(run, weights=model.weights, settings=settings, trained_at=record.commit(), versions=record.versions())
-        YOLO(model.weights).train(
-            data=run / "data.yaml", imgsz=model.wide, project=str(run), name="train", **settings
-        )
-    record.write(run, val=record.last_epoch(run))
+        trained = YOLO(model.weights)
+        trained.train(data=run / "data.yaml", imgsz=model.wide, project=str(run), name="train", **settings)
+    record.write(run, val=record.val_score(trained.trainer.validator.metrics, record.read(run)["names"]))
 
 
 def export(model, run):
@@ -77,7 +79,7 @@ def export(model, run):
     run = run.resolve()
     names = record.read(run)["names"]
     exported = onnx_file.export(
-        model, run / "train/weights/last.pt", names, run / f"{model.name}.onnx", run / "scenes/val/images"
+        model, run / "train/weights/best.pt", names, run / f"{model.name}.onnx", run / "scenes/val/images"
     )
     record.write(run, exported=exported, exported_at=record.commit())
 

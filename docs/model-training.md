@@ -21,7 +21,7 @@ uv run --project tools/training suite score <model> <run folder>/<model>.onnx <p
 uv run --project tools/training suite ship <model> <run folder>
 ```
 
-The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the variants, the settings, the seed, hashes of the data and of the real pictures, and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
+The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the variants, the settings, the seed, hashes of the data and of the real pictures, and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` takes `best.pt`, the epoch that did best on the real pictures, keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
 
 `--with` changes one thing of the model for a run. `train` and `export` take it from `run.json`:
 
@@ -34,9 +34,11 @@ The data folder is only read. Everything a run makes goes to its run folder, so 
 
 Join them with commas, such as `--with yolo26,input=992x512`. A new input size also needs `WIDTH`, `TALL`, `SCOPE` and `PISTOL` in `crates/huss-bot/src/scope/animals.rs` to match, before Huss or `score` can run the model.
 
+`train` turns off Ultralytics' usage data, draws its plots, and keeps the confusion matrix and `train_batch0.jpg` in `train/`. Look at `train_batch0.jpg` before a long run. `run.json` gets the score of `best.pt` on the real pictures, for each animal too.
+
 ## Real pictures decide
 
-`--val` names a folder of real pictures of the game, from recordings that nothing else uses. Every choice between runs comes from it. Each recording in it is a folder with the square pictures of the scope that `soak` takes and a `labels.json` that gives every animal in each picture its box and name, in pixels of that picture:
+`--val` names a folder of real pictures of the game, from recordings that nothing else uses. `best.pt` and every choice between runs come from it. Each recording in it is a folder with the square pictures of the scope that `soak` takes and a `labels.json` that gives every animal in each picture its box and name, in pixels of that picture:
 
 ```json
 { "0010.png": [["Chick", 310, 260, 352, 312], ["Cow", 480, 150, 512, 190]] }
