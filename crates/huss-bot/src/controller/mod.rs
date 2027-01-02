@@ -17,9 +17,8 @@ use crate::sight::{Eyes, FRAME_POLL, Frames, Seen, rest_after};
 use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
 use huss_notifier::spawns::Spawn;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::Serialize;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeMap;
 use std::mem;
 use std::panic::{self, AssertUnwindSafe, Location};
 use std::path::PathBuf;
@@ -33,8 +32,10 @@ use wda_core::win::hooks;
 use wda_core::win::input::Press;
 use wda_core::win::session::{Input, InputError, InputSession};
 
+mod saved;
 mod snapshot;
 
+pub use saved::{RareSpawns, Saved};
 pub use snapshot::{
     EverySnapshot, FeatureSnapshot, FeatureState, Menu, RobloxState, SettingsSnapshot, Size,
     Snapshot, StatsSnapshot, Tally, TargetSnapshot, UpdateState, Watch,
@@ -206,68 +207,6 @@ fn saved_choice(options: &[u32], saved: u32) -> usize {
         .iter()
         .position(|&option| option == saved)
         .unwrap_or(0)
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RareSpawns {
-    pub(crate) hunt: bool,
-    lucky_for: Vec<String>,
-    pub(crate) left_on: bool,
-}
-
-impl RareSpawns {
-    pub(crate) fn uses_lucky_on(&self, rarity: &str) -> bool {
-        LUCKY_RARITIES.contains(&rarity) && self.lucky_for.iter().any(|chosen| chosen == rarity)
-    }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Saved {
-    hotkeys: BTreeMap<String, Hotkey>,
-    has_ordered_hotkeys: bool,
-    are_hotkeys_reset: bool,
-    choices: BTreeMap<String, String>,
-    targets: BTreeMap<String, String>,
-    #[serde(deserialize_with = "size_or_medium")]
-    size: Size,
-    equip_every: u32,
-    rejoin_hours: u32,
-    rare_spawns: RareSpawns,
-}
-
-fn size_or_medium<'de, D: Deserializer<'de>>(stored: D) -> Result<Size, D::Error> {
-    let stored = serde_json::Value::deserialize(stored)?;
-    Ok(Size::deserialize(stored).unwrap_or_default())
-}
-
-impl Saved {
-    fn load(path: &PathBuf) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| Self::parse(&text).ok())
-            .unwrap_or_default()
-    }
-
-    fn parse(text: &str) -> serde_json::Result<Self> {
-        let mut saved: Self = serde_json::from_str(text)?;
-        if !saved.has_ordered_hotkeys && !saved.hotkeys.is_empty() {
-            saved.hotkeys.clear();
-            saved.are_hotkeys_reset = true;
-        }
-        Ok(saved)
-    }
-
-    fn store(&self, path: &PathBuf) -> std::io::Result<()> {
-        if let Some(directory) = path.parent() {
-            std::fs::create_dir_all(directory)?;
-        }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        let partial = path.with_extension("json.part");
-        std::fs::write(&partial, text)?;
-        std::fs::rename(partial, path)
-    }
 }
 
 #[derive(Default)]
