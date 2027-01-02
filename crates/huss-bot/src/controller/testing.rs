@@ -1,4 +1,6 @@
 use super::*;
+use crate::features::Stats;
+use crate::hotkey::Hotkey;
 use crate::text::scripted::{self, Read};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
