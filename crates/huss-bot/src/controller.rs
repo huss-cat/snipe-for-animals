@@ -1714,7 +1714,10 @@ fn tick(
     );
     relaunch.follow(
         &look,
-        &Desktop(|handle| shared.lock().state.arriving = Some(handle)),
+        &Desktop {
+            recorder: Arc::clone(&shared.recorder),
+            join: |handle| shared.lock().state.arriving = Some(handle),
+        },
     );
     let window = roblox.as_ref().map(|found| found.handle);
     let is_elsewhere = window.is_some_and(|window| whereabouts.is_elsewhere(window));

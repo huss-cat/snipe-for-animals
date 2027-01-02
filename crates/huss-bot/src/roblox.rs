@@ -2,32 +2,11 @@ use crate::integrity;
 use std::time::Duration;
 use wda_core::win::frames::FrameSource;
 use wda_core::win::stream::StreamOptions;
-use wda_core::win::{input, screen, window};
+use wda_core::win::{input, process, screen, window};
 use wda_core::{Image, Rect, Result};
-use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
-use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-};
-use windows::core::Owned;
-
-// FILETIME counts in steps of 100 ns.
-fn ticks(time: FILETIME) -> u64 {
-    u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
-}
 
 pub(crate) fn open_for(handle: isize) -> Option<Duration> {
-    let pid = window::info(handle).ok()?.pid;
-    let mut times = [FILETIME::default(); 4];
-    let [started, ended, kernel, user] = &mut times;
-    // SAFETY: the process handle is owned here and closed once, and every time outlives the call.
-    let now = unsafe {
-        let process = Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
-        GetProcessTimes(*process, started, ended, kernel, user).ok()?;
-        GetSystemTimeAsFileTime()
-    };
-    let open = ticks(now).checked_sub(ticks(times[0]))?;
-    Some(Duration::from_micros(open / 10))
+    process::running_for(window::info(handle).ok()?.pid).ok()
 }
 
 pub struct Roblox {
