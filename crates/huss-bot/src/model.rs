@@ -16,18 +16,6 @@ pub struct Part {
     pub top: f64,
 }
 
-// The middle counts from the middle of the window. Everything is in window heights.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Found {
-    pub kind: usize,
-    pub middle: (f64, f64),
-    pub turn: f64,
-    pub size: (f64, f64),
-}
-
-const BOX_ROWS: usize = 4;
-const SAME: f64 = 0.5;
-
 #[derive(Debug, Clone, Copy)]
 pub enum Device {
     Graphics,
@@ -150,19 +138,6 @@ impl Model {
         numbers_in(answer).map_err(|error| failed(&error))
     }
 
-    pub fn find_in_window(
-        &self,
-        frame: &Image,
-        kinds: usize,
-        least: impl Fn(usize) -> f32,
-    ) -> Result<Vec<Found>> {
-        let window = f64::from(self.tall);
-        let picture = self.cut_out(frame, Part { window, top: 0.0 })?;
-        let answer = self.run(&picture, 1.0)?;
-        let middle = (f64::from(self.width) / window / 2.0, 0.5);
-        Ok(found_in(&answer, kinds, window, middle, least))
-    }
-
     pub fn cut_out(&self, frame: &Image, part: Part) -> Result<Image> {
         let scale = f64::from(frame.height) / part.window;
         let (wide, tall) = (f64::from(self.width) * scale, f64::from(self.tall) * scale);
@@ -186,45 +161,4 @@ impl Model {
         }
         padded.resize(self.width, self.tall)
     }
-}
-
-// Four rows place the boxes, one row for each kind says how likely it is, and the last one turns them.
-fn found_in(
-    answer: &[f32],
-    kinds: usize,
-    window: f64,
-    middle: (f64, f64),
-    least: impl Fn(usize) -> f32,
-) -> Vec<Found> {
-    let boxes = answer.len() / (BOX_ROWS + kinds + 1);
-    let row = |number: usize, at: usize| answer[number * boxes + at];
-    let mut found: Vec<(f32, Found)> = (0..boxes)
-        .filter_map(|at| {
-            let (kind, share) = (0..kinds)
-                .map(|kind| (kind, row(BOX_ROWS + kind, at)))
-                .max_by(|one, other| one.1.total_cmp(&other.1))?;
-            (share >= least(kind)).then(|| {
-                let place = |number: usize| f64::from(row(number, at)) / window;
-                let found = Found {
-                    kind,
-                    middle: (place(0) - middle.0, place(1) - middle.1),
-                    turn: f64::from(row(BOX_ROWS + kinds, at)),
-                    size: (place(2), place(3)),
-                };
-                (share, found)
-            })
-        })
-        .collect();
-    found.sort_by(|one, other| other.0.total_cmp(&one.0));
-    let mut kept: Vec<Found> = Vec::new();
-    for (_, one) in found {
-        let is_known = kept.iter().any(|better| {
-            let gap = (one.middle.0 - better.middle.0).hypot(one.middle.1 - better.middle.1);
-            better.kind == one.kind && gap < SAME * better.size.0.min(better.size.1)
-        });
-        if !is_known {
-            kept.push(one);
-        }
-    }
-    kept
 }

@@ -1,4 +1,4 @@
-use super::{Feature, Stats, Target, chest_farm};
+use super::{Feature, Stats, Target};
 use crate::actions::aim::Turn;
 use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
@@ -38,7 +38,6 @@ const LUCKY_LEFT_ON: &str =
 
 enum End {
     EquipDue,
-    ChestHit,
     CantSkip,
     EventPopup,
     Failed(&'static str),
@@ -145,12 +144,9 @@ fn farm(context: &Context, failures: &mut u32) -> Outcome<End> {
     loop {
         context.status("Walking into range");
         let turn = Turn::from_settings();
-        let Some(mut first) = reach_range(context)? else {
+        let Some(first) = reach_range(context)? else {
             return Ok(End::Failed(NEVER_IN_RANGE));
         };
-        if chest_farm::shoot_if_due(context, &mut first)? {
-            return Ok(End::ChestHit);
-        }
         if let Some(end) = shoot(context, turn, first)? {
             return Ok(end);
         }
@@ -192,16 +188,12 @@ fn run(context: &Context) -> Outcome {
     }
     let mut failures = 0;
     context.detector()?;
-    if context.is_on(chest_farm::FEATURE.id) {
-        context.eye()?;
-    }
     spawn(context)?;
     loop {
         context.equip_when_due()?;
         let end = hold(context, Key::S, || farm(context, &mut failures))?;
         let failure = match end {
             End::EquipDue => continue,
-            End::ChestHit => return Ok(()),
             End::EventPopup => {
                 context.close_event_popup()?;
                 spawn(context)?;
@@ -224,8 +216,6 @@ pub const FEATURE: Feature = Feature {
     id: "animal-farm",
     name: "Animal farm",
     hotkey: Hotkey::F8,
-    ends: None,
-    hands_over: true,
     targets: &[Target {
         id: "animal-farm",
         name: "",
