@@ -2,13 +2,10 @@ use rand::RngExt;
 use std::fmt;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+use wda_core::Result;
 use wda_core::win::input as native;
 pub use wda_core::win::input::{MouseButton, release_held};
 use wda_core::win::session::{Held, InputError, InputSession};
-use wda_core::{Error, Result};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
-};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
@@ -374,35 +371,17 @@ pub fn glide_by<G: Gate>(
     }
 }
 
+// 120 is one notch.
 #[track_caller]
 pub fn scroll<G: Gate>(gate: &G, delta: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|_| Ok(wheel(delta)?))
-}
-
-// 120 is one notch. Roblox also scrolls by less, which wda-core can't send.
-fn wheel(delta: i32) -> Result<()> {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                mouseData: delta.cast_unsigned(),
-                dwFlags: MOUSEEVENTF_WHEEL,
-                ..Default::default()
-            },
-        },
-    };
-    // SAFETY: the size matches the one INPUT passed, which lives through the call.
-    if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } == 1 {
-        Ok(())
-    } else {
-        Err(Error::new("Windows refused the scroll"))
-    }
+    gate.send(|session| session.wheel(0, delta))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use wda_core::Error;
     use wda_core::cancel::Cancel;
 
     struct Covered {
