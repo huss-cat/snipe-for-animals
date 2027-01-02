@@ -12,6 +12,7 @@ const BUILD_OUTPUT = new Set([
   ".rustdoc_fingerprint.json",
   "CACHEDIR.TAG",
   "debug",
+  "nextest",
   "release",
   "tmp",
   "x86_64-pc-windows-msvc",
