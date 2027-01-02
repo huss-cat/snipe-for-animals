@@ -234,7 +234,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, playing};
+    use crate::controller::testing::{Cue, playing};
 
     #[test]
     fn it_never_shoots_at_an_event_popup() {

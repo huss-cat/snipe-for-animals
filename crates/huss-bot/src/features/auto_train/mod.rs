@@ -159,7 +159,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, Offline, offline, playing};
+    use crate::controller::testing::{Cue, Offline, offline, playing};
     use crate::text::scripted::{FAILURE, Read, reads};
     use huss_fixtures::{at_sizes, load};
 

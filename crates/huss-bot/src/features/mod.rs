@@ -98,7 +98,7 @@ pub const REJOIN_HOURS: [u32; 6] = [0, 1, 2, 3, 4, 6];
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
     use crate::text::scripted::FAILURE;
 
     fn unreadable() -> Halt {

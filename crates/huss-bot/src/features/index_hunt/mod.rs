@@ -197,7 +197,7 @@ pub const TARGET: Target = Target {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
 
     #[test]
     fn missing_reads_the_index_again_after_the_spawn_hunt_caught_something() {
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn many_shots_without_anything_new_read_every_zone_again() {
-        let offline = crate::controller::tests::offline(&[]);
+        let offline = crate::controller::testing::offline(&[]);
         let mut memory = hunting(&["Frost Sabertooth", "Frost Hydra"]);
         for _ in 1..SHOTS_WITHOUT_NEW {
             memory.caught(&offline.context, Some("Frost Wolf"));
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn something_new_starts_the_count_of_shots_again() {
-        let offline = crate::controller::tests::offline(&[]);
+        let offline = crate::controller::testing::offline(&[]);
         let mut memory = hunting(&["Frost Sabertooth", "Glacier Rhino"]);
         for _ in 1..SHOTS_WITHOUT_NEW {
             memory.caught(&offline.context, Some("Frost Wolf"));
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn only_announced_animals_left_or_an_unread_name_look_in_the_index_again() {
-        let offline = crate::controller::tests::offline(&[]);
+        let offline = crate::controller::testing::offline(&[]);
         let mut memory = hunting(&["Frost Sabertooth", "Frost Hydra"]);
         memory.caught(&offline.context, Some("Frost Sabertooth"));
         assert!(memory.goal.is_none() && !memory.is_forced);

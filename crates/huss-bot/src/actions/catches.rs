@@ -136,7 +136,7 @@ fn is_whole_name(seen: &[&'static str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
     use crate::text::scripted::{Read, reads};
 
     #[test]

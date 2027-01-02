@@ -286,7 +286,7 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::{Cue, offline, playing};
+    use crate::controller::testing::{Cue, offline, playing};
     use crate::text::scripted::{Read, reads};
     use huss_fixtures::{at_sizes, load};
     use std::cell::{Cell, RefCell};

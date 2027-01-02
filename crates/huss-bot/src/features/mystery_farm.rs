@@ -133,7 +133,7 @@ pub const TARGET: Target = Target {
 mod tests {
     use super::*;
     use crate::actions::failed;
-    use crate::controller::tests::card_and_reports_after;
+    use crate::controller::testing::card_and_reports_after;
     use crate::controller::{End, Halt};
 
     #[test]

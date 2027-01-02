@@ -167,7 +167,7 @@ pub fn done<T>(message: impl Into<String>) -> Outcome<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
 
     #[test]
     fn a_button_is_found_when_one_look_takes_longer_than_the_timeout() {

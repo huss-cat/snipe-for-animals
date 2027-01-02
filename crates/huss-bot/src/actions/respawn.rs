@@ -84,7 +84,7 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, Offline, playing};
+    use crate::controller::testing::{Cue, Offline, playing};
     use huss_fixtures::load;
 
     fn dying(frames: &[&'static str], last: &'static str) -> (Offline, Outcome) {
