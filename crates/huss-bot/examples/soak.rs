@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use wda_core::win::hooks::{self, InputEvent};
+use wda_core::win::hooks;
 use wda_core::win::stream::{Frame, StreamOptions, WindowStream};
 use wda_core::win::window;
 use wda_core::{Error, Image, Rect, Result};
@@ -476,14 +476,7 @@ fn follow_window(log: &Mutex<Log>) -> Result<()> {
 
 fn watch_player() -> Result<()> {
     hooks::start(Arc::new(|event| {
-        let (InputEvent::Key { injected, .. }
-        | InputEvent::MouseMove { injected, .. }
-        | InputEvent::MouseButton { injected, .. }
-        | InputEvent::Wheel { injected, .. }) = event
-        else {
-            return;
-        };
-        if !injected {
+        if !event.is_injected() {
             PLAYER.store(true, Ordering::Relaxed);
         }
     }))
