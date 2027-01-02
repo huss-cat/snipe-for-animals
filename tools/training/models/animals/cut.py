@@ -17,8 +17,8 @@ MOVED = 60
 SMALLEST = 90
 LARGEST = 0.4
 MARGIN = 3
-# Names of cutouts say how far down the animal stood in a window this high, so that training can
-# make it as big as it is anywhere else.
+# Names of cutouts say how far down the animal stood in a window this high, and how high the window
+# was, so that training can make it as big as it is anywhere else.
 WINDOW = 864
 WARP = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
 WARP_MASK = cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP
@@ -66,6 +66,7 @@ def changed(picture, background):
 
 
 def cutouts(picture, background, seen):
+    """Each animal as a picture with its shape in the alpha channel, where its feet are, and its box."""
     height = picture.shape[0]
     moved = (changed(picture, background) & (seen > 0)).astype(np.uint8)
     moved = cv2.morphologyEx(moved, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
@@ -75,37 +76,60 @@ def cutouts(picture, background, seen):
         is_animal = area >= max(SMALLEST, 0.25 * wide * tall)
         if number == 0 or not is_animal or max(wide, tall) > height * LARGEST:
             continue
+        box = (left, top, left + wide, top + tall)
         top, left = max(top - MARGIN, 0), max(left - MARGIN, 0)
         part = np.s_[top : top + tall + 2 * MARGIN, left : left + wide + 2 * MARGIN]
         shape = (labels[part] == number).astype(np.uint8)
         edges, _ = cv2.findContours(shape, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         cv2.drawContours(shape, edges, -1, 1, -1)
-        feet = int((top + tall) * WINDOW / height)
-        yield np.dstack([picture[part], shape * 255]), feet
+        feet = int(box[3] * WINDOW / height)
+        yield np.dstack([picture[part], shape * 255]), feet, box
 
 
-def cut(folder, training):
-    pictures = [cv2.imread(str(path)) for path in sorted(folder.glob("*.png"))]
+def unaligned(box, drift):
+    """The box in the picture as it was taken, before it was moved onto the middle one."""
+    left, top, right, bottom = box
+    corners = np.array([[left, top, 1], [right, top, 1], [left, bottom, 1], [right, bottom, 1]], np.float64)
+    moved = corners @ drift.astype(np.float64).T
+    return (*np.floor(moved.min(0)).astype(int), *np.ceil(moved.max(0)).astype(int))
+
+
+def found_in(folder):
+    """The zone without its animals, and for each picture that could be aligned its path and the animals
+    that moved in it, with their boxes in the picture as it was taken."""
+    paths = sorted(folder.glob("*.png"))
+    pictures = [cv2.imread(str(path)) for path in paths]
     size = pictures[0].shape[1::-1]
     scope, crosshair = masks(size[1], size[0])
     drifts = moves(pictures, scope, crosshair)
     aligned = [
-        (cv2.warpAffine(picture, drift, size, flags=WARP), drift)
-        for picture, drift in zip(pictures, drifts)
+        (path, cv2.warpAffine(picture, drift, size, flags=WARP), drift)
+        for path, picture, drift in zip(paths, pictures, drifts)
         if drift is not None
     ]
-    background = np.median(np.stack([picture for picture, _ in aligned]), 0).astype(np.uint8)
-    cv2.imwrite(
-        str(training / "backgrounds" / f"{folder.parent.parent.name}-{folder.name}.png"), background
-    )
-    count = 0
-    for picture, drift in aligned:
+    background = np.median(np.stack([picture for _, picture, _ in aligned]), 0).astype(np.uint8)
+    found = []
+    for path, picture, drift in aligned:
         seen = cv2.warpAffine(scope & (1 - crosshair), drift, size, flags=WARP_MASK)
-        for cutout, feet in cutouts(picture, background.astype(np.int16), seen):
-            name = f"{folder.parent.parent.name}-{folder.name}-{count:04}-y{feet}.png"
-            cv2.imwrite(str(training / "unsorted" / name), cutout)
+        animals = [
+            (cutout, feet, unaligned(box, drift))
+            for cutout, feet, box in cutouts(picture, background.astype(np.int16), seen)
+        ]
+        found.append((path, animals))
+    return background, found, len(pictures)
+
+
+def cut(folder, training):
+    background, found, taken = found_in(folder)
+    name = f"{folder.parent.parent.name}-{folder.name}"
+    cv2.imwrite(str(training / "backgrounds" / f"{name}.png"), background)
+    height = background.shape[0]
+    count = 0
+    for _, animals in found:
+        for cutout, feet, _ in animals:
+            cv2.imwrite(str(training / "unsorted" / f"{name}-{count:04}-y{feet}-h{height}.png"), cutout)
             count += 1
-    print(f"{folder.name}: {count} cutouts from {len(aligned)} of {len(pictures)} pictures")
+    print(f"{folder.name}: {count} cutouts from {len(found)} of {taken} pictures")
 
 
 def main():

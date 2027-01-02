@@ -14,16 +14,42 @@ Huss finds and names animals with one YOLO model, `crates/huss-bot/model/animals
 Each model is one description in `tools/training/models/<model>/__init__.py`: its start weights, input size, class names, training settings, where its scenes come from and how it is scored. The suite runs the same commands for every model:
 
 ```sh
-uv run --project tools/training suite scenes <model> <data folder> <run folder>
-uv run --project tools/training suite train <model> <run folder> [--seed N]
+uv run --project tools/training suite scenes <model> <data folder> <run folder> --val <real pictures> [--with <variants>]
+uv run --project tools/training suite train <model> <run folder> [--seed N] [--epochs N]
 uv run --project tools/training suite export <model> <run folder>
 uv run --project tools/training suite score <model> <run folder>/<model>.onnx <pictures> [--against <other.onnx>]
 uv run --project tools/training suite ship <model> <run folder>
 ```
 
-The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the settings, the seed, a hash of the data and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
+The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the variants, the settings, the seed, hashes of the data and of the real pictures, and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` takes `best.pt`, the epoch that did best on the real pictures, keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
 
-Real catches decide which model is better. The score on synthetic scenes only shows whether training works, because its scenes use the same cutouts as the training scenes.
+`--with` changes one thing of the model for a run. `train` and `export` take it from `run.json`:
+
+| Variant         | Changes                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yolo26`        | YOLO26 in place of YOLO11, same size                                                                                                           |
+| `small`         | The size "small" in place of nano                                                                                                              |
+| `augment`       | Ultralytics' own augmentation, mosaic too, but the colors stay as they are. Mosaic needs `rect` off, so training sees squares and takes longer |
+| `input=992x512` | Another input size. It shows a window of `864 × 512 / 384` pixels, 1152 here                                                                   |
+
+Join them with commas, such as `--with yolo26,input=992x512`. A new input size also needs `WIDTH`, `TALL`, `SCOPE` and `PISTOL` in `crates/huss-bot/src/scope/animals.rs` to match, before Huss or `score` can run the model.
+
+`train` turns off Ultralytics' usage data, draws its plots, and keeps the confusion matrix and `train_batch0.jpg` in `train/`. Look at `train_batch0.jpg` before a long run. `run.json` gets the score of `best.pt` on the real pictures, for each animal too.
+
+## Real pictures decide
+
+`--val` names a folder of real pictures of the game, from recordings that nothing else uses. `best.pt` and every choice between runs come from it. Each recording in it is a folder with the square pictures of the scope that `soak` takes and a `labels.json` that gives every animal in each picture its box and name, in pixels of that picture:
+
+```json
+{
+  "0010.png": [
+    ["Chick", 310, 260, 352, 312],
+    ["Cow", 480, 150, 512, 190]
+  ]
+}
+```
+
+Leave a picture out when it shows an animal that you can't name. A picture with an animal that has no box teaches the model that it is none. `samples` stays for comparing with older scores. Never train on it.
 
 ## Teach the model an animal
 
@@ -41,20 +67,31 @@ Real catches decide which model is better. The score on synthetic scenes only sh
    uv run --project tools/training python tools/training/models/animals/cut.py target/watch/zones training/zone-20
    ```
 
-   This writes every cutout to `training/zone-20/unsorted` and each zone without its animals to `training/zone-20/backgrounds`.
+   This writes every cutout to `training/zone-20/unsorted` and each zone without its animals to `training/zone-20/backgrounds`. The name of a cutout says where its feet were and how high the window was, such as `-y431-h1080`, so that `scenes` makes it as large as the animal is in the game at any window size. A name without `-h` counts as 864.
 
 5. Move good cutouts of each animal from `unsorted` to a folder with the animal's name in `cutouts`.
 6. Train in a new run folder, then score the model on real catches and ship it:
 
    ```sh
-   uv run --project tools/training suite scenes animals training/zone-20 training/zone-20-run
+   uv run --project tools/training suite scenes animals training/zone-20 training/zone-20-run --val training/val-015
    uv run --project tools/training suite train animals training/zone-20-run
    uv run --project tools/training suite export animals training/zone-20-run
    uv run --project tools/training suite score animals training/zone-20-run/animals.onnx samples --against crates/huss-bot/model/animals.onnx
    uv run --project tools/training suite ship animals training/zone-20-run
    ```
 
-   `scenes` puts the cutouts on empty zones, so that the box of every animal is known exactly. The class names are the folders in `cutouts`, and each has to be in `animals.rs`. Training takes about half an hour on an RTX 4090 and uses the whole card.
+   `scenes` puts the cutouts on empty zones, so that the box of every animal is known exactly, and 5% of them show a zone with no animal, only things that get taken for one. It adds the real pictures of `real` in the data folder to the training pictures. The class names are the folders in `cutouts`, and each has to be in `animals.rs`. Training takes about half an hour on an RTX 4090 and uses the whole card.
+
+## Recordings of one kind of animal
+
+When the range holds only one kind of animal, everything that moves is that animal, so its movement gives the box and the folder gives the name. Record each animal as `recordings/<animal>-<near|middle|far>/zones/<zone>/*.png`: square pictures of the scope, as high as the game window, one a second. Then unpack them into a new folder and add them to a data folder:
+
+```sh
+tar -xf round-1.zip -C training/round-1
+uv run --project tools/training python -m models.animals.real training/round-1/recordings training/zone-20 3
+```
+
+The last number is how many animals were in the range. Only pictures in which that many moved, none at the crosshair, go to `real/<animal>-<view>/<zone>` with their boxes, and 10 cutouts of each recording go to `cutouts/<animal>`. A recording of an animal that isn't in `animals.rs` is skipped. Look at the `.jpg` of each recording in `real` before you train: it shows some of its pictures with their boxes.
 
 ## Name each cutout right
 

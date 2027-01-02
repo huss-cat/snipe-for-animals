@@ -31,6 +31,5 @@ MODEL = Model(
         "hsv_h": 0.005,
         "hsv_s": 0.2,
         "hsv_v": 0.15,
-        "plots": False,
     },
 )

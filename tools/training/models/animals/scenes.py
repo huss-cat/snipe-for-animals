@@ -1,11 +1,15 @@
-"""Puts cutouts of animals on empty zones, so that the box of every animal is known exactly.
+"""Puts cutouts of animals on empty zones, so that the box of every animal is known exactly, and adds
+real pictures of the game whose every animal has a box.
 
-Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png and things/*.png, like snowflakes and crystals
-that get no box. `train` and `val` use the same ones, because training needs every cutout.
+Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png, things/*.png, like snowflakes and crystals
+that get no box, and real/<recording>/labels.json. `val` holds only real pictures, of recordings that
+nothing else uses.
 """
 
+import json
 import random
 import re
+from dataclasses import dataclass
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -19,19 +23,19 @@ from suite.model import ROOT
 
 ANIMALS = ROOT / "crates/huss-notifier/src/animals.rs"
 FONT = "node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2"
-# These four have to match crates/huss-bot/src/scope/animals.rs.
+# Every other size here is in pixels of a window this high. These four have to match
+# crates/huss-bot/src/scope/animals.rs for a model of this input size.
 WINDOW = 864
 TOP = 270
 WIDTH = 736
 TALL = 384
-LEFT = (WINDOW - WIDTH) // 2
 HORIZON = 300
 # Where an animal stood whose cutout doesn't say it, like one from the Animal Index.
 USUAL_FEET = 470
 # The word keeps its size in pixels, so it is bigger in a small window and smaller in a large one.
 WORD_SIZES = [28, 28, 28, 34, 18]
 LEAST_SEEN = 0.35
-VAL_SHARE = 25
+EMPTY_SHARE = 0.05
 COLORS = {
     "COMMON": (255, 255, 255),
     "UNCOMMON": (140, 230, 130),
@@ -52,6 +56,30 @@ COLORS = {
 source = {}
 
 
+@dataclass(frozen=True)
+class View:
+    """The part of the scope that the model sees, in a window as high as its input needs."""
+
+    window: int
+    top: int
+    wide: int
+    tall: int
+
+    @classmethod
+    def of(cls, model):
+        if model.tall % 32 or model.wide % 32 or model.wide * TALL < WIDTH * model.tall:
+            raise SystemExit(f"{model.wide}x{model.tall} is no input that shows the scope like {WIDTH}x{TALL}")
+        return cls(round(WINDOW * model.tall / TALL), round(TOP * model.tall / TALL), model.wide, model.tall)
+
+    @property
+    def scale(self):
+        return self.window / WINDOW
+
+    @property
+    def left(self):
+        return (self.window - self.wide) // 2
+
+
 def known_animals():
     rows = re.findall(r'animal\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', ANIMALS.read_text("utf-8"))
     return {name: (zone, rarity) for name, zone, rarity in rows}
@@ -64,9 +92,20 @@ def names_in(data):
     return names
 
 
-def feet_in(name):
-    feet = re.search(r"-y(\d+)$", name)
-    return int(feet[1]) if feet else USUAL_FEET
+def stood_in(name):
+    """Where the feet were in a window 864 high, and how high the window was that the cutout was cut from."""
+    found = re.search(r"-y(\d+)(?:-h(\d+))?$", name)
+    if not found:
+        return USUAL_FEET, WINDOW
+    return int(found[1]), int(found[2] or WINDOW)
+
+
+def real_pictures(folder):
+    """Each picture of real/<recording>/labels.json, with the name and box of every animal in it."""
+    for labels in sorted(folder.rglob("labels.json")):
+        recording = labels.parent.relative_to(folder).as_posix().replace("/", "-")
+        for picture, animals in json.loads(labels.read_text("utf-8")).items():
+            yield labels.parent / picture, f"{recording}-{Path(picture).stem}", animals
 
 
 def write_font(path):
@@ -77,14 +116,15 @@ def write_font(path):
     instancer.instantiateVariableFont(font, axes).save(path)
 
 
-def load(data, font):
+def load(data, font, view):
     cv2.setNumThreads(1)
+    source["view"] = view
     source["animals"] = known_animals()
     source["zones"] = list(dict.fromkeys(zone for zone, _ in source["animals"].values()))
     source["names"] = names_in(data)
     cutouts = {
         name: [
-            (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), feet_in(path.stem))
+            (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), *stood_in(path.stem))
             for path in sorted((data / "cutouts" / name).glob("*.png"))
         ]
         for name in source["names"]
@@ -132,63 +172,84 @@ def distance(feet):
 
 def animals_for(zone, chance):
     zones = source["zones"]
+    window = source["view"].window
+    scale_of_view = source["view"].scale
     near = [
         name for name in source["shown"] if abs(zones.index(source["animals"][name][0]) - zones.index(zone)) <= 2
     ]
     for _ in range(chance.randint(6, 26)):
         name = chance.choice(near if near and chance.random() < 0.35 else source["shown"])
-        cutout, stood = chance.choice(source["cutouts"][name])
+        cutout, stood, height = chance.choice(source["cutouts"][name])
         feet = chance.uniform(330, 700 if chance.random() < 0.7 else 470)
         scale = distance(feet) / distance(stood) * chance.uniform(0.8, 1.2)
-        scale = min(max(scale, 0.25), 2.2)
-        if not 9 <= max(cutout.shape[:2]) * scale <= 330:
+        scale = min(max(scale, 0.25), 2.2) * window / height
+        if not 9 * scale_of_view <= max(cutout.shape[:2]) * scale <= 330 * scale_of_view:
             continue
         way = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
         cutout = cv2.resize(cutout, None, fx=scale, fy=scale, interpolation=way)
         yield feet, name, cutout[:, ::-1] if chance.random() < 0.5 else cutout
 
 
-def things(chance):
-    for _ in range(chance.randint(0, 6) if source["things"] else 0):
+def things(chance, least):
+    for _ in range(chance.randint(least, 6) if source["things"] else 0):
         thing = chance.choice(source["things"])
-        scale = chance.uniform(0.5, 1.8)
+        scale = chance.uniform(0.5, 1.8) * source["view"].scale
         thing = cv2.resize(thing, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
         yield chance.uniform(300, 700), None, thing[:, ::-1] if chance.random() < 0.5 else thing
 
 
 def crosshair(picture):
+    scale = source["view"].scale
+
+    def at(first, last):
+        return slice(round(first * scale), round(last * scale))
+
     middle = WINDOW // 2
-    for line in (np.s_[middle - 1 : middle + 1], np.s_[:, middle - 1 : middle + 1]):
+    for line in (np.s_[at(middle - 1, middle + 1)], np.s_[:, at(middle - 1, middle + 1)]):
         picture[line] = picture[line] * 0.1
-    for thick in (np.s_[428:436, 40:230], np.s_[428:436, 634:824], np.s_[630:, 428:436]):
+    for thick in ((at(428, 436), at(40, 230)), (at(428, 436), at(634, 824)), (at(630, WINDOW), at(428, 436))):
         picture[thick] = 0
-    cv2.circle(picture, (middle, middle), 2, (20, 20, 230), -1)
+    cv2.circle(picture, (picture.shape[1] // 2,) * 2, round(2 * scale), (20, 20, 230), -1)
 
 
 def boxes_of(owners, placed):
     """The part of each animal that shows, for every one that shows enough of itself."""
-    seen = owners[TOP : TOP + TALL, LEFT : LEFT + WIDTH]
+    view = source["view"]
+    seen = owners[view.top : view.top + view.tall, view.left : view.left + view.wide]
     for number, (name, size) in enumerate(placed):
         if name is None:
             continue
         down, across = np.nonzero(seen == number)
-        if len(down) >= max(LEAST_SEEN * size, 45):
+        if len(down) >= max(LEAST_SEEN * size, 45 * view.scale**2):
             yield name, across.min(), down.min(), across.max() + 1, down.max() + 1
+
+
+def write(folder, name, picture, boxes):
+    view = source["view"]
+    lines = [
+        f"{source['names'].index(animal)} {(left + right) / 2 / view.wide:.5f} {(top + bottom) / 2 / view.tall:.5f}"
+        f" {(right - left) / view.wide:.5f} {(bottom - top) / view.tall:.5f}"
+        for animal, left, top, right, bottom in boxes
+    ]
+    cv2.imwrite(str(folder / "images" / f"{name}.jpg"), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
+    (folder / "labels" / f"{name}.txt").write_text("\n".join(lines))
 
 
 def compose(job):
     seed, folder = job
+    view = source["view"]
     chance = random.Random(seed)
     zone, background = chance.choice(source["backgrounds"])
-    picture = cv2.resize(background, (WINDOW, WINDOW)).copy()
-    owners = np.full((WINDOW, WINDOW), -1, np.int16)
+    picture = cv2.resize(background, (view.window, view.window)).copy()
+    owners = np.full((view.window, view.window), -1, np.int16)
     placed = []
+    is_empty = chance.random() < EMPTY_SHARE
     # The nearest ones are in front.
-    standing = [*animals_for(zone, chance), *things(chance)]
+    standing = [*([] if is_empty else animals_for(zone, chance)), *things(chance, 2 if is_empty else 0)]
     for feet, name, cutout in sorted(standing, key=lambda one: one[0]):
         tall, wide = cutout.shape[:2]
-        left = int(chance.uniform(80, WINDOW - 80) - wide / 2)
-        paste(picture, cutout, left, int(feet) - tall, len(placed), owners)
+        left = int(chance.uniform(80, WINDOW - 80) * view.scale - wide / 2)
+        paste(picture, cutout, left, int(feet * view.scale) - tall, len(placed), owners)
         placed.append((name, max(1, int((cutout[:, :, 3] > 110).sum()))))
     boxes = list(boxes_of(owners, placed))
     if boxes and chance.random() < 0.85:
@@ -197,32 +258,58 @@ def compose(job):
         rarity = source["animals"][name][1]
         if chance.random() < 0.4:
             rarity = chance.choice(list(COLORS))
-        label = word(rarity, chance.choice(WORD_SIZES))
-        across = LEFT + (left + right) // 2 - label.shape[1] // 2 + chance.randint(-8, 8)
-        paste(picture, label, across, TOP + top - label.shape[0] // 2 + chance.randint(-30, 12))
+        label = word(rarity, round(chance.choice(WORD_SIZES) * view.scale))
+        across = view.left + (left + right) // 2 - label.shape[1] // 2 + round(chance.randint(-8, 8) * view.scale)
+        down = view.top + top - label.shape[0] // 2 + round(chance.randint(-30, 12) * view.scale)
+        paste(picture, label, across, down)
     crosshair(picture)
-    picture = picture[TOP : TOP + TALL, LEFT : LEFT + WIDTH]
+    picture = picture[view.top : view.top + view.tall, view.left : view.left + view.wide]
     scale = chance.choice([1, 1, 1, 0.72, 0.85])
     if scale < 1:
         small = cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        picture = cv2.resize(small, (WIDTH, TALL), interpolation=cv2.INTER_LINEAR)
+        picture = cv2.resize(small, (view.wide, view.tall), interpolation=cv2.INTER_LINEAR)
     light = picture.astype(np.float32) * chance.uniform(0.88, 1.1) + chance.uniform(-8, 8)
-    picture = np.clip(light, 0, 255).astype(np.uint8)
-    lines = [
-        f"{source['names'].index(name)} {(left + right) / 2 / WIDTH:.5f} {(top + bottom) / 2 / TALL:.5f}"
-        f" {(right - left) / WIDTH:.5f} {(bottom - top) / TALL:.5f}"
-        for name, left, top, right, bottom in boxes
-    ]
-    cv2.imwrite(str(folder / "images" / f"{seed}.jpg"), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
-    (folder / "labels" / f"{seed}.txt").write_text("\n".join(lines))
+    write(folder, str(seed), np.clip(light, 0, 255).astype(np.uint8), boxes)
 
 
-def make(data, scenes, count):
+def real(job):
+    """Cuts a square picture of the scope the way Huss does, at any window height."""
+    path, name, animals, folder = job
+    view = source["view"]
+    picture = cv2.imread(str(path))
+    side = picture.shape[0]
+    scale = side / view.window
+    left, top = round(side / 2 - view.wide * scale / 2), round(view.top * scale)
+    wide, tall = round(view.wide * scale), round(view.tall * scale)
+    padded = cv2.copyMakeBorder(picture, 0, 0, max(0, -left), max(0, -left), cv2.BORDER_CONSTANT)
+    part = padded[top : top + tall, left + max(0, -left) : left + max(0, -left) + wide]
+    way = cv2.INTER_AREA if scale > 1 else cv2.INTER_LINEAR
+    part = cv2.resize(part, (view.wide, view.tall), interpolation=way)
+    boxes = []
+    for animal, *box in animals:
+        first_x, first_y, last_x, last_y = ((at - corner) / scale for at, corner in zip(box, (left, top) * 2))
+        inside = [max(0, first_x), max(0, first_y), min(view.wide, last_x), min(view.tall, last_y)]
+        shown = max(0, inside[2] - inside[0]) * max(0, inside[3] - inside[1])
+        if shown >= LEAST_SEEN * (last_x - first_x) * (last_y - first_y):
+            boxes.append((animal, *inside))
+    write(folder, name, part, boxes)
+
+
+def make(model, data, scenes, count, val):
+    view = View.of(model)
     font = scenes / "word.ttf"
     write_font(font)
     for part in ("train", "val"):
         for kind in ("images", "labels"):
             (scenes / part / kind).mkdir(parents=True)
-        seeds = [seed for seed in range(count) if (seed % VAL_SHARE == 0) == (part == "val")]
-        with Pool(8, load, (data, font)) as pool:
-            pool.map(compose, [(seed, scenes / part) for seed in seeds], chunksize=50)
+    names = set(names_in(data))
+    reals = {"train": list(real_pictures(data / "real")), "val": list(real_pictures(val))}
+    if strangers := {animal for found in reals.values() for *_, animals in found for animal, *_ in animals} - names:
+        raise SystemExit(f"No cutouts of: {', '.join(sorted(strangers))}")
+    if not reals["val"]:
+        raise SystemExit(f"No real pictures in {val}")
+    with Pool(8, load, (data, font, view)) as pool:
+        pool.map(compose, [(seed, scenes / "train") for seed in range(count)], chunksize=50)
+        for part, found in reals.items():
+            pool.map(real, [(*picture, scenes / part) for picture in found], chunksize=10)
+    return {"synthetic": count, "real": len(reals["train"]), "val": len(reals["val"])}
