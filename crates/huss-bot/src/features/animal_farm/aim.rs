@@ -64,9 +64,4 @@ mod tests {
     fn the_first_dark_picture_of_the_range_is_enough_to_aim() {
         assert_eq!(aimed_at("pistol-fading-in.jpg"), "Horse");
     }
-
-    #[test]
-    fn the_treasure_chest_is_left_alone() {
-        assert_eq!(aimed_at("pistol-treasure-chest.jpg"), "Pig");
-    }
 }

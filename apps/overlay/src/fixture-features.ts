@@ -69,27 +69,3 @@ export const animalFarm: FeatureSnapshot = {
   hotkey: "F8",
   targets: [only("animal-farm")],
 };
-
-export const chestFarm: FeatureSnapshot = {
-  ...autoTrain,
-  id: "chest-farm",
-  name: "Chest farm",
-  hotkey: "F5",
-  targets: [only("chest-farm")],
-};
-
-export const mineFarm: FeatureSnapshot = {
-  ...autoTrain,
-  id: "mine-farm",
-  name: "Mine farm",
-  hotkey: "F4",
-  targets: [
-    {
-      ...only("mine-farm"),
-      goal: "Start in the mine",
-      choiceName: "When finished",
-      choices: ["Nothing", "Auto x2", "Auto catch", "Animal farm", "Chest farm"],
-      choice: 3,
-    },
-  ],
-};

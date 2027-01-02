@@ -81,7 +81,3 @@ opt-level = 2
 
 [profile.test.package.huss-fixtures]
 opt-level = 2
-
-# The simulated visits to the Goblin Mine take minutes without this.
-[profile.test.package.huss-bot]
-opt-level = 1

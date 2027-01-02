@@ -1,8 +1,6 @@
 use crate::actions::reconnect::is_disconnected;
 use crate::actions::{Lucky, done};
 use crate::disconnect::{self, DisconnectReason};
-use crate::features::chest_farm::Eye;
-use crate::features::mine_farm;
 use crate::features::rare_spawns::{self, Announced, LUCKY_RARITIES};
 use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target, Unit};
 use crate::fullscreen;
@@ -160,8 +158,6 @@ pub enum RobloxState {
 #[serde(rename_all = "lowercase")]
 pub enum Menu {
     Targets,
-    // What starts when a feature is finished.
-    Next,
     Settings,
 }
 
@@ -399,8 +395,6 @@ impl Stopwatch {
 
 struct Slot {
     enabled: bool,
-    // Until then it has nothing to do, and leaves the game to another feature that is on.
-    rests_until: Option<Instant>,
     status: String,
     ending: Option<Ending>,
     hotkey: Hotkey,
@@ -455,7 +449,6 @@ struct State {
     announced: Vec<Announced>,
 }
 
-const HAND_OVER_TIMEOUT: Duration = Duration::from_secs(90);
 const UNUSED_BEFORE_UPDATE: Duration = Duration::from_secs(60);
 const MODELS_KEPT: Duration = Duration::from_mins(5);
 
@@ -467,7 +460,6 @@ impl State {
                 .iter()
                 .map(|feature| Slot {
                     enabled: false,
-                    rests_until: None,
                     status: String::new(),
                     ending: None,
                     hotkey: std::iter::once(feature.id)
@@ -578,8 +570,7 @@ impl State {
     }
 
     fn bound_to(&self, hotkey: Hotkey) -> Option<usize> {
-        (0..self.slots.len())
-            .find(|&index| self.slots[index].hotkey == hotkey && !self.features[index].is_over())
+        (0..self.slots.len()).find(|&index| self.slots[index].hotkey == hotkey)
     }
 
     fn press(&mut self, hotkey: Hotkey) {
@@ -677,13 +668,7 @@ impl State {
     }
 
     fn refresh_taken(&mut self) {
-        let hotkeys: Vec<Hotkey> = self
-            .features
-            .iter()
-            .zip(&self.slots)
-            .filter(|(feature, _)| !feature.is_over())
-            .map(|(_, slot)| slot.hotkey)
-            .collect();
+        let hotkeys: Vec<Hotkey> = self.slots.iter().map(|slot| slot.hotkey).collect();
         for slot in &mut self.slots {
             let clashes = hotkeys
                 .iter()
@@ -697,22 +682,11 @@ impl State {
     fn toggle(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         slot.enabled = !slot.enabled;
-        slot.rests_until = None;
         slot.ending = None;
         if slot.enabled {
             for progress in &mut slot.targets {
                 progress.start_over(Instant::now());
             }
-        }
-    }
-
-    fn hand_on(&mut self, feature: usize, next: Option<&str>) {
-        self.slots[feature].enabled = false;
-        if let Some(next) = next.and_then(|id| self.feature(id))
-            && !self.slots[next].enabled
-            && !self.features[next].is_over()
-        {
-            self.toggle(next);
         }
     }
 
@@ -747,7 +721,6 @@ impl State {
             None => false,
             Some(Menu::Settings) => true,
             Some(Menu::Targets) => targets.len() > 1,
-            Some(Menu::Next) => targets.len() == 1 && !targets[0].choices.is_empty(),
         }
     }
 
@@ -755,28 +728,9 @@ impl State {
         if !self.focused() || matches!(self.update, UpdateState::Installing { .. }) {
             return None;
         }
-        let is_on = |index: &usize| {
-            self.slots[*index].enabled
-                && !self.features[*index].is_over()
-                && !self.is_held_by_menu(*index)
-        };
-        let is_awake = |index: &usize| {
-            self.slots[*index]
-                .rests_until
-                .is_none_or(|until| Instant::now() >= until)
-        };
-        let mut on = (0..self.features.len()).rev().filter(is_on);
-        on.clone().find(is_awake).or_else(|| on.next())
-    }
-
-    fn rest(&mut self, feature: usize, until: Instant) -> bool {
-        let has_other = (0..self.slots.len()).any(|index| {
-            index != feature && self.slots[index].enabled && !self.features[index].is_over()
-        });
-        if has_other {
-            self.slots[feature].rests_until = Some(until);
-        }
-        has_other
+        (0..self.features.len())
+            .rev()
+            .find(|&index| self.slots[index].enabled && !self.is_held_by_menu(index))
     }
 
     fn claim(&mut self) -> Option<Run> {
@@ -877,23 +831,8 @@ impl State {
                 || self.menu.is_some()
                 || !slot.enabled
                 || slot.target != run.target
-                || pick
-                    .is_some_and(|pick| pick > run.feature && !self.waits_for_hand_over(run, pick))
+                || pick.is_some_and(|pick| pick > run.feature)
         })
-    }
-
-    fn due_for(&self, feature: usize) -> Option<Duration> {
-        let slot = &self.slots[feature];
-        let is_on = slot.enabled && !self.features[feature].is_over();
-        let until = slot.rests_until.filter(|_| is_on)?;
-        Instant::now().checked_duration_since(until)
-    }
-
-    fn waits_for_hand_over(&self, run: Run, rested: usize) -> bool {
-        self.features[run.feature].hands_over
-            && self
-                .due_for(rested)
-                .is_some_and(|late| late < HAND_OVER_TIMEOUT)
     }
 
     fn feature_state(&self, index: usize) -> FeatureState {
@@ -928,7 +867,6 @@ impl State {
                 .iter()
                 .zip(&self.slots)
                 .enumerate()
-                .filter(|(_, (feature, _))| !feature.is_over())
                 .map(|(index, (feature, slot))| {
                     let progress = &slot.targets[slot.target];
                     FeatureSnapshot {
@@ -1020,8 +958,6 @@ pub struct Shared {
     recorder: Arc<Recorder>,
     player_input: Mutex<Instant>,
     detector: Kept<Detector>,
-    eye: Kept<Eye>,
-    mine_eye: Kept<mine_farm::Eye>,
     reach: Mutex<Reach>,
     inner: Mutex<Inner>,
 }
@@ -1054,8 +990,6 @@ impl Shared {
 
     fn forget_models(&self) {
         self.detector.forget();
-        self.eye.forget();
-        self.mine_eye.forget();
     }
 
     fn forget_unused_models(&self, now: Instant) {
@@ -1268,8 +1202,6 @@ pub struct Context {
     rare_catches: Cell<u32>,
     pub(crate) lucky: Cell<Lucky>,
     detector: OnceCell<Arc<Detector>>,
-    eye: OnceCell<Arc<Eye>>,
-    mine_eye: OnceCell<Arc<mine_farm::Eye>>,
     pub(crate) aims_down: Cell<bool>,
     integrity: Integrity,
     eyes: RefCell<Option<Eyes>>,
@@ -1294,8 +1226,6 @@ impl Context {
             rare_catches: Cell::new(0),
             lucky: Cell::new(Lucky::Unknown),
             detector: OnceCell::new(),
-            mine_eye: OnceCell::new(),
-            eye: OnceCell::new(),
             aims_down: Cell::new(false),
             integrity,
             eyes: RefCell::new(None),
@@ -1313,42 +1243,11 @@ impl Context {
         Ok(self.detector.get_or_init(|| detector))
     }
 
-    pub(crate) fn eye(&self) -> Outcome<&Eye> {
-        if let Some(eye) = self.eye.get() {
-            return Ok(eye);
-        }
-        let eye = self.shared.eye.get(Eye::load)?;
-        Ok(self.eye.get_or_init(|| eye))
-    }
-
-    pub(crate) fn mine_eye(&self) -> Outcome<&mine_farm::Eye> {
-        if let Some(eye) = self.mine_eye.get() {
-            return Ok(eye);
-        }
-        let eye = self.shared.mine_eye.get(mine_farm::Eye::load)?;
-        Ok(self.mine_eye.get_or_init(|| eye))
-    }
-
     pub(crate) fn reach(&self) -> MutexGuard<'_, Reach> {
         self.shared
             .reach
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(crate) fn is_on(&self, id: &str) -> bool {
-        let state = &self.shared.lock().state;
-        state
-            .feature(id)
-            .is_some_and(|index| state.slots[index].enabled && !state.features[index].is_over())
-    }
-
-    // Whether what a resting feature waits for should be there by now.
-    pub(crate) fn is_due(&self, id: &str) -> bool {
-        let state = &self.shared.lock().state;
-        state
-            .feature(id)
-            .is_some_and(|index| state.due_for(index).is_some())
     }
 
     pub fn roblox(&self) -> &dyn Window {
@@ -1536,19 +1435,6 @@ impl Context {
         self.shared.update(State::take_equip_due)
     }
 
-    // Whether another feature is on that can use the time. If so, end the run. It starts again then.
-    pub fn rest(&self, duration: Duration) -> bool {
-        let until = Instant::now() + duration;
-        self.shared
-            .update(|state| state.rest(self.run.feature, until))
-    }
-
-    // Turns this feature off, because it is finished, and another one on. The run has to end after this.
-    pub fn hand_on(&self, next: Option<&str>) {
-        self.shared
-            .update(|state| state.hand_on(self.run.feature, next));
-    }
-
     pub fn choice(&self) -> usize {
         let run = self.run;
         self.shared.lock().state.slots[run.feature].targets[run.target].choice
@@ -1644,8 +1530,6 @@ pub fn start(
         recorder: Arc::new(recorder),
         player_input: Mutex::new(Instant::now()),
         detector: Kept(Mutex::new(None)),
-        eye: Kept(Mutex::new(None)),
-        mine_eye: Kept(Mutex::new(None)),
         reach: Mutex::new(Reach::default()),
         inner: Mutex::new(Inner {
             state: State::new(features, &saved),
@@ -1857,8 +1741,6 @@ pub(crate) mod tests {
         id: "farm",
         name: "Farm",
         hotkey: Hotkey::F10,
-        ends: None,
-        hands_over: false,
         targets: &[CATCH],
     };
 
@@ -1913,8 +1795,6 @@ pub(crate) mod tests {
             recorder: Arc::new(Recorder::new(reports, String::new(), None).expect("a recorder")),
             player_input: Mutex::new(Instant::now()),
             detector: Kept(Mutex::new(None)),
-            eye: Kept(Mutex::new(None)),
-            mine_eye: Kept(Mutex::new(None)),
             reach: Mutex::new(Reach::default()),
             inner: Mutex::new(Inner {
                 state: State::new(features, &Saved::default()),
@@ -1961,28 +1841,21 @@ pub(crate) mod tests {
     fn with_models(features: &'static [Feature]) -> Arc<Shared> {
         let shared = shared(features);
         shared.detector.get(Detector::load).expect("a model");
-        shared.eye.get(Eye::load).expect("a model");
         shared
     }
 
-    fn kept_models(shared: &Shared) -> [bool; 2] {
-        [
-            hold(&shared.detector.0).is_some(),
-            hold(&shared.eye.0).is_some(),
-        ]
+    fn keeps_model(shared: &Shared) -> bool {
+        hold(&shared.detector.0).is_some()
     }
 
     #[test]
     fn a_new_run_uses_the_models_that_are_already_loaded() {
         let shared = with_models(FEATURES);
         let detector = hold(&shared.detector.0).clone().expect("a kept model");
-        let eye = hold(&shared.eye.0).clone().expect("a kept model");
         let window = Box::new(Roblox { handle: 0 });
         let context = Context::new(Signal(Cancel::default()), window, shared, FIRST);
         let used = context.detector().ok().expect("a model");
         assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
-        let used = context.eye().ok().expect("a model");
-        assert!(std::ptr::eq(used, Arc::as_ptr(&eye)));
     }
 
     #[test]
@@ -1991,82 +1864,41 @@ pub(crate) mod tests {
         let much_later = || Instant::now() + MODELS_KEPT;
         shared.toggle("farm");
         shared.forget_unused_models(much_later());
-        assert_eq!(kept_models(&shared), [true; 2], "a feature is on");
+        assert!(keeps_model(&shared), "a feature is on");
         shared.toggle("farm");
         shared.forget_unused_models(Instant::now());
-        assert_eq!(kept_models(&shared), [true; 2], "it was on a moment ago");
+        assert!(keeps_model(&shared), "it was on a moment ago");
         shared.forget_unused_models(much_later());
-        assert_eq!(kept_models(&shared), [false; 2]);
+        assert!(!keeps_model(&shared));
     }
 
     #[test]
     fn a_failed_run_loads_the_models_again_next_time() {
         let shared = with_models(FAILS);
         run_on(&shared, FAILS);
-        assert_eq!(kept_models(&shared), [false; 2]);
+        assert!(!keeps_model(&shared));
     }
 
     #[test]
     fn the_card_never_shows_a_moment_without_a_running_feature_between_two_runs() {
         use FeatureState::{Off, Paused, Running};
-        let mut state = State::new(
-            &[
-                FARM,
-                Feature {
-                    id: "chests",
-                    ..FARM
-                },
-            ],
-            &Saved::default(),
-        );
+        const TRAIN: Feature = Feature {
+            id: "train",
+            ..FARM
+        };
+        let mut state = State::new(&[FARM, TRAIN], &Saved::default());
         state.roblox = RobloxState::Focused;
         let shown = |state: &State| [state.feature_state(0), state.feature_state(1)];
         state.toggle(0);
         state.toggle(1);
-        let chests = state.claim().expect("a run");
+        let train = state.claim().expect("a run");
         assert_eq!(shown(&state), [Paused, Running]);
-        state.rest(1, Instant::now() + Duration::from_mins(20));
-        state.finish(chests, None);
-        assert_eq!(shown(&state), [Running, Paused], "before the farm starts");
-        let farm = state.claim().expect("a run");
-        assert_eq!(shown(&state), [Running, Paused]);
-        state.toggle(0);
-        assert_eq!(shown(&state), [Off, Running], "while the farm still ends");
-        state.finish(farm, None);
-        assert_eq!(shown(&state), [Off, Running]);
-    }
-
-    #[test]
-    fn a_resting_feature_leaves_the_game_to_another_one_until_it_is_time() {
-        const CHESTS: Feature = Feature {
-            id: "chests",
-            hotkey: Hotkey::F8,
-            ..FARM
-        };
-        const HANDS_OVER: Feature = Feature {
-            hands_over: true,
-            ..FARM
-        };
-        let mut state = State::new(&[FARM, CHESTS], &Saved::default());
-        state.roblox = RobloxState::Focused;
         state.toggle(1);
-        let chests = state.claim().expect("a run");
-        let later = Instant::now() + Duration::from_mins(20);
-        assert!(!state.rest(1, later), "nobody else is on");
-        state.toggle(0);
-        assert!(state.rest(1, later));
-        state.finish(chests, None);
-        let farm = state.claim().expect("a run");
-        assert_eq!(farm.feature, 0);
-        assert!(!state.should_stop(state.pick()));
-        state.slots[1].rests_until = Some(Instant::now());
-        assert!(state.should_stop(state.pick()), "it is time");
-        state.features = &[HANDS_OVER, CHESTS];
-        assert!(!state.should_stop(state.pick()), "it ends by itself");
-        state.slots[1].rests_until = Instant::now().checked_sub(HAND_OVER_TIMEOUT);
-        assert!(state.should_stop(state.pick()), "it never did");
-        state.finish(farm, None);
-        assert_eq!(state.claim().expect("a run").feature, 1);
+        assert_eq!(shown(&state), [Running, Off], "while the other still ends");
+        state.finish(train, None);
+        assert_eq!(shown(&state), [Running, Off], "before the farm starts");
+        assert_eq!(state.claim(), Some(FIRST));
+        assert_eq!(shown(&state), [Running, Off]);
     }
 
     #[test]
@@ -2086,28 +1918,6 @@ pub(crate) mod tests {
             state.see(RobloxState::Elsewhere, Some(7));
             state.should_stop(state.pick())
         }));
-    }
-
-    #[test]
-    fn a_feature_whose_event_is_over_is_gone() {
-        const OVER: Feature = Feature {
-            id: "over",
-            hotkey: Hotkey::F8,
-            ends: Some(Duration::ZERO),
-            ..FARM
-        };
-        let mut state = State::new(&[FARM, OVER], &Saved::default());
-        state.roblox = RobloxState::Focused;
-        state.press(Hotkey::F8);
-        state.slots[1].enabled = true;
-        assert_eq!(state.claim(), None);
-        let rows = state.snapshot().features;
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), ["farm"]);
-        state.slots[0].hotkey = Hotkey::F8;
-        state.refresh_taken();
-        assert!(!state.slots[0].taken);
-        state.press(Hotkey::F8);
-        assert_eq!(state.claim().expect("a run").feature, 0);
     }
 
     #[test]
@@ -2587,7 +2397,7 @@ pub(crate) mod tests {
     #[test]
     fn a_settings_file_with_the_ended_event_features_keeps_every_other_choice() {
         let saved = Saved::parse(
-            r#"{"hotkeys":{"auto-train":119,"auto-catch":{"modifiers":{"ctrl":true},"key":77},"present-farm":116},"has_ordered_hotkeys":true,"choices":{"mystery-farm":"Snow"},"targets":{"auto-catch":"peppermint-farm"},"equip_every":10}"#,
+            r#"{"hotkeys":{"auto-train":119,"auto-catch":{"modifiers":{"ctrl":true},"key":77},"present-farm":116,"chest-farm":115,"mine-farm":116},"has_ordered_hotkeys":true,"choices":{"mystery-farm":"Snow","mine-farm":"Chest farm"},"targets":{"auto-catch":"peppermint-farm"},"equip_every":10}"#,
         )
         .expect("parses");
         let state = State::new(ALL, &saved);
@@ -2603,7 +2413,10 @@ pub(crate) mod tests {
         let stored = state.saved();
         assert_eq!(stored.choices["mystery-farm"], "Snow");
         assert_eq!(stored.equip_every, 10);
-        assert!(!stored.hotkeys.contains_key("present-farm"));
+        for ended in ["present-farm", "chest-farm", "mine-farm"] {
+            assert!(!stored.hotkeys.contains_key(ended), "{ended}");
+        }
+        assert!(!stored.choices.contains_key("mine-farm"));
         assert_eq!(stored.targets["auto-catch"], "mystery-farm");
         assert!(!state.snapshot().are_hotkeys_reset);
     }
@@ -2854,44 +2667,13 @@ pub(crate) mod tests {
 
     #[test]
     fn the_list_of_one_feature_holds_no_other_feature_back() {
-        for menu in [Menu::Targets, Menu::Next] {
-            let mut state = State::new(FEATURES, &Saved::default());
-            state.roblox = RobloxState::Focused;
-            state.show(Some(menu));
-            state.toggle(0);
-            assert_eq!(state.claim(), Some(FIRST));
-            assert_eq!(state.menu, None);
-            assert!(!state.should_stop(state.pick()));
-        }
-    }
-
-    #[test]
-    fn a_finished_feature_turns_itself_off_and_the_next_one_on() {
-        const NEXT: Feature = Feature {
-            id: "next",
-            hotkey: Hotkey::F8,
-            ..FARM
-        };
-        const NEXT_RUN: Run = Run {
-            feature: 1,
-            target: 0,
-        };
-        let on = |state: &State| [state.slots[0].enabled, state.slots[1].enabled];
-        let mut state = State::new(&[FARM, NEXT], &Saved::default());
+        let mut state = State::new(FEATURES, &Saved::default());
         state.roblox = RobloxState::Focused;
+        state.show(Some(Menu::Targets));
         state.toggle(0);
         assert_eq!(state.claim(), Some(FIRST));
-        state.hand_on(0, Some("next"));
-        state.finish(FIRST, None);
-        assert_eq!(on(&state), [false, true]);
-        assert_eq!(state.slots[0].ending, None);
-        assert_eq!(state.claim(), Some(NEXT_RUN));
-        // One that is on already stays on.
-        state.toggle(0);
-        state.hand_on(0, Some("next"));
-        assert_eq!(on(&state), [false, true]);
-        state.hand_on(1, None);
-        assert_eq!(on(&state), [false, false]);
+        assert_eq!(state.menu, None);
+        assert!(!state.should_stop(state.pick()));
     }
 
     #[test]

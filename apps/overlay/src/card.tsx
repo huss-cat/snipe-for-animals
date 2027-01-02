@@ -10,7 +10,6 @@ import {
   type FeatureSnapshot,
   formatCount,
   isBusy,
-  picksNext,
   type Snapshot,
   type Stats,
   statCards,
@@ -66,20 +65,6 @@ function TargetPicker({ feature, open }: { feature: FeatureSnapshot; open: boole
       )}
     </>
   );
-}
-
-function NextPicker({ feature, open }: { feature: FeatureSnapshot; open: boolean }) {
-  const target = feature.targets[feature.target];
-  return target ? (
-    <ZoneGrid
-      name={`card-${target.id}`}
-      label={target.choiceName}
-      zones={target.choices}
-      chosen={target.choice}
-      open={open}
-      onChoose={(choice) => void invoke("choose", { id: target.id, choice })}
-    />
-  ) : null;
 }
 
 function StatList({ stats, statsKey }: { stats: Stats | null; statsKey: string | undefined }) {
@@ -140,7 +125,6 @@ export function Card({
 }) {
   const busy = isBusy(snapshot);
   const aimed = snapshot.features.find((feature) => feature.targets.length > 1);
-  const ending = snapshot.features.find((feature) => picksNext(feature.targets[feature.target]));
   const { update } = snapshot;
   const installing = update.state === "installing";
   return (
@@ -180,7 +164,6 @@ export function Card({
             ))}
           </div>
           {aimed && <TargetPicker feature={aimed} open={snapshot.settings.open === "targets"} />}
-          {ending && <NextPicker feature={ending} open={snapshot.settings.open === "next"} />}
           <StatList stats={stats} statsKey={statsKey} />
           <Bottom snapshot={snapshot} />
         </>

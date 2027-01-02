@@ -2,7 +2,8 @@ use std::fmt;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wda_core::win::input as native;
-pub use wda_core::win::input::{MouseButton, release_held};
+use wda_core::win::input::MouseButton;
+pub use wda_core::win::input::release_held;
 use wda_core::win::session::{Held, InputError, InputSession};
 use wda_core::{Result, path};
 
@@ -14,34 +15,28 @@ use wda_core::{Result, path};
 )]
 pub enum Key {
     A = 0x41,
-    D = 0x44,
     E = 0x45,
     Q = 0x51,
     R = 0x52,
     S = 0x53,
     W = 0x57,
-    One = 0x31,
     Enter = 0x0d,
     Escape = 0x1b,
-    Space = 0x20,
     Shift = 0x10,
     F10 = 0x79,
     F11 = 0x7a,
 }
 
 impl Key {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 11] = [
         Self::A,
-        Self::D,
         Self::E,
         Self::Q,
         Self::R,
         Self::S,
         Self::W,
-        Self::One,
         Self::Enter,
         Self::Escape,
-        Self::Space,
         Self::Shift,
         Self::F10,
         Self::F11,
@@ -55,7 +50,7 @@ impl Key {
 const KEY_DELAY: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Press {
+enum Press {
     Key(Key),
     Button(MouseButton),
 }
@@ -72,62 +67,22 @@ impl Press {
     }
 }
 
-// Keys and buttons that are down until this is dropped.
-pub struct Hold<'gate, G: Gate> {
-    gate: &'gate G,
-    held: Held<'gate>,
-    down: Vec<Press>,
-}
-
-impl<'gate, G: Gate> Hold<'gate, G> {
-    pub fn nothing(gate: &'gate G) -> std::result::Result<Self, G::Error> {
-        Ok(Self {
-            gate,
-            held: gate.session().hold(&[])?,
-            down: Vec::new(),
-        })
+// The key or button is down until the result is dropped.
+#[track_caller]
+fn press<G: Gate>(gate: &G, press: Press) -> std::result::Result<Held<'_>, G::Error> {
+    let mut held = gate.session().hold(&[])?;
+    if let Press::Button(_) = press {
+        gate.point_at_window()?;
     }
-
-    #[track_caller]
-    pub fn new(gate: &'gate G, wanted: &[Press]) -> std::result::Result<Self, G::Error> {
-        let mut hold = Self::nothing(gate)?;
-        hold.change_to(wanted)?;
-        Ok(hold)
-    }
-
-    // What is held already stays down, and everything else goes up.
-    #[track_caller]
-    pub fn change_to(&mut self, wanted: &[Press]) -> std::result::Result<(), G::Error> {
-        self.down.retain(|press| wanted.contains(press));
-        self.held.change_to(&natives(&self.down))?;
-        for &press in wanted {
-            if self.down.contains(&press) {
-                continue;
-            }
-            if let Press::Button(_) = press {
-                self.gate.point_at_window()?;
-            }
-            let down = [&self.down[..], &[press]].concat();
-            self.gate.send(|_| {
-                // Roblox ignores a key-down for a key it still counts as held, and the last key-up
-                // may have gone to another window if Roblox lost focus while the key was held.
-                if let Press::Key(key) = press {
-                    native::key(key.vk(), false, false)?;
-                }
-                self.held.change_to(&natives(&down))
-            })?;
-            self.down = down;
+    gate.send(|_| {
+        // Roblox ignores a key-down for a key it still counts as held, and the last key-up
+        // may have gone to another window if Roblox lost focus while the key was held.
+        if let Press::Key(key) = press {
+            native::key(key.vk(), false, false)?;
         }
-        Ok(())
-    }
-
-    pub fn release(self) -> std::result::Result<(), G::Error> {
-        Ok(self.held.release()?)
-    }
-}
-
-fn natives(presses: &[Press]) -> Vec<native::Press> {
-    presses.iter().map(|press| press.native()).collect()
+        held.change_to(&[press.native()])
+    })?;
+    Ok(held)
 }
 
 pub trait Gate {
@@ -167,10 +122,10 @@ pub fn hold<G: Gate, T>(
     key: Key,
     body: impl FnOnce() -> std::result::Result<T, G::Error>,
 ) -> std::result::Result<T, G::Error> {
-    let hold = Hold::new(gate, &[Press::Key(key)])?;
+    let held = press(gate, Press::Key(key))?;
     sleep(KEY_DELAY);
     let result = body();
-    let released = hold.release();
+    let released = held.release();
     let value = result?;
     released?;
     sleep(KEY_DELAY);
@@ -258,35 +213,11 @@ pub fn move_along<G: Gate>(gate: &G, path: &[Point]) -> std::result::Result<(), 
     jump(gate, last)
 }
 
-// One step of at most so many pixels, for a pointer that follows something. Returns whether it got there.
-#[track_caller]
-pub fn move_toward<G: Gate>(
-    gate: &G,
-    target: Point,
-    most: f64,
-) -> std::result::Result<bool, G::Error> {
-    let from = Point::cursor()?;
-    let far = from.distance_to(target);
-    if far <= most {
-        jump(gate, target)?;
-        return Ok(true);
-    }
-    let share = most / far;
-    jump(
-        gate,
-        Point::new(
-            from.x + (target.x - from.x) * share,
-            from.y + (target.y - from.y) * share,
-        ),
-    )?;
-    Ok(false)
-}
-
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
-    let press = Hold::new(gate, &[Press::Button(MouseButton::Left)])?;
+    let held = press(gate, Press::Button(MouseButton::Left))?;
     sleep(CLICK_HOLD);
-    press.release()
+    Ok(held.release()?)
 }
 
 #[track_caller]
@@ -373,7 +304,7 @@ mod tests {
     fn no_button_goes_down_on_another_window() {
         let gate = Covered::new();
         for button in [MouseButton::Left, MouseButton::Right] {
-            assert!(Hold::new(&gate, &[Press::Button(button)]).is_err());
+            assert!(press(&gate, Press::Button(button)).is_err());
         }
         assert!(click(&gate).is_err());
         assert_eq!(gate.steps.take(), ["pointed"; 3]);
@@ -382,7 +313,7 @@ mod tests {
     #[test]
     fn a_key_goes_down_wherever_the_pointer_is() {
         let gate = Covered::new();
-        assert!(Hold::new(&gate, &[Press::Key(Key::W)]).is_err());
+        assert!(press(&gate, Press::Key(Key::W)).is_err());
         assert_eq!(gate.steps.take(), ["sent"]);
     }
 }
