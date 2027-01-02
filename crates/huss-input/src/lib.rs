@@ -209,15 +209,13 @@ const FRAME: Duration = Duration::from_millis(8);
 const CLICK_HOLD: Duration = Duration::from_millis(15);
 const WOBBLE: f64 = 0.25;
 
-fn points(path: Vec<(i32, i32)>) -> Vec<Point> {
-    path.into_iter()
-        .map(|(x, y)| Point::new(x.into(), y.into()))
-        .collect()
-}
-
 pub fn human_to(to: Point) -> Result<Vec<Point>> {
     let from = Point::cursor()?;
-    Ok(points(path::human((from.x, from.y), (to.x, to.y), WOBBLE)?))
+    let path = path::human((from.x, from.y), (to.x, to.y), WOBBLE)?;
+    Ok(path
+        .into_iter()
+        .map(|(x, y)| Point::new(x.into(), y.into()))
+        .collect())
 }
 
 #[track_caller]
@@ -258,13 +256,6 @@ pub fn move_along<G: Gate>(gate: &G, path: &[Point]) -> std::result::Result<(), 
         }
     }
     jump(gate, last)
-}
-
-#[track_caller]
-pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::Error> {
-    let from = Point::cursor()?;
-    let line = path::line((from.x, from.y), (target.x, target.y))?;
-    move_along(gate, &points(line))
 }
 
 // One step of at most so many pixels, for a pointer that follows something. Returns whether it got there.
