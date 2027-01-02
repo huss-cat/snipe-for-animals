@@ -688,7 +688,8 @@ mod tests {
     fn the_one_animal_missing_at_the_end_of_the_list_is_found() {
         let frame = load("index-end.jpg");
         let window = find(&frame).expect("the index");
-        let names = animals_of(AREAS.len() - 1);
+        let subzero = AREAS.iter().position(|&zone| zone == "Subzero");
+        let names = animals_of(subzero.expect("Subzero"));
         let points: Vec<f64> = (4..names.len())
             .map(|place| {
                 window
@@ -753,7 +754,7 @@ mod tests {
     fn every_mystery_you_have_is_read_as_yours() {
         for (name, first, places) in [
             ("index-mystery-top.png", 1, 0..8),
-            ("index-mystery-end.png", -2, 12..MYSTERIES.len()),
+            ("index-mystery-end.png", -2, 12..19),
         ] {
             for frame in at_sizes(name) {
                 let window = find(&frame).expect("the index");

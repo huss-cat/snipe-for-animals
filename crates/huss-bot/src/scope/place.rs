@@ -163,7 +163,7 @@ mod tests {
                 }
             }
             let height = pictures[0][size].height;
-            assert_eq!(best(&sums), AREAS.len() - 1, "{height} high: {sums:?}");
+            assert_eq!(AREAS[best(&sums)], "Subzero", "{height} high: {sums:?}");
         }
     }
 
