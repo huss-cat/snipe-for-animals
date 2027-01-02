@@ -1624,7 +1624,6 @@ dependencies = [
  "fontdue",
  "hmac",
  "huss-fixtures",
- "image",
  "rand",
  "serde",
  "serde_json",
