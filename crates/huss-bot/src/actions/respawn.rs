@@ -1,12 +1,13 @@
 use super::catch_screen::prompt;
 use super::cutscene::{is_black, shows_bars};
+use super::failed;
 use super::health::shows_health_bar;
 use super::menu::{Menu, menu};
 use super::range::is_scope_open;
 use crate::controller::{Context, Halt, Outcome};
 use huss_input::Key;
 use std::time::Duration;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const ATTEMPTS: u32 = 4;
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -48,7 +49,7 @@ impl Context {
                 return Ok(());
             }
         }
-        Err(Error::new("The character didn't respawn").into())
+        failed("The character didn't respawn")
     }
 
     // The catch can play on over the new character, so a click ends it.
@@ -76,7 +77,7 @@ impl Context {
         if self.wait_until(|frame| Ok(!shows_health_bar(frame)), SPAWN_TIMEOUT)? {
             return Ok(());
         }
-        Err(Error::new("The character never came back after respawning").into())
+        failed("The character never came back after respawning")
     }
 }
 

@@ -1,12 +1,13 @@
 use super::aim::{FLOOR_AIM, Facing};
 use super::chat::is_chat_open;
+use super::failed;
 use super::range::{Entry, is_scope_open};
 use crate::controller::{Context, Halt, Outcome};
 use crate::scope::place::{Reach, usable, votes, zones_on_slider, zoom_target};
 use huss_input::{Key, hold};
 use huss_notifier::game::AREAS;
 use std::time::Duration;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const ZOOM_PER_SECOND: f64 = 0.600;
 const LONG_ENOUGH_TO_AIM: f64 = 0.25;
@@ -207,7 +208,7 @@ impl Context {
         } else {
             reason.into()
         };
-        Err(Error::new(reason).into())
+        failed(reason)
     }
 
     fn aim_at_floor(&self) -> Outcome {
@@ -315,7 +316,7 @@ impl Context {
         if !self.reaches(area)? {
             let (wanted, last) = (AREAS[area], AREAS[self.range_end()?]);
             let error = format!("Your range ends in {last} and doesn't reach {wanted}");
-            return Err(Error::new(error).into());
+            return failed(error);
         }
         self.status(format!("Zooming to {}", AREAS[area]));
         self.travel_to(area)?;

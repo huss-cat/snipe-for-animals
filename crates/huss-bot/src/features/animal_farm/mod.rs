@@ -4,6 +4,7 @@ use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
 use crate::actions::event_popup::shows_event_popup;
+use crate::actions::failed;
 use crate::actions::plot::on_plot;
 use crate::actions::shows_leave;
 use crate::controller::{Context, Halt, Outcome};
@@ -205,7 +206,7 @@ fn run(context: &Context) -> Outcome {
         };
         failures += 1;
         if failures == FAILURES {
-            return Err(wda_core::Error::new(failure).into());
+            return failed(failure);
         }
         context.retry(failure);
         spawn_after_failure(context)?;

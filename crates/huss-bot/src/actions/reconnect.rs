@@ -1,5 +1,6 @@
 use super::catch_screen::is_catch_screen;
 use super::done;
+use super::failed;
 use super::panel::Panel;
 use super::plot::on_plot;
 use super::range::is_range;
@@ -7,7 +8,7 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::disconnect::DisconnectReason;
 use crate::text::{Ink, Region, WHITE_FLOOR, find_word};
 use std::time::Duration;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const PANEL: [u8; 3] = [61, 59, 57];
 const TITLE_SHARE: f64 = 0.25;
@@ -94,7 +95,7 @@ impl Context {
         if self.press(claim_button, |frame| Ok(claim_button(frame)?.is_none()))? {
             return Ok(());
         }
-        Err(Error::new("The Welcome Back popup stayed open after clicking CLAIM").into())
+        failed("The Welcome Back popup stayed open after clicking CLAIM")
     }
 }
 
