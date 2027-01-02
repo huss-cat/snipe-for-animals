@@ -12,10 +12,6 @@ use std::time::{Duration, Instant};
 const GO_WITHIN: Duration = Duration::from_secs(90);
 const SEARCH_FOR: Duration = Duration::from_mins(1);
 
-// The rarities Settings offers a Lucky Snipe for. Each comes only when the game announces it, so
-// the word over it in the announced zone says that it is the announced animal.
-pub const LUCKY_RARITIES: [&str; 2] = ["ASCENDED", "INFINITE"];
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Announced {
     rank: usize,
