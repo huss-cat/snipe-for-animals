@@ -2,6 +2,7 @@ use super::windows_version::Windows;
 use super::{Event, FRAME_WINDOW};
 use crate::controller::{Saved, Snapshot};
 use crate::integrity::Integrity;
+use crate::model::Runner;
 use huss_notifier::Details;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -51,6 +52,7 @@ pub struct Report {
     pub settings: Saved,
     pub client: Option<Rect>,
     pub integrity: Integrity,
+    pub model: Option<Runner>,
 }
 
 pub(super) fn reports(directory: &Path) -> Vec<PathBuf> {
@@ -137,6 +139,7 @@ pub(super) struct About<'a> {
     roblox_client: Option<(i32, i32)>,
     integrity: Integrity,
     ocr_languages: Vec<String>,
+    model: &'a Option<Runner>,
     feature: &'static str,
     trigger: &'a Trigger,
     saved_at_unix_ms: u128,
@@ -153,6 +156,7 @@ impl<'a> About<'a> {
             roblox_client: report.client.map(|client| (client.width, client.height)),
             integrity: report.integrity,
             ocr_languages: ocr::languages().unwrap_or_default(),
+            model: &report.model,
             feature: report.feature,
             trigger: &report.trigger,
             saved_at_unix_ms: saved_at,

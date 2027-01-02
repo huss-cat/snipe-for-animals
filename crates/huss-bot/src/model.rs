@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use wda_core::{Error, Image, Rect, Result};
 use windows::AI::MachineLearning::{
@@ -17,15 +18,24 @@ pub struct Part {
     pub top: f64,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Device {
     Graphics,
     Processor,
 }
 
+// Which device runs a model, and why the graphics card doesn't when it refused.
+#[derive(Debug, Clone, Serialize)]
+pub struct Runner {
+    pub device: Device,
+    pub refused: Option<String>,
+}
+
 pub struct Model {
     session: LearningModelSession,
     io: Mutex<Io>,
+    runner: Runner,
     file: LearningModel,
     width: u32,
     tall: u32,
@@ -144,8 +154,11 @@ fn numbers_of<T>(
 impl Model {
     pub fn load(file: &[u8], width: u32, tall: u32) -> Result<Self> {
         // The graphics card is several times faster, but not every one can run it.
-        Self::load_on(Device::Graphics, file, width, tall)
-            .or_else(|_| Self::load_on(Device::Processor, file, width, tall))
+        Self::load_on(Device::Graphics, file, width, tall).or_else(|refused| {
+            let mut model = Self::load_on(Device::Processor, file, width, tall)?;
+            model.runner.refused = Some(refused.to_string());
+            Ok(model)
+        })
     }
 
     pub fn load_on(device: Device, file: &[u8], width: u32, tall: u32) -> Result<Self> {
@@ -155,10 +168,18 @@ impl Model {
         Ok(Self {
             session,
             io: Mutex::new(io),
+            runner: Runner {
+                device,
+                refused: None,
+            },
             file,
             width,
             tall,
         })
+    }
+
+    pub fn runner(&self) -> &Runner {
+        &self.runner
     }
 
     pub fn about(&self, key: &str) -> Result<String> {

@@ -1,5 +1,5 @@
 use super::view::HEIGHT;
-use crate::model::{Device, Model, Part};
+use crate::model::{Device, Model, Part, Runner};
 use huss_notifier::animals::{ANIMALS, Animal};
 use huss_notifier::game::{AREAS, RARITIES};
 use std::ops::RangeInclusive;
@@ -139,6 +139,10 @@ impl Detector {
             })
             .collect::<Result<_>>()?;
         Ok(Self { model, animals })
+    }
+
+    pub fn runner(&self) -> &Runner {
+        self.model.runner()
     }
 
     pub fn knows(&self, animal: &Animal) -> bool {

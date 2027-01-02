@@ -68,6 +68,11 @@ impl Context {
             return Ok(detector);
         }
         let detector = self.shared.detector.get(Detector::load)?;
+        let runner = detector.runner().clone();
+        self.shared.recorder.event(Event::ModelLoaded {
+            device: runner.device,
+            refused: runner.refused,
+        });
         Ok(self.detector.get_or_init(|| detector))
     }
 
@@ -286,6 +291,10 @@ impl Context {
             settings,
             client: self.window.client().ok(),
             integrity: self.integrity,
+            model: self
+                .detector
+                .get()
+                .map(|detector| detector.runner().clone()),
         });
     }
 
