@@ -1,7 +1,7 @@
 use crate::actions::walk::Place;
 use std::f64::consts::TAU;
-use wda_core::Image;
 use wda_core::shape::{Connect, Mask, find_shapes};
+use wda_core::{Image, Result};
 
 const ROWS: usize = 252;
 // In rows.
@@ -25,7 +25,7 @@ fn is_ring([blue, green, red, _]: [u8; 4]) -> bool {
 }
 
 // The lights are bright discs with an orange ring. The model misses some of them in the dark.
-pub fn lamps(frame: &Image) -> Vec<Place> {
+pub fn lamps(frame: &Image) -> Result<Vec<Place>> {
     let step = f64::from(frame.height) / ROWS as f64;
     let wide = (f64::from(frame.width) / step) as usize;
     let pixel = |x: f64, y: f64| {
@@ -35,16 +35,11 @@ pub fn lamps(frame: &Image) -> Vec<Place> {
             frame.pixel(along(x, frame.width), along(y, frame.height))
         })
     };
-    let looks = Image {
-        width: wide as u32,
-        height: ROWS as u32,
-        data: (0..wide * ROWS)
-            .filter_map(|at| pixel((at % wide) as f64 + 0.5, (at / wide) as f64 + 0.5))
-            .flatten()
-            .collect(),
-    };
+    let lit = Mask::from_fn(wide as u32, ROWS as u32, |x, y| {
+        pixel(f64::from(x) + 0.5, f64::from(y) + 0.5).is_some_and(is_lit)
+    })?;
     let mut lamps = Vec::new();
-    for spot in find_shapes(&Mask::of(&looks, is_lit), Connect::Sides) {
+    for spot in find_shapes(&lit, Connect::Sides) {
         let [left, top, right, bottom] = [
             spot.bounds.x,
             spot.bounds.y,
@@ -74,5 +69,5 @@ pub fn lamps(frame: &Image) -> Vec<Place> {
             lamps.push(((x - wide as f64 / 2.0) / rows, y / rows - 0.5));
         }
     }
-    lamps
+    Ok(lamps)
 }

@@ -60,7 +60,7 @@ impl Eye {
                 _ => {}
             }
         }
-        for lamp in lamps(frame) {
+        for lamp in lamps(frame)? {
             let is_same = |&(x, y): &Place| (x - lamp.0).hypot(y - lamp.1) < SAME_LIGHT;
             if !view.lights.iter().any(is_same) {
                 view.lights.push(lamp);
