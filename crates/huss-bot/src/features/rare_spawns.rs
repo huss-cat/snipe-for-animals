@@ -136,7 +136,7 @@ pub fn catch_announced(context: &Context, entry: Entry) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
 
     fn spawn(rarity: &str, animal: &str, zone: &str) -> Spawn {
         Spawn {

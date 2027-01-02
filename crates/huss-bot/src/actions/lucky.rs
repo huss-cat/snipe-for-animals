@@ -345,7 +345,7 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, Offline, playing};
+    use crate::controller::testing::{Cue, Offline, playing};
     use huss_fixtures::{at_sizes, load};
 
     const ON: &str = "lucky-on.jpg";

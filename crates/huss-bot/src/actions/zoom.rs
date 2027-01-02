@@ -334,7 +334,7 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::{Cue, offline, playing};
+    use crate::controller::testing::{Cue, offline, playing};
     use wda_core::win::input::Press;
     use wda_core::win::session::Input;
 
