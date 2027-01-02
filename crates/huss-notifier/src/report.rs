@@ -43,7 +43,7 @@ struct Body<'a> {
     zone: &'a str,
 }
 
-pub(crate) fn agent() -> Agent {
+pub fn agent() -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)

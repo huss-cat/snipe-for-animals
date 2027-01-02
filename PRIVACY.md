@@ -10,6 +10,7 @@ Huss sends nothing about your Roblox account. No report carries an account name,
 - **Discord.** The server passes spawn alerts, spawn pictures and problem reports on to Discord. Spawn alerts go to the Huss Discord server. Spawn pictures and problem reports go to channels that the Huss developers read.
 - **Cloudflare** carries every request to the server, from your IP address, and handles it as it handles any request.
 - **GitHub** hosts the update files and installers.
+- **Roblox** answers with the list of public servers when Huss opens the game again.
 
 ## What stays on your PC
 
@@ -19,7 +20,7 @@ Huss sends nothing about your Roblox account. No report carries an account name,
 
 ## Copies that send nothing
 
-The installers from [huss.cat](https://huss.cat) and the GitHub releases are built with the report key. A copy built without it, such as one you build from this repository, doesn't watch for rare spawns, doesn't report them, doesn't open the connection that counts who is online, and doesn't send problem reports. A copy of Huss run with `bun run dev` sends no problem reports either.
+The installers from [huss.cat](https://huss.cat) and the GitHub releases are built with the report key. A copy built without it, such as one you build from this repository, doesn't watch for rare spawns, doesn't report them, doesn't open the connection that counts who is online, and doesn't send problem reports. It still asks Roblox for the [public servers](#public-servers). A copy of Huss run with `bun run dev` sends no problem reports either.
 
 ## Rare spawn reports
 
@@ -75,9 +76,17 @@ A copy that sends no problem reports saves one in `%APPDATA%\com.huss.overlay\re
 
 **What:** Huss asks `https://api.huss.cat/updates/latest.json` for the newest version, and Huss Notifier asks `https://api.huss.cat/updates/notifier-latest.json`. The server answers with the file from the newest GitHub release. When there is a newer version, the app downloads it from GitHub and checks its signature before it installs it. A request for an update carries nothing about you or your game.
 
+## Public servers
+
+**Who sends it:** Huss only.
+
+**When:** when Huss opens the game again, after a crash, a lost connection or **Rejoin every**.
+
+**What:** Huss asks `https://games.roblox.com` for the public servers of Snipe For Animals, to join one with few players. The request carries no account, cookie or Roblox name. Roblox sees your IP address, as it does when you play. Huss keeps the list and the last 10 servers it picked in memory only.
+
 ## Your IP address
 
-Every request reaches the server from your IP address. The Huss server uses the address only to limit how much one network can send. For that it keeps a keyed hash of the address, never the address itself. It keeps the hash for at most an hour, or for as long as the online connection stays open. For IPv6, the network is the first half of the address (its /64). The server code doesn't log the address.
+Every request to the Huss server comes from your IP address. The Huss server uses the address only to limit how much one network can send. For that it keeps a keyed hash of the address, never the address itself. It keeps the hash for at most an hour, or for as long as the online connection stays open. For IPv6, the network is the first half of the address (its /64). The server code doesn't log the address.
 
 ## What the server keeps
 
