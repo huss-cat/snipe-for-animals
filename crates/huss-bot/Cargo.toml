@@ -33,3 +33,4 @@ zip.workspace = true
 
 [dev-dependencies]
 huss-fixtures.workspace = true
+wda-core = { workspace = true, features = ["fake"] }

@@ -117,7 +117,7 @@ fn lines_in(
     let page = ink_of(&frame.crop(area)?, ink).to_image();
     let mut lines = Vec::new();
     for scale in scales {
-        lines.extend(recognize(&page, scale)?.lines);
+        lines.extend(ocr::recognize(&page, None, scale)?.lines);
     }
     Ok(lines)
 }
@@ -140,13 +140,17 @@ fn read_region<T>(
     }
     let page = ink.to_image();
     for &ocr_height in region.ocr_heights {
-        let result = recognize(&page, ocr_height / f64::from(page.height))?;
+        let result = ocr::recognize(&page, None, ocr_height / f64::from(page.height))?;
         if let Some(found) = select(&result, area.x, area.y) {
             return Ok(Some(found));
         }
     }
     for line in lines {
-        let result = recognize(&page.crop(line)?, LINE_OCR_HEIGHT / f64::from(line.height))?;
+        let result = ocr::recognize(
+            &page.crop(line)?,
+            None,
+            LINE_OCR_HEIGHT / f64::from(line.height),
+        )?;
         if let Some(found) = select(&result, area.x + line.x, area.y + line.y) {
             return Ok(Some(found));
         }
@@ -165,17 +169,9 @@ fn is_scripted() -> bool {
 }
 
 pub(crate) fn read_all(image: &Image) -> wda_core::Result<String> {
-    let result = recognize(image, 1.0)?;
+    let result = ocr::recognize(image, None, 1.0)?;
     let words = result.lines.iter().flat_map(|line| &line.words);
     Ok(words.map(|word| word.text.as_str()).collect())
-}
-
-fn recognize(crop: &Image, scale: f64) -> wda_core::Result<OcrResult> {
-    #[cfg(test)]
-    if let Some(read) = scripted::next() {
-        return read;
-    }
-    ocr::recognize(crop, None, scale)
 }
 
 pub(crate) fn letters(text: &str) -> String {
@@ -259,9 +255,9 @@ fn resembles(read: &str, word: &str) -> bool {
 #[cfg(test)]
 pub(crate) mod scripted {
     use std::cell::RefCell;
-    use std::collections::VecDeque;
-    use wda_core::Error;
+    use wda_core::win::fake::{Attached, FakeDesktop};
     use wda_core::win::ocr::{OcrLine, OcrResult, OcrWord};
+    use wda_core::{Error, Image};
 
     #[derive(Clone, Copy)]
     pub(crate) enum Read {
@@ -274,20 +270,35 @@ pub(crate) mod scripted {
     pub(crate) const WORD_CENTER: (i32, i32) = (20, 15);
 
     thread_local! {
-        static READS: RefCell<VecDeque<Read>> = const { RefCell::new(VecDeque::new()) };
+        static DESKTOP: RefCell<Option<(FakeDesktop, Attached)>> = const { RefCell::new(None) };
     }
 
     pub(crate) fn reads(reads: &[Read]) {
-        READS.set(reads.iter().copied().collect());
+        let desktop = attach();
+        for &read in reads {
+            desktop.answer_ocr(answer(read));
+        }
     }
 
     pub(crate) fn left() -> usize {
-        READS.with_borrow(VecDeque::len)
+        DESKTOP.with_borrow(|desktop| {
+            desktop
+                .as_ref()
+                .map_or(0, |(desktop, _)| desktop.ocr_answers_left())
+        })
     }
 
-    pub(super) fn next() -> Option<wda_core::Result<OcrResult>> {
-        let lines = match READS.with_borrow_mut(VecDeque::pop_front)? {
-            Read::Fail => return Some(Err(Error::new(FAILURE))),
+    fn attach() -> FakeDesktop {
+        // A guard puts back what was attached before it, so the last one has to go first.
+        DESKTOP.take();
+        let desktop = FakeDesktop::new(Image::filled(1, 1, [0, 0, 0, 255]));
+        DESKTOP.set(Some((desktop.clone(), desktop.attach())));
+        desktop
+    }
+
+    fn answer(read: Read) -> wda_core::Result<OcrResult> {
+        let lines = match read {
+            Read::Fail => return Err(Error::new(FAILURE)),
             Read::Miss => Vec::new(),
             Read::Word(text) => vec![OcrLine {
                 text: text.to_owned(),
@@ -298,12 +309,12 @@ pub(crate) mod scripted {
                 bounds: [10.0, 10.0, 20.0, 10.0],
             }],
         };
-        Some(Ok(OcrResult {
+        Ok(OcrResult {
             text: String::new(),
             lines,
             angle: None,
             language: String::new(),
-        }))
+        })
     }
 }
 
