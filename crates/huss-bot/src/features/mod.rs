@@ -1,9 +1,9 @@
-use crate::actions::Entry;
+use crate::actions::{Entry, failed};
 use crate::controller::{Context, Outcome};
 use crate::hotkey::Hotkey;
 use crate::recorder::Trigger;
 use serde::Serialize;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 mod animal_farm;
 mod auto_train;
@@ -66,7 +66,7 @@ fn farm(context: &Context, mut snipe: impl FnMut() -> Outcome<bool>) -> Outcome 
         }
         misses += 1;
         if misses == ATTEMPTS || context.signal.is_aborted() {
-            return Err(Error::new(NO_CATCH).into());
+            return failed(NO_CATCH);
         }
         context.status(format!("{NO_CATCH}. Trying again"));
         context.save_report(Trigger::Retried {

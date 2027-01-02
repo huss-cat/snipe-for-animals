@@ -1,4 +1,5 @@
 use super::cutscene::{is_black, shows_bars};
+use super::failed;
 use super::health::shows_health_bar;
 use super::lucky::Lucky;
 use super::plot::on_plot;
@@ -7,7 +8,7 @@ use crate::text::{Ink, Region, find_word};
 use huss_input::{Key, hold, tap};
 use std::ops::Range;
 use std::time::Duration;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const SHOOT_AN_ANIMAL: Region = Region {
     left: 0.1,
@@ -265,7 +266,7 @@ impl Context {
             self.retry(NEVER_IN_RANGE);
             self.respawn()?;
         }
-        Err(Error::new(NEVER_IN_RANGE).into())
+        failed(NEVER_IN_RANGE)
     }
 
     pub fn leave_range(&self) -> Outcome<bool> {
