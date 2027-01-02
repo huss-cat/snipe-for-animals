@@ -19,7 +19,10 @@ use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wda_core::win::hooks;
 use wda_core::win::stream::{Frame, StreamOptions, WindowStream};
-use wda_core::win::window;
+use wda_core::win::{
+    record::{RecordOptions, Recording, Source},
+    window,
+};
 use wda_core::{Error, Image, Rect, Result};
 
 const USAGE: &str =
@@ -36,13 +39,14 @@ const USAGE: &str =
   pictures=1    how many pictures with catches=0, half a second apart, for zones
   first=0       first zone, for zones
   samples=DIR   keep a picture of every animal shot in a folder with its name, for zones
-  out=target/soak  folder for the log and the frames around a problem.
+  out=target/soak  folder for the log, a video of the run and the frames around a problem.
                 A file named stop in it ends the run";
 const KEPT: Duration = Duration::from_secs(40);
 const FRAME_GAP: Duration = Duration::from_millis(150);
 const STUCK: Duration = Duration::from_secs(120);
 const WRONG_ZONE: &str = "Wrong catch";
 const FRAME_WIDTH: u32 = 960;
+const VIDEO_FPS: u32 = 10;
 const PICTURE_GAP: Duration = Duration::from_millis(500);
 const ANNOUNCE_EVERY: Duration = Duration::from_mins(3);
 const TURN: f64 = 0.03;
@@ -332,6 +336,7 @@ struct Log {
     has_ended: bool,
     frames: VecDeque<(Instant, Vec<u8>)>,
     travel: Travel,
+    video: Option<Recording>,
 }
 
 impl Log {
@@ -434,6 +439,9 @@ impl Log {
             ));
         }
         self.say(&self.travel.line());
+        if let Some(Err(error)) = self.video.take().map(|video| video.stop()) {
+            self.say(&format!("The video ended early: {error}"));
+        }
         self.say(&format!("{} problems", self.problems.len()));
     }
 }
@@ -448,8 +456,33 @@ fn record_frames(log: &Arc<Mutex<Log>>) {
     });
 }
 
+// A recording ends with its window, so each Roblox gets its own, named after the time in the log.
+fn film(log: &Mutex<Log>, handle: isize) {
+    let (started, folder) = {
+        let log = lock(log);
+        (log.started, log.folder.clone())
+    };
+    let millis = started.elapsed().as_millis();
+    let source = Source::Window {
+        handle,
+        region: None,
+    };
+    let options = RecordOptions {
+        fps: VIDEO_FPS,
+        overwrite: true,
+        ..RecordOptions::default()
+    };
+    let video = Recording::start(folder.join(format!("{millis:08}.mp4")), source, options);
+    let mut log = lock(log);
+    match video {
+        Ok(video) => log.video = Some(video),
+        Err(error) => log.say(&format!("No video: {error}")),
+    }
+}
+
 fn follow_window(log: &Mutex<Log>) -> Result<()> {
     let handle = huss_notifier::roblox::find()?;
+    film(log, handle);
     let stream = WindowStream::start(handle, StreamOptions::default())?;
     let mut frame = Frame::empty();
     while window::exists(handle) {
@@ -625,6 +658,7 @@ fn run(args: &Args) -> Result<bool> {
         has_ended: false,
         frames: VecDeque::new(),
         travel: Travel::default(),
+        video: None,
     }));
     record_frames(&log);
     let shared = start(args, &folder, &log)?;

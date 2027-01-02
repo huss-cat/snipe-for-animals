@@ -52,7 +52,7 @@ Run a live test when your change alters what the bot does in the game. Open Robl
 cargo run --release -p huss-bot --example soak -- mystery-farm minutes=60
 ```
 
-The soak tool times every round, stops when you touch the mouse or keyboard, and saves the last 40 seconds of frames around each problem to `target/soak`. A file named `stop` in that folder ends the run. Instead of a feature, `zones` shoots in every zone and checks that each animal belongs there. Run the tool without arguments to see every option.
+The soak tool times every round, stops when you touch the mouse or keyboard, and saves the last 40 seconds of frames around each problem to `target/soak`. It also records the whole run as a video there, about 0.6 GB an hour in a 1271x786 window. Its name is the time in the log at which it starts, in milliseconds. A file named `stop` in that folder ends the run. Instead of a feature, `zones` shoots in every zone and checks that each animal belongs there. Run the tool without arguments to see every option.
 
 ## Measure how well the model names animals
 
