@@ -17,8 +17,8 @@ MOVED = 60
 SMALLEST = 90
 LARGEST = 0.4
 MARGIN = 3
-# Names of cutouts say how far down the animal stood in a window this high, so that training can
-# make it as big as it is anywhere else.
+# Names of cutouts say how far down the animal stood in a window this high, and how high the window
+# was, so that training can make it as big as it is anywhere else.
 WINDOW = 864
 WARP = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
 WARP_MASK = cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP
@@ -98,11 +98,12 @@ def cut(folder, training):
     cv2.imwrite(
         str(training / "backgrounds" / f"{folder.parent.parent.name}-{folder.name}.png"), background
     )
+    height = size[1]
     count = 0
     for picture, drift in aligned:
         seen = cv2.warpAffine(scope & (1 - crosshair), drift, size, flags=WARP_MASK)
         for cutout, feet in cutouts(picture, background.astype(np.int16), seen):
-            name = f"{folder.parent.parent.name}-{folder.name}-{count:04}-y{feet}.png"
+            name = f"{folder.parent.parent.name}-{folder.name}-{count:04}-y{feet}-h{height}.png"
             cv2.imwrite(str(training / "unsorted" / name), cutout)
             count += 1
     print(f"{folder.name}: {count} cutouts from {len(aligned)} of {len(pictures)} pictures")

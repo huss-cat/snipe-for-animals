@@ -64,9 +64,12 @@ def names_in(data):
     return names
 
 
-def feet_in(name):
-    feet = re.search(r"-y(\d+)$", name)
-    return int(feet[1]) if feet else USUAL_FEET
+def stood_in(name):
+    """Where the feet were in a window 864 high, and how high the window was that the cutout was cut from."""
+    found = re.search(r"-y(\d+)(?:-h(\d+))?$", name)
+    if not found:
+        return USUAL_FEET, WINDOW
+    return int(found[1]), int(found[2] or WINDOW)
 
 
 def write_font(path):
@@ -84,7 +87,7 @@ def load(data, font):
     source["names"] = names_in(data)
     cutouts = {
         name: [
-            (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), feet_in(path.stem))
+            (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), *stood_in(path.stem))
             for path in sorted((data / "cutouts" / name).glob("*.png"))
         ]
         for name in source["names"]
@@ -137,10 +140,10 @@ def animals_for(zone, chance):
     ]
     for _ in range(chance.randint(6, 26)):
         name = chance.choice(near if near and chance.random() < 0.35 else source["shown"])
-        cutout, stood = chance.choice(source["cutouts"][name])
+        cutout, stood, height = chance.choice(source["cutouts"][name])
         feet = chance.uniform(330, 700 if chance.random() < 0.7 else 470)
         scale = distance(feet) / distance(stood) * chance.uniform(0.8, 1.2)
-        scale = min(max(scale, 0.25), 2.2)
+        scale = min(max(scale, 0.25), 2.2) * WINDOW / height
         if not 9 <= max(cutout.shape[:2]) * scale <= 330:
             continue
         way = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR

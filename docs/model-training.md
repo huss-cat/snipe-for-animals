@@ -41,7 +41,7 @@ Real catches decide which model is better. The score on synthetic scenes only sh
    uv run --project tools/training python tools/training/models/animals/cut.py target/watch/zones training/zone-20
    ```
 
-   This writes every cutout to `training/zone-20/unsorted` and each zone without its animals to `training/zone-20/backgrounds`.
+   This writes every cutout to `training/zone-20/unsorted` and each zone without its animals to `training/zone-20/backgrounds`. The name of a cutout says where its feet were and how high the window was, such as `-y431-h1080`, so that `scenes` makes it as large as the animal is in the game at any window size. A name without `-h` counts as 864.
 
 5. Move good cutouts of each animal from `unsorted` to a folder with the animal's name in `cutouts`.
 6. Train in a new run folder, then score the model on real catches and ship it:
