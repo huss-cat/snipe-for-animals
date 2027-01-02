@@ -1,6 +1,6 @@
 use crate::controller::{Context, Outcome};
 use huss_input::{Key, tap};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::Rect;
 use wda_core::win::{screen, window};
 
@@ -23,9 +23,9 @@ pub fn leave(context: &Context) -> Outcome {
     };
     context.status("Taking Roblox out of fullscreen");
     tap(context, Key::F11)?;
-    let deadline = Instant::now() + LEAVE_TIMEOUT;
+    let deadline = context.signal.now() + LEAVE_TIMEOUT;
     while work_area_if_fullscreen(handle).is_some() {
-        if Instant::now() >= deadline {
+        if context.signal.now() >= deadline {
             return Ok(());
         }
         #[expect(

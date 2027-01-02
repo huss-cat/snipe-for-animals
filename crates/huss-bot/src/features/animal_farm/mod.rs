@@ -4,6 +4,7 @@ use crate::actions::catch_screen::is_catch_screen;
 use crate::actions::cutscene::{is_black, shows_bars};
 use crate::actions::done;
 use crate::actions::event_popup::shows_event_popup;
+use crate::actions::failed;
 use crate::actions::plot::on_plot;
 use crate::actions::shows_leave;
 use crate::controller::{Context, Halt, Outcome};
@@ -46,15 +47,15 @@ enum End {
 // The first picture after the gun animation is too dark to read, but good enough to aim. When the game
 // froze through the animation, only the range itself tells.
 fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
-    let deadline = Instant::now() + REACH_RANGE_TIMEOUT;
+    let deadline = context.signal.now() + REACH_RANGE_TIMEOUT;
     let mut cutscene: Option<Instant> = None;
-    while Instant::now() < deadline {
+    while context.signal.now() < deadline {
         let frame = context.grab()?;
         if shows_bars(&frame) {
-            cutscene.get_or_insert_with(Instant::now);
+            cutscene.get_or_insert_with(|| context.signal.now());
         } else if cutscene
             .take()
-            .is_some_and(|start| start.elapsed() > CUTSCENE)
+            .is_some_and(|start| context.signal.since(start) > CUTSCENE)
             || shows_leave(&frame).map_err(Halt::Unreadable)?
         {
             return Ok(Some(frame));
@@ -66,26 +67,26 @@ fn reach_range(context: &Context) -> Outcome<Option<Rc<Seen>>> {
 }
 
 fn shoot(context: &Context, turn: Turn, first: Rc<Seen>) -> Outcome<Option<End>> {
-    let opened = Instant::now();
+    let opened = context.signal.now();
     context.status("Shooting");
     let detector = context.detector()?;
     let mut aimed: Option<Instant> = None;
     let mut first = Some(first);
-    while opened.elapsed() < HIT_TIMEOUT {
+    while context.signal.since(opened) < HIT_TIMEOUT {
         let frame = first.take().map_or_else(|| context.grab(), Ok)?;
         if shows_bars(&frame) {
             return Ok(None);
         }
-        if aimed.is_none_or(|at| at.elapsed() > RELOAD) {
+        if aimed.is_none_or(|at| context.signal.since(at) > RELOAD) {
             if shows_event_popup(&frame).map_err(Halt::Unreadable)? {
                 return Ok(Some(End::EventPopup));
             }
             let turn =
                 at_animal(detector, &frame, turn, aimed.is_some()).map_err(Halt::Unreadable)?;
-            if turn.is_none() && aimed.is_none() && opened.elapsed() < FIRST_AIM {
+            if turn.is_none() && aimed.is_none() && context.signal.since(opened) < FIRST_AIM {
                 continue;
             }
-            aimed.get_or_insert_with(Instant::now);
+            aimed.get_or_insert_with(|| context.signal.now());
             if let Some((across, down)) = turn {
                 move_by(context, across, down)?;
                 // A click before the game has drawn the turn fires where it aimed before.
@@ -106,16 +107,16 @@ fn has_ended(frame: &Seen) -> Outcome<bool> {
 }
 
 fn skip_catch(context: &Context) -> Outcome<Option<End>> {
-    let hit = Instant::now();
+    let hit = context.signal.now();
     let mut skipping = false;
-    while hit.elapsed() < ROLL_TIMEOUT {
+    while context.signal.since(hit) < ROLL_TIMEOUT {
         context.click_here()?;
         let frame = context.grab()?;
         if has_ended(&frame)? {
             return Ok(None);
         }
         skipping |= is_black(&frame);
-        if !skipping && hit.elapsed() > SKIP_TIMEOUT {
+        if !skipping && context.signal.since(hit) > SKIP_TIMEOUT {
             return Ok(Some(End::CantSkip));
         }
     }
@@ -127,8 +128,8 @@ fn skip_catch(context: &Context) -> Outcome<Option<End>> {
 fn leave_roll(context: &Context) -> Outcome<bool> {
     context.status("Can't skip this catch. Respawning");
     spawn(context)?;
-    let stands = Instant::now();
-    while stands.elapsed() < ROLL_TIMEOUT {
+    let stands = context.signal.now();
+    while context.signal.since(stands) < ROLL_TIMEOUT {
         let frame = context.next_grab()?;
         if is_black(&frame) || has_ended(&frame)? {
             return Ok(true);
@@ -205,7 +206,7 @@ fn run(context: &Context) -> Outcome {
         };
         failures += 1;
         if failures == FAILURES {
-            return Err(wda_core::Error::new(failure).into());
+            return failed(failure);
         }
         context.retry(failure);
         spawn_after_failure(context)?;
@@ -233,7 +234,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, playing};
+    use crate::controller::testing::{Cue, playing};
 
     #[test]
     fn it_never_shoots_at_an_event_popup() {

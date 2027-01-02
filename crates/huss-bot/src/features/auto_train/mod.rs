@@ -77,14 +77,14 @@ fn go_to_training(
 }
 
 fn popup_cleared(context: &Context) -> Outcome<bool> {
-    let deadline = Instant::now() + CLEAR_TIMEOUT;
-    while !context.signal.is_aborted() && Instant::now() < deadline {
+    let deadline = context.signal.now() + CLEAR_TIMEOUT;
+    while !context.signal.is_aborted() && context.signal.now() < deadline {
         let roblox = context.roblox();
         let frame = context.grab()?;
         if find_popup(&frame, roblox.client()?).is_none() {
             return Ok(true);
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(context.signal.now());
         #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
         context.signal.sleep(CLEAR_POLL.min(remaining))?;
     }
@@ -100,7 +100,7 @@ fn run(context: &Context) -> Outcome {
     while !context.signal.is_aborted() {
         let roblox = context.roblox();
         let frame = context.grab()?;
-        if training_seen.is_none_or(|seen| seen.elapsed() > LEAVE_RECHECK) {
+        if training_seen.is_none_or(|seen| context.signal.since(seen) > LEAVE_RECHECK) {
             if !at_training(&frame).map_err(Halt::Unreadable)? {
                 training_seen = None;
                 leave_misses += 1;
@@ -115,7 +115,7 @@ fn run(context: &Context) -> Outcome {
                 continue;
             }
             leave_misses = 0;
-            if training_seen.replace(Instant::now()).is_none() {
+            if training_seen.replace(context.signal.now()).is_none() {
                 context.status("Watching for x2 popups");
             }
         }
@@ -159,7 +159,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::{Cue, Offline, offline, playing};
     use crate::text::scripted::{FAILURE, Read, reads};
     use huss_fixtures::{at_sizes, load};
 
@@ -188,19 +188,25 @@ mod tests {
         }
     }
 
+    fn pressed(offline: &Offline) -> Vec<Key> {
+        offline.keys().into_iter().map(|(key, _)| key).collect()
+    }
+
     #[test]
     fn a_start_in_the_range_leaves_it_without_a_respawn() {
-        let offline = offline(&["range.jpg"; 8]);
-        assert!(matches!(run(&offline.context), Err(Halt::Aborted)));
-        assert_eq!(offline.status(), "Leaving the range");
+        let offline = playing(["range.jpg"; 8].map(Cue::Show), true);
+        let _ = run(&offline.context);
+        assert_eq!(pressed(&offline).first(), Some(&Key::E));
+        assert!(!pressed(&offline).contains(&Key::Escape));
     }
 
     #[test]
     fn a_death_in_training_starts_the_walk_back_at_once() {
         let died = "respawn-plot.jpg";
-        let offline = offline(&["training.jpg", died, died, died, died, died, "plot.jpg"]);
-        assert!(matches!(run(&offline.context), Err(Halt::Aborted)));
-        assert_eq!(offline.status(), "Walking into range");
+        let frames = ["training.jpg", died, died, died, died, died, "plot.jpg"];
+        let offline = playing(frames.map(Cue::Show), true);
+        let _ = run(&offline.context);
+        assert_eq!(pressed(&offline).first(), Some(&Key::S));
     }
 
     #[test]

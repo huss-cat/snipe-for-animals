@@ -40,7 +40,6 @@ async function noAppTests() {
   return { passed: tested.length === 0, output };
 }
 
-// The server and Rust tests measure time, so they wait until nothing compiles any more.
 const CHECKS: Check[] = [
   {
     name: "worker-types",
@@ -76,7 +75,7 @@ const CHECKS: Check[] = [
   {
     name: "server-tests",
     part: "server",
-    waitsFor: ["server-dry-run", "cargo-test-build"],
+    waitsFor: ["server-dry-run"],
     run: command("bun run --silent --cwd apps/server test"),
   },
   {

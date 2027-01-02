@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use wda_core::win::input as native;
 use wda_core::win::input::MouseButton;
 pub use wda_core::win::input::release_held;
-use wda_core::win::session::{Held, InputError, InputSession};
+use wda_core::win::session::{Held, Input, InputError, InputSession};
 use wda_core::{Result, path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,7 @@ fn press<G: Gate>(gate: &G, press: Press) -> std::result::Result<Held<'_>, G::Er
     if let Press::Button(_) = press {
         gate.point_at_window()?;
     }
-    gate.send(|_| {
+    gate.send(&[Input::Press(press.native())], |_| {
         // Roblox ignores a key-down for a key it still counts as held, and the last key-up
         // may have gone to another window if Roblox lost focus while the key was held.
         if let Press::Key(key) = press {
@@ -90,7 +90,14 @@ pub trait Gate {
     #[track_caller]
     fn send(
         &self,
-        input: impl FnOnce(&InputSession) -> std::result::Result<(), InputError>,
+        inputs: &[Input],
+        send: impl FnOnce(&InputSession) -> std::result::Result<(), InputError>,
+    ) -> std::result::Result<(), Self::Error>;
+    // Never refused, so that nothing stays held.
+    fn release(
+        &self,
+        press: native::Press,
+        release: impl FnOnce() -> std::result::Result<(), InputError>,
     ) -> std::result::Result<(), Self::Error>;
     fn session(&self) -> &InputSession;
     // Puts the pointer on the window if it is anywhere else, or fails.
@@ -100,17 +107,27 @@ pub trait Gate {
 
 #[track_caller]
 pub fn tap<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
-    gate.send(|session| session.tap(key.vk(), false))?;
+    let tap = Input::Tap {
+        vk: key.vk(),
+        extended: false,
+    };
+    gate.send(&[tap], |session| session.tap(key.vk(), false))?;
     sleep(KEY_DELAY);
     Ok(())
 }
 
 #[track_caller]
 pub fn tap_with_shift<G: Gate>(gate: &G, key: Key) -> std::result::Result<(), G::Error> {
-    gate.send(|session| {
-        let shift = session.hold(&[Press::Key(Key::Shift).native()])?;
+    let shift = Press::Key(Key::Shift).native();
+    let tap = Input::Tap {
+        vk: key.vk(),
+        extended: false,
+    };
+    let inputs = [Input::Press(shift), tap, Input::Release(shift)];
+    gate.send(&inputs, |session| {
+        let held = session.hold(&[shift])?;
         session.tap(key.vk(), false)?;
-        shift.release()
+        held.release()
     })?;
     sleep(KEY_DELAY);
     Ok(())
@@ -125,7 +142,7 @@ pub fn hold<G: Gate, T>(
     let held = press(gate, Press::Key(key))?;
     sleep(KEY_DELAY);
     let result = body();
-    let released = held.release();
+    let released = gate.release(Press::Key(key).native(), || held.release());
     let value = result?;
     released?;
     sleep(KEY_DELAY);
@@ -175,7 +192,8 @@ pub fn human_to(to: Point) -> Result<Vec<Point>> {
 
 #[track_caller]
 fn jump<G: Gate>(gate: &G, point: Point) -> std::result::Result<(), G::Error> {
-    gate.send(|session| session.move_to(point.x.round() as i32, point.y.round() as i32))
+    let (x, y) = (point.x.round() as i32, point.y.round() as i32);
+    gate.send(&[Input::MoveTo { x, y }], |session| session.move_to(x, y))
 }
 
 #[track_caller]
@@ -215,14 +233,17 @@ pub fn move_along<G: Gate>(gate: &G, path: &[Point]) -> std::result::Result<(), 
 
 #[track_caller]
 pub fn click<G: Gate>(gate: &G) -> std::result::Result<(), G::Error> {
-    let held = press(gate, Press::Button(MouseButton::Left))?;
+    let left = Press::Button(MouseButton::Left);
+    let held = press(gate, left)?;
     sleep(CLICK_HOLD);
-    Ok(held.release()?)
+    gate.release(left.native(), || held.release())
 }
 
 #[track_caller]
 pub fn move_by<G: Gate>(gate: &G, dx: i32, dy: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|session| session.move_by(dx, dy))
+    gate.send(&[Input::MoveBy { dx, dy }], |session| {
+        session.move_by(dx, dy)
+    })
 }
 
 #[track_caller]
@@ -253,7 +274,9 @@ pub fn glide_by<G: Gate>(
 // 120 is one notch.
 #[track_caller]
 pub fn scroll<G: Gate>(gate: &G, delta: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|session| session.wheel(0, delta))
+    gate.send(&[Input::Wheel { dx: 0, dy: delta }], |session| {
+        session.wheel(0, delta)
+    })
 }
 
 #[cfg(test)]
@@ -283,10 +306,20 @@ mod tests {
 
         fn send(
             &self,
+            _: &[Input],
             _: impl FnOnce(&InputSession) -> std::result::Result<(), InputError>,
         ) -> Result<()> {
             self.steps.borrow_mut().push("sent");
             Err(Error::new("nothing gets through"))
+        }
+
+        fn release(
+            &self,
+            _: native::Press,
+            _: impl FnOnce() -> std::result::Result<(), InputError>,
+        ) -> Result<()> {
+            self.steps.borrow_mut().push("released");
+            Ok(())
         }
 
         fn session(&self) -> &InputSession {

@@ -1,12 +1,13 @@
 use super::catch_screen::prompt;
 use super::cutscene::{is_black, shows_bars};
+use super::failed;
 use super::health::shows_health_bar;
 use super::menu::{Menu, menu};
 use super::range::is_scope_open;
 use crate::controller::{Context, Halt, Outcome};
 use huss_input::Key;
-use std::time::{Duration, Instant};
-use wda_core::{Error, Image};
+use std::time::Duration;
+use wda_core::Image;
 
 const ATTEMPTS: u32 = 4;
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -48,15 +49,15 @@ impl Context {
                 return Ok(());
             }
         }
-        Err(Error::new("The character didn't respawn").into())
+        failed("The character didn't respawn")
     }
 
     // The catch can play on over the new character, so a click ends it.
     fn click_catch_away(&self) -> Outcome {
-        let deadline = Instant::now() + SPAWN_TIMEOUT;
+        let deadline = self.signal.now() + SPAWN_TIMEOUT;
         let mut new_frame = self.new_frames();
         let mut was_dead = false;
-        while Instant::now() < deadline {
+        while self.signal.now() < deadline {
             let frame = new_frame()?;
             let is_dead = shows_health_bar(&frame);
             if is_black(&frame) || is_scope_open(&frame) || (was_dead && !is_dead) {
@@ -76,14 +77,14 @@ impl Context {
         if self.wait_until(|frame| Ok(!shows_health_bar(frame)), SPAWN_TIMEOUT)? {
             return Ok(());
         }
-        Err(Error::new("The character never came back after respawning").into())
+        failed("The character never came back after respawning")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::{Cue, Offline, playing};
+    use crate::controller::testing::{Cue, Offline, playing};
     use huss_fixtures::load;
 
     fn dying(frames: &[&'static str], last: &'static str) -> (Offline, Outcome) {

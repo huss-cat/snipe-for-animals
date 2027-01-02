@@ -51,52 +51,87 @@ pub fn follow(
 }
 
 fn show_counts(updates: &Receiver<Option<u32>>, blip: Duration, on_count: impl Fn(Option<u32>)) {
-    let mut shown = None;
-    let mut unknown_at: Option<Instant> = None;
+    let mut shown = Shown::default();
     loop {
-        let update = match unknown_at {
+        let update = match shown.unknown_at {
             Some(at) => updates.recv_timeout(at.saturating_duration_since(Instant::now())),
             None => updates.recv().map_err(RecvTimeoutError::from),
         };
-        let count = match update {
-            Ok(Some(count)) => Some(count),
-            Ok(None) => {
-                unknown_at.get_or_insert(Instant::now() + blip);
-                continue;
-            }
-            Err(RecvTimeoutError::Timeout) => None,
+        let now = Instant::now();
+        let changed = match update {
+            Ok(update) => shown.receive(update, now, blip),
+            Err(RecvTimeoutError::Timeout) => shown.receive_nothing_until(now),
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        unknown_at = None;
-        if shown != count {
-            shown = count;
-            on_count(count);
+        if changed {
+            on_count(shown.count);
         }
     }
 }
 
+// A lost connection shows no count only once it has stayed lost for a blip.
+#[derive(Default)]
+struct Shown {
+    count: Option<u32>,
+    unknown_at: Option<Instant>,
+}
+
+impl Shown {
+    // Whether the count to show changed. `update` is a count, or None when the connection was lost.
+    fn receive(&mut self, update: Option<u32>, now: Instant, blip: Duration) -> bool {
+        let Some(count) = update else {
+            self.unknown_at.get_or_insert(now + blip);
+            return false;
+        };
+        self.show(Some(count))
+    }
+
+    fn receive_nothing_until(&mut self, now: Instant) -> bool {
+        self.unknown_at.is_some_and(|at| now >= at) && self.show(None)
+    }
+
+    fn show(&mut self, count: Option<u32>) -> bool {
+        self.unknown_at = None;
+        let changed = self.count != count;
+        self.count = count;
+        changed
+    }
+}
+
 fn keep_connected(endpoint: &str, key: &Key, timing: &Timing, updates: &Sender<Option<u32>>) -> ! {
-    let mut failures = 0;
+    let mut retries = Retries::default();
     loop {
         if let Some(mut socket) = connect(endpoint, key, timing.connect_within) {
             let connected_at = Instant::now();
             listen(&mut socket, timing, updates);
             let _ = updates.send(None);
-            if connected_at.elapsed() >= timing.stable_after {
-                failures = 0;
-            }
+            retries.connected_for(connected_at.elapsed(), timing);
         }
-        thread::sleep(wait_before_retry(timing, failures));
-        failures += 1;
+        thread::sleep(retries.next_wait(timing));
     }
 }
 
-fn wait_before_retry(timing: &Timing, failures: u32) -> Duration {
-    let longest = timing
-        .first_wait
-        .saturating_mul(2_u32.saturating_pow(failures))
-        .min(timing.longest_wait);
-    longest.mul_f64(rand::rng().random_range(0.5..=1.0))
+// Each quick drop waits longer before the next try. A steady connection starts over.
+#[derive(Default)]
+struct Retries {
+    failures: u32,
+}
+
+impl Retries {
+    fn connected_for(&mut self, connected: Duration, timing: &Timing) {
+        if connected >= timing.stable_after {
+            self.failures = 0;
+        }
+    }
+
+    fn next_wait(&mut self, timing: &Timing) -> Duration {
+        let longest = timing
+            .first_wait
+            .saturating_mul(2_u32.saturating_pow(self.failures))
+            .min(timing.longest_wait);
+        self.failures += 1;
+        longest.mul_f64(rand::rng().random_range(0.5..=1.0))
+    }
 }
 
 fn connect(endpoint: &str, key: &Key, within: Duration) -> Option<Socket> {
@@ -136,10 +171,56 @@ fn connect(endpoint: &str, key: &Key, within: Duration) -> Option<Socket> {
     upgraded.ok().map(|(socket, _)| socket)
 }
 
+// When to ping, to tell the server that Huss is still here, and by when a ping must be answered.
+struct Heartbeat {
+    ping_at: Instant,
+    still_here_at: Instant,
+    answer_by: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Beat {
+    Ping,
+    StillHere,
+    Gone,
+    WaitUntil(Instant),
+}
+
+impl Heartbeat {
+    fn new(now: Instant, timing: &Timing) -> Self {
+        Self {
+            ping_at: now + timing.ping_every,
+            still_here_at: now + timing.still_here_every,
+            answer_by: None,
+        }
+    }
+
+    fn next(&mut self, now: Instant, timing: &Timing) -> Beat {
+        if self.answer_by.is_some_and(|by| now >= by) {
+            return Beat::Gone;
+        }
+        if now >= self.ping_at {
+            self.ping_at = now + timing.ping_every;
+            self.answer_by.get_or_insert(now + timing.answer_within);
+            return Beat::Ping;
+        }
+        if now >= self.still_here_at {
+            self.still_here_at = now + timing.still_here_every;
+            return Beat::StillHere;
+        }
+        let wake = self
+            .answer_by
+            .map_or(self.ping_at, |by| by.min(self.ping_at));
+        Beat::WaitUntil(wake.min(self.still_here_at))
+    }
+
+    fn answered(&mut self) {
+        self.answer_by = None;
+    }
+}
+
 fn listen(socket: &mut Socket, timing: &Timing, updates: &Sender<Option<u32>>) {
-    let mut ping_at = Instant::now() + timing.ping_every;
-    let mut still_here_at = Instant::now() + timing.still_here_every;
-    let mut answer_by = None;
+    let mut heartbeat = Heartbeat::new(Instant::now(), timing);
     let set_write_timeout =
         |stream: &TcpStream| stream.set_write_timeout(Some(timing.answer_within));
     if tcp(socket)
@@ -150,25 +231,18 @@ fn listen(socket: &mut Socket, timing: &Timing, updates: &Sender<Option<u32>>) {
     }
     loop {
         let now = Instant::now();
-        if answer_by.is_some_and(|by| now >= by) {
-            return;
-        }
-        if now >= ping_at {
-            if socket.send(Message::Ping(Vec::new().into())).is_err() {
+        let wake = loop {
+            let message = match heartbeat.next(now, timing) {
+                Beat::Gone => return,
+                Beat::Ping => Message::Ping(Vec::new().into()),
+                Beat::StillHere => Message::text("ping"),
+                Beat::WaitUntil(wake) => break wake,
+            };
+            if socket.send(message).is_err() {
                 return;
             }
-            ping_at = now + timing.ping_every;
-            answer_by.get_or_insert(now + timing.answer_within);
-        }
-        if now >= still_here_at {
-            if socket.send(Message::text("ping")).is_err() {
-                return;
-            }
-            still_here_at = now + timing.still_here_every;
-        }
-        let wake = answer_by.map_or(ping_at, |by: Instant| by.min(ping_at));
+        };
         let timeout = wake
-            .min(still_here_at)
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1));
         if tcp(socket)
@@ -178,7 +252,7 @@ fn listen(socket: &mut Socket, timing: &Timing, updates: &Sender<Option<u32>>) {
             return;
         }
         match socket.read() {
-            Ok(Message::Pong(_)) => answer_by = None,
+            Ok(Message::Pong(_)) => heartbeat.answered(),
             Ok(Message::Text(text)) => {
                 if let Ok(count) = text.parse() {
                     let _ = updates.send(Some(count));

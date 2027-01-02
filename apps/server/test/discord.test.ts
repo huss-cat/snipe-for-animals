@@ -5,7 +5,6 @@ import { LocalServer, REPORT_KEY, uniqueName } from "./local-server";
 
 const WINDOW_MS = 6000;
 const GIVE_UP_MS = 5000;
-const LONG_TEST_TIMEOUT_MS = WINDOW_MS + 10_000;
 
 const discord = new FakeDiscord();
 const server = await LocalServer.start(discord.webhookUrl);
@@ -19,8 +18,20 @@ function spawnOf(animal: string) {
   return { rarity: "Infinite", animal, zone: "Subzero" };
 }
 
-async function sleepUntil(time: number) {
-  await Bun.sleep(Math.max(0, time - Date.now()));
+async function reportedEarlierBy(animal: string, milliseconds: number) {
+  const spawns = await server.storage("Spawns", "spawns");
+  await spawns.exec(
+    "UPDATE sightings SET reported_at = reported_at - ? WHERE animal = ?",
+    milliseconds,
+    animal,
+  );
+}
+
+// Messages go out in the order they came in, so every earlier one has had its turn.
+async function deliveredAfter() {
+  const marker = uniqueName("Marker");
+  expect(await server.report(spawnOf(marker))).toBe(202);
+  await discord.delivery(marker);
 }
 
 function statusesFor(animal: string) {
@@ -40,43 +51,29 @@ test("Discord 429 is honored, then the message posts once", async () => {
   expect(delivery.at - (rateLimited?.at ?? 0)).toBeGreaterThanOrEqual(300);
 });
 
-test.concurrent(
-  "the same spawn reported again after the window posts again",
-  async () => {
-    const firstReport = Date.now();
-    expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
-    await discord.delivery("Ember Lynx");
-    await sleepUntil(firstReport + WINDOW_MS / 2);
-    expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
-    await sleepUntil(firstReport + WINDOW_MS + 1000);
-    expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
-    await eventually(() =>
-      discord.attemptsFor("Ember Lynx").find((attempt) => attempt.at > firstReport + WINDOW_MS),
-    );
-    expect(statusesFor("Ember Lynx")).toEqual([200, 200]);
-  },
-  LONG_TEST_TIMEOUT_MS,
-);
+test("the same spawn reported again after the window posts again", async () => {
+  expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
+  await discord.delivery("Ember Lynx");
+  expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
+  await deliveredAfter();
+  expect(statusesFor("Ember Lynx")).toEqual([200]);
+  await reportedEarlierBy("Ember Lynx", WINDOW_MS);
+  expect(await server.report(spawnOf("Ember Lynx"))).toBe(202);
+  await eventually(() => discord.attemptsFor("Ember Lynx")[1]);
+  expect(statusesFor("Ember Lynx")).toEqual([200, 200]);
+});
 
-test.concurrent(
-  "a message Discord keeps failing is dropped after a while",
-  async () => {
-    discord.respondTo("Cinder Yak", () => new Response(null, { status: 503 }));
-    const reportedAt = Date.now();
-    expect(await server.report(spawnOf("Cinder Yak"))).toBe(202);
-    await sleepUntil(reportedAt + GIVE_UP_MS + 1500);
-    const marker = uniqueName("Marker");
-    expect(await server.report(spawnOf(marker))).toBe(202);
-    await discord.delivery(marker);
-    const attempts = discord.attemptsFor("Cinder Yak");
-    const latestArrival = reportedAt + GIVE_UP_MS + 1000;
-    expect(attempts.length).toBeGreaterThan(10);
-    expect(attempts.every((attempt) => attempt.status === 503)).toBe(true);
-    expect(attempts.every((attempt) => attempt.at < latestArrival)).toBe(true);
-    expect(server.logs).toContain("Dropped a message that was not delivered in time");
-  },
-  LONG_TEST_TIMEOUT_MS,
-);
+test("a message Discord keeps failing is tried again, then dropped", async () => {
+  discord.respondTo("Cinder Yak", () => new Response(null, { status: 503 }));
+  expect(await server.report(spawnOf("Cinder Yak"))).toBe(202);
+  await eventually(() => discord.attemptsFor("Cinder Yak")[1]);
+  await reportedEarlierBy("Cinder Yak", GIVE_UP_MS);
+  await server.waitForLog("Dropped a message that was not delivered in time");
+  const tried = statusesFor("Cinder Yak");
+  await deliveredAfter();
+  expect(statusesFor("Cinder Yak")).toEqual(tried);
+  expect(new Set(tried)).toEqual(new Set([503]));
+});
 
 test("no response or log contains the webhook URL or the key", () => {
   for (const secret of [discord.webhookUrl, "fake-webhook-token", REPORT_KEY]) {

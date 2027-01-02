@@ -1,6 +1,7 @@
+use super::failed;
 use super::panel::Panel;
 use crate::controller::{Context, Outcome};
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const COLOR: [u8; 3] = [48, 41, 39];
 const TITLE_SHARE: f64 = 0.12;
@@ -26,7 +27,7 @@ impl Context {
         if self.press(close_button, |frame| Ok(close_button(frame)?.is_none()))? {
             return Ok(());
         }
-        Err(Error::new("The event pop-up stayed open after clicking its X").into())
+        failed("The event pop-up stayed open after clicking its X")
     }
 }
 

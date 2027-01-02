@@ -1,12 +1,13 @@
 use super::aim::{FLOOR_AIM, Facing};
 use super::chat::is_chat_open;
+use super::failed;
 use super::range::{Entry, is_scope_open};
 use crate::controller::{Context, Halt, Outcome};
 use crate::scope::place::{Reach, usable, votes, zones_on_slider, zoom_target};
 use huss_input::{Key, hold};
 use huss_notifier::game::AREAS;
-use std::time::{Duration, Instant};
-use wda_core::{Error, Image};
+use std::time::Duration;
+use wda_core::Image;
 
 const ZOOM_PER_SECOND: f64 = 0.600;
 const LONG_ENOUGH_TO_AIM: f64 = 0.25;
@@ -207,7 +208,7 @@ impl Context {
         } else {
             reason.into()
         };
-        Err(Error::new(reason).into())
+        failed(reason)
     }
 
     fn aim_at_floor(&self) -> Outcome {
@@ -264,13 +265,13 @@ impl Context {
             self.look_at_place()?;
         }
         facing.turn_to(self, (0.0, 0.0))?;
-        let deadline = Instant::now() + MEASURE_TIMEOUT;
+        let deadline = self.signal.now() + MEASURE_TIMEOUT;
         loop {
             let known = self.reach().end();
             if let Some(end) = known {
                 return Ok(end);
             }
-            if Instant::now() >= deadline {
+            if self.signal.now() >= deadline {
                 return self.give_up_zooming("Can't tell how far your range reaches");
             }
             self.look_at_place()?;
@@ -315,7 +316,7 @@ impl Context {
         if !self.reaches(area)? {
             let (wanted, last) = (AREAS[area], AREAS[self.range_end()?]);
             let error = format!("Your range ends in {last} and doesn't reach {wanted}");
-            return Err(Error::new(error).into());
+            return failed(error);
         }
         self.status(format!("Zooming to {}", AREAS[area]));
         self.travel_to(area)?;
@@ -333,13 +334,20 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::{Cue, offline, playing};
+    use wda_core::win::input::Press;
+    use wda_core::win::session::Input;
 
     #[test]
     fn a_scope_just_short_of_the_end_still_zooms_in() {
-        let scope = offline(&["zoom-short-of-end.jpg"; 4]);
-        let zoomed = scope.context.zoom_to_end(Duration::ZERO, || Ok(()));
-        assert!(matches!(zoomed, Err(Halt::Aborted)), "it pressed nothing");
+        let scope = playing(["zoom-short-of-end.jpg"; 4].map(Cue::Show), true);
+        let _ = scope.context.zoom_to_end(Duration::ZERO, || Ok(()));
+        let held = Press::Key {
+            vk: Key::W.vk(),
+            extended: false,
+        };
+        let sent = [Input::Press(held), Input::Release(held)];
+        assert_eq!(scope.sent(), sent, "it held W until the scope zoomed in");
     }
 
     #[test]

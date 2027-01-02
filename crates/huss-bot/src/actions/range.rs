@@ -1,4 +1,5 @@
 use super::cutscene::{is_black, shows_bars};
+use super::failed;
 use super::health::shows_health_bar;
 use super::lucky::Lucky;
 use super::plot::on_plot;
@@ -6,8 +7,8 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::text::{Ink, Region, find_word};
 use huss_input::{Key, hold, tap};
 use std::ops::Range;
-use std::time::{Duration, Instant};
-use wda_core::{Error, Image};
+use std::time::Duration;
+use wda_core::Image;
 
 const SHOOT_AN_ANIMAL: Region = Region {
     left: 0.1,
@@ -265,15 +266,15 @@ impl Context {
             self.retry(NEVER_IN_RANGE);
             self.respawn()?;
         }
-        Err(Error::new(NEVER_IN_RANGE).into())
+        failed(NEVER_IN_RANGE)
     }
 
     pub fn leave_range(&self) -> Outcome<bool> {
         self.status("Leaving the range");
         tap(self, Key::E)?;
-        let deadline = Instant::now() + LEAVE_TIMEOUT;
+        let deadline = self.signal.now() + LEAVE_TIMEOUT;
         while self.scope()? != Scope::Gone {
-            if Instant::now() >= deadline {
+            if self.signal.now() >= deadline {
                 return Ok(false);
             }
         }
@@ -285,7 +286,7 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::{Cue, offline, playing};
     use crate::text::scripted::{Read, reads};
     use huss_fixtures::{at_sizes, load};
     use std::cell::{Cell, RefCell};
@@ -399,14 +400,14 @@ mod tests {
     #[test]
     fn a_cutscene_that_outlives_the_respawn_needs_another_one() {
         for (frames, expected) in [
-            (&["luck-roll.png", "luck-roll.png"][..], "Respawning"),
+            (&["luck-roll.png", "luck-roll.png"][..], Key::Escape),
             (
                 &[
                     "respawn-red-flash.jpg",
                     "roll-outlives-respawn.jpg",
                     "roll-outlives-respawn.jpg",
                 ],
-                "Respawning",
+                Key::Escape,
             ),
             (
                 &[
@@ -414,7 +415,7 @@ mod tests {
                     "roll-ends-after-respawn.jpg",
                     "roll-ends-after-respawn.jpg",
                 ],
-                "Respawning",
+                Key::Escape,
             ),
             (
                 &[
@@ -423,15 +424,15 @@ mod tests {
                     "plot.jpg",
                     "plot.jpg",
                 ],
-                "Walking into range",
+                Key::S,
             ),
-            (&["plot.jpg", "plot.jpg"], "Walking into range"),
-            (&["respawn-red.jpg", "plot.jpg"], "Walking into range"),
+            (&["plot.jpg", "plot.jpg"], Key::S),
+            (&["respawn-red.jpg", "plot.jpg"], Key::S),
         ] {
-            let offline = offline(frames);
-            let walk = offline.context.enter_range();
-            assert!(matches!(walk, Err(Halt::Aborted)), "{frames:?}");
-            assert_eq!(offline.status(), expected, "{frames:?}");
+            let offline = playing(frames.iter().map(|&frame| Cue::Show(frame)), true);
+            let _ = offline.context.enter_range();
+            let first = offline.keys().first().map(|&(key, _)| key);
+            assert_eq!(first, Some(expected), "{frames:?}");
         }
     }
 

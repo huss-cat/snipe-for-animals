@@ -1,7 +1,8 @@
+use super::failed;
 use crate::controller::{Context, Halt, Outcome};
 use crate::text::{Ink, Region, WHITE_FLOOR, find_word};
 use std::time::Duration;
-use wda_core::{Error, Image};
+use wda_core::Image;
 
 const PLOT_TIMEOUT: Duration = Duration::from_secs(10);
 const SIDE_MENU: Region = Region {
@@ -30,6 +31,6 @@ impl Context {
         if self.wait_until(on_plot, PLOT_TIMEOUT)? {
             return Ok(());
         }
-        Err(Error::new("Never saw the INDEX button").into())
+        failed("Never saw the INDEX button")
     }
 }

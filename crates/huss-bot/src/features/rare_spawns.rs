@@ -12,10 +12,6 @@ use std::time::{Duration, Instant};
 const GO_WITHIN: Duration = Duration::from_secs(90);
 const SEARCH_FOR: Duration = Duration::from_mins(1);
 
-// The rarities Settings offers a Lucky Snipe for. Each comes only when the game announces it, so
-// the word over it in the announced zone says that it is the announced animal.
-pub const LUCKY_RARITIES: [&str; 2] = ["ASCENDED", "INFINITE"];
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Announced {
     rank: usize,
@@ -78,8 +74,8 @@ fn hunt(context: &Context, hunter: &mut Hunter, spawn: &Announced) -> Outcome<Lo
         worth: &|animal| (rank(animal) == spawn.rank).then_some(1.0),
         zones: zone..=zone,
     };
-    let deadline = Instant::now() + SEARCH_FOR;
-    while Instant::now() < deadline {
+    let deadline = context.signal.now() + SEARCH_FOR;
+    while context.signal.now() < deadline {
         hunter.is_lucky = context.rare_spawns().uses_lucky_on(RARITIES[spawn.rank]);
         if context.with_lucky(|| hunter.look_around(&wanted))? == Look::Closed {
             return Ok(Look::Closed);
@@ -140,7 +136,7 @@ pub fn catch_announced(context: &Context, entry: Entry) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
 
     fn spawn(rarity: &str, animal: &str, zone: &str) -> Spawn {
         Spawn {

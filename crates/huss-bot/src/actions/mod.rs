@@ -3,7 +3,7 @@ use crate::recorder::Trigger;
 use crate::sight::Seen;
 use huss_input::{Point, human_to, move_along};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image};
 
 pub mod aim;
@@ -28,7 +28,7 @@ mod zoom;
 
 pub use catches::Banner;
 pub use health::shows_health_bar;
-pub use lucky::Lucky;
+pub use lucky::{LUCKY_RARITIES, Lucky};
 pub use plot::index_button;
 pub use range::Entry;
 pub use range::{is_scope_open, shows_leave};
@@ -70,9 +70,9 @@ impl Context {
         mut find: impl FnMut(&Image) -> wda_core::Result<Option<T>>,
         timeout: Duration,
     ) -> Outcome<Option<T>> {
-        let deadline = Instant::now() + timeout;
+        let deadline = self.signal.now() + timeout;
         let mut new_frame = self.new_frames();
-        while Instant::now() < deadline {
+        while self.signal.now() < deadline {
             if let Some(found) = find(&*new_frame()?).map_err(Halt::Unreadable)? {
                 return Ok(Some(found));
             }
@@ -167,16 +167,20 @@ pub fn done<T>(message: impl Into<String>) -> Outcome<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::testing::offline;
 
     #[test]
     fn a_button_is_found_when_one_look_takes_longer_than_the_timeout() {
         let timeout = Duration::from_millis(50);
+        let offline = offline(&["welcome-back.png", "welcome-back.png"]);
         let slow_look = |_: &Image| {
-            std::thread::sleep(timeout * 2);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a look that outlasts the timeout"
+            )]
+            offline.context.signal.sleep(timeout * 2).ok();
             Ok(Some((10, 20)))
         };
-        let offline = offline(&["welcome-back.png", "welcome-back.png"]);
         let button = offline.context.wait_for_still(slow_look, timeout);
         assert!(matches!(button, Ok(Some((10, 20)))));
     }

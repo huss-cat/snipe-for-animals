@@ -68,7 +68,7 @@ bun run typecheck         # the TypeScript types
 bun run fmt               # format TypeScript and Rust
 ```
 
-`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and shows them as a live list. Only a failed check prints its output. `scripts/check.ts` has the whole list. The pre-push hook runs only the quick ones, which take about a second. GitHub Actions runs every check on every pull request. It also checks the title, looks for known security holes and licenses that don't fit in the Rust packages with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), and checks the workflows with [zizmor](https://docs.zizmor.sh).
+`bun run check` runs the types, lint, format, tests, the UI build, clippy and the Rust tests, and shows them as a live list. Only a failed check prints its output. `scripts/check.ts` has the whole list. The pre-push hook runs only the quick ones, which take about a second. GitHub Actions runs every check on every pull request. It also checks the title, looks for known security holes and licenses that don't fit in the Rust packages with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), looks for known security holes in the JavaScript packages with `bun audit`, and checks the workflows with [zizmor](https://docs.zizmor.sh).
 
 ## Rules for code
 

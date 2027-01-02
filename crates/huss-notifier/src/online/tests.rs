@@ -1,4 +1,4 @@
-use super::{Timing, follow};
+use super::{Beat, Heartbeat, Retries, Shown, Timing, follow};
 use crate::key::Key;
 use crate::signature::sign;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -23,12 +23,16 @@ const TIMING: Timing = Timing {
 const EVENT_WITHIN: Duration = Duration::from_secs(5);
 
 fn follow_in_background(address: SocketAddr) -> Receiver<Option<u32>> {
+    follow_with(address, &TIMING)
+}
+
+fn follow_with(address: SocketAddr, timing: &'static Timing) -> Receiver<Option<u32>> {
     let (sender, counts) = mpsc::channel();
     thread::spawn(move || {
         follow(
             &format!("ws://{address}/online"),
             &KEY,
-            &TIMING,
+            timing,
             move |count| {
                 let _ = sender.send(count);
             },
@@ -97,28 +101,70 @@ fn shows_each_new_count_once() {
 
 #[test]
 fn stays_connected_by_sending_only_pings() {
+    // A test server that answers late must not count as gone.
+    const PATIENT: Timing = Timing {
+        answer_within: EVENT_WITHIN,
+        ..TIMING
+    };
     let (listener, address) = listener();
-    let counts = follow_in_background(address);
+    let counts = follow_with(address, &PATIENT);
     let (mut socket, _) = accept(&listener);
+    socket
+        .get_ref()
+        .set_read_timeout(Some(EVENT_WITHIN))
+        .expect("a read timeout");
     socket.send(Message::text("12")).expect("a count");
-    let mut received = Vec::new();
-    let until = Instant::now() + TIMING.blip * 2;
-    while Instant::now() < until {
-        received.push(socket.read().expect("a ping"));
+    let (mut pings, mut still_here) = (0, 0);
+    while pings < 5 || still_here < 2 {
+        match socket.read().expect("a ping") {
+            Message::Ping(_) => pings += 1,
+            message => {
+                assert_eq!(message, Message::text("ping"));
+                still_here += 1;
+            }
+        }
         socket.flush().expect("a pong");
     }
-    let pings = received
-        .iter()
-        .filter(|message| matches!(message, Message::Ping(_)))
-        .count();
-    let still_here = received
-        .iter()
-        .filter(|message| **message == Message::text("ping"))
-        .count();
-    assert_eq!(pings + still_here, received.len(), "{received:?}");
-    assert!(pings >= 5 && still_here >= 2, "{received:?}");
     assert_eq!(next(&counts), Some(12));
     assert!(counts.try_recv().is_err());
+}
+
+#[test]
+fn pings_on_time_and_an_unanswered_ping_counts_as_gone() {
+    let start = Instant::now();
+    let mut heartbeat = Heartbeat::new(start, &TIMING);
+    let ping = start + TIMING.ping_every;
+    assert_eq!(heartbeat.next(start, &TIMING), Beat::WaitUntil(ping));
+    assert_eq!(heartbeat.next(ping, &TIMING), Beat::Ping);
+    let next_ping = ping + TIMING.ping_every;
+    assert_eq!(heartbeat.next(ping, &TIMING), Beat::WaitUntil(next_ping));
+    let still_here = start + TIMING.still_here_every;
+    heartbeat.answered();
+    assert_eq!(heartbeat.next(still_here, &TIMING), Beat::Ping);
+    assert_eq!(heartbeat.next(still_here, &TIMING), Beat::StillHere);
+    let answer_by = still_here + TIMING.answer_within;
+    assert_eq!(heartbeat.next(answer_by, &TIMING), Beat::Gone);
+}
+
+#[test]
+fn a_connection_lost_for_less_than_a_blip_keeps_its_count() {
+    let start = Instant::now();
+    let during = start + TIMING.blip / 2;
+    let after = start + TIMING.blip;
+    let mut back = Shown::default();
+    back.receive(Some(5), start, TIMING.blip);
+    back.receive(None, start, TIMING.blip);
+    back.receive(Some(5), during, TIMING.blip);
+    back.receive_nothing_until(after);
+    assert_eq!(back.count, Some(5));
+    let mut gone = Shown::default();
+    gone.receive(Some(5), start, TIMING.blip);
+    gone.receive(None, start, TIMING.blip);
+    gone.receive(None, during, TIMING.blip);
+    gone.receive_nothing_until(during);
+    assert_eq!(gone.count, Some(5), "during the blip");
+    gone.receive_nothing_until(after);
+    assert_eq!(gone.count, None);
 }
 
 #[test]
@@ -130,13 +176,7 @@ fn shows_nothing_while_the_server_is_gone_then_the_new_count() {
     assert_eq!(next(&counts), Some(5));
     drop(socket);
     drop(listener);
-    let stopped = Instant::now();
     assert_eq!(next(&counts), None);
-    assert!(
-        stopped.elapsed() >= TIMING.blip / 2,
-        "{:?}",
-        stopped.elapsed()
-    );
     let restarted = TcpListener::bind(address).expect("the same port");
     let (mut socket, _) = accept(&restarted);
     socket.send(Message::text("6")).expect("a count");
@@ -155,28 +195,15 @@ fn a_server_that_stops_answering_counts_as_gone() {
 
 #[test]
 fn waits_longer_after_each_quick_drop_and_starts_over_after_a_steady_connection() {
-    let (listener, address) = listener();
-    let counts = follow_in_background(address);
-    let mut accepted = Vec::new();
-    for _ in 0..8 {
-        let (mut socket, _) = accept(&listener);
-        accepted.push(Instant::now());
-        socket.send(Message::text("1")).expect("a count");
+    let mut retries = Retries::default();
+    assert!(retries.next_wait(&TIMING) <= TIMING.first_wait);
+    for _ in 0..6 {
+        retries.connected_for(TIMING.stable_after / 2, &TIMING);
+        retries.next_wait(&TIMING);
     }
-    let grown = accepted[7] - accepted[6];
-    assert!(grown >= TIMING.longest_wait / 2, "{grown:?}");
-    let (mut steady, _) = accept(&listener);
-    let steady_until = Instant::now() + TIMING.stable_after + TIMING.ping_every;
-    while Instant::now() < steady_until {
-        let _ = steady.read();
-        let _ = steady.flush();
-    }
-    drop(steady);
-    let dropped = Instant::now();
-    let _ = accept(&listener);
-    let reset = dropped.elapsed();
-    assert!(reset < TIMING.longest_wait / 2, "{reset:?}");
-    assert_eq!(next(&counts), Some(1));
+    assert!(retries.next_wait(&TIMING) >= TIMING.longest_wait / 2);
+    retries.connected_for(TIMING.stable_after, &TIMING);
+    assert!(retries.next_wait(&TIMING) <= TIMING.first_wait);
 }
 
 #[test]
@@ -201,16 +228,18 @@ fn only_a_pong_answers_a_ping() {
 }
 
 #[test]
-fn shows_nothing_on_time_while_a_connection_attempt_hangs() {
+fn shows_nothing_while_a_connection_attempt_hangs() {
+    // Far longer than a test waits for an event.
+    const HANGS: Timing = Timing {
+        connect_within: Duration::from_mins(10),
+        ..TIMING
+    };
     let (listener, address) = listener();
-    let counts = follow_in_background(address);
+    let counts = follow_with(address, &HANGS);
     let (mut socket, _) = accept(&listener);
     socket.send(Message::text("9")).expect("a count");
     assert_eq!(next(&counts), Some(9));
     drop(socket);
-    let stopped = Instant::now();
     let _hanging = listener.accept().expect("a connection that never upgrades");
     assert_eq!(next(&counts), None);
-    let late_by = stopped.elapsed().saturating_sub(TIMING.blip);
-    assert!(late_by < Duration::from_millis(250), "{late_by:?}");
 }
