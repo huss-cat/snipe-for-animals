@@ -1,4 +1,4 @@
-use huss_bot::controller::{self, Context, Outcome, Shared, Snapshot};
+use huss_bot::controller::{self, Context, End, FeatureState, Outcome, Shared, Snapshot};
 use huss_bot::features::{self, Feature, Stats, Target};
 use huss_bot::hotkey::Hotkey;
 use huss_bot::recorder::Recorder;
@@ -8,7 +8,6 @@ use huss_bot::scope::{is_scope_open, zoom_level};
 use huss_notifier::animals::{ANIMALS, MYSTERIES};
 use huss_notifier::game::{AREAS, RARITIES};
 use huss_notifier::spawns::Spawn;
-use serde_json::Value;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -328,8 +327,8 @@ struct Log {
     last: String,
     feature: &'static str,
     also: Vec<String>,
-    tally: u64,
-    counted: u64,
+    tally: u32,
+    counted: u32,
     tallied: Instant,
     rounds: Vec<f64>,
     problems: Vec<String>,
@@ -358,17 +357,16 @@ impl Log {
         }
     }
 
-    fn follow(&mut self, snapshot: &Value) {
-        let features = snapshot["features"].as_array().into_iter().flatten();
-        let (mut followed, others): (Vec<&Value>, Vec<&Value>) =
-            features.partition(|one| one["id"] == self.feature);
-        let Some(feature) = followed.pop() else {
+    fn follow(&mut self, snapshot: &Snapshot) {
+        let followed = self.feature;
+        let Some(feature) = snapshot.features.iter().find(|one| one.id == followed) else {
             return;
         };
-        let also: Vec<String> = others
-            .into_iter()
-            .filter(|one| one["state"] == "running")
-            .map(|one| format!("    {}: {}", one["name"], one["status"]))
+        let also: Vec<String> = snapshot
+            .features
+            .iter()
+            .filter(|one| one.id != followed && one.state == FeatureState::Running)
+            .map(|one| format!("    {}: {}", one.name, one.status))
             .collect();
         if also != self.also {
             for line in &also {
@@ -376,10 +374,10 @@ impl Log {
             }
             self.also = also;
         }
-        let count = |value: &Value| value.as_u64().unwrap_or(0);
-        let counted = &feature["stats"];
-        let tally = count(&counted["count"]).max(count(&counted["tries"]["count"]));
-        let total = count(&counted["count"]);
+        let counts = feature.stats.as_ref();
+        let total = counts.map_or(0, |stats| stats.count);
+        let tries = counts.and_then(|stats| stats.tries);
+        let tally = tries.map_or(total, |tries| total.max(tries.count));
         if total > self.counted {
             self.counted = total;
             self.say(&format!("Counted {total}"));
@@ -389,9 +387,9 @@ impl Log {
             self.tally = tally;
             self.tallied = Instant::now();
         }
-        let status = feature["status"].as_str().unwrap_or_default();
-        let error = feature["error"].as_str();
-        let line = format!("{} {status} #{tally}", snapshot["roblox"]);
+        let status = feature.status.as_str();
+        let ending = feature.ending.as_ref();
+        let line = format!("{:?} {status} #{tally} {ending:?}", snapshot.roblox);
         if line == self.last {
             return;
         }
@@ -400,9 +398,12 @@ impl Log {
         let went_wrong = [". Respawning", ". Trying again", "Couldn't", WRONG_ZONE]
             .iter()
             .any(|sign| status.contains(sign) && !status.starts_with("Missed"));
-        self.has_ended |= error.is_some();
-        if let Some(text) = error.or(went_wrong.then_some(status)) {
-            self.problem(text);
+        self.has_ended |= ending.is_some();
+        match ending {
+            Some(ending) if ending.end == End::Failed => self.problem(&ending.text),
+            Some(ending) => self.say(&ending.text),
+            None if went_wrong => self.problem(status),
+            None => {}
         }
     }
 
@@ -558,11 +559,7 @@ fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<Arc<Shared
         found.ok_or_else(|| Error::new(format!("{zone} is none of {}", choices.join(", "))))
     })?;
     let sink = Arc::clone(log);
-    let publish = move |snapshot: &Snapshot| {
-        if let Ok(value) = serde_json::to_value(snapshot) {
-            lock(&sink).follow(&value);
-        }
-    };
+    let publish = move |snapshot: &Snapshot| lock(&sink).follow(snapshot);
     let shared = controller::start(
         all,
         folder.join("settings.json"),
@@ -589,14 +586,12 @@ fn start(args: &Args, folder: &Path, log: &Arc<Mutex<Log>>) -> Result<Arc<Shared
 
 // Not only the feature of the run: Mine farm turns itself off and another one on.
 fn turned_on(shared: &Shared) -> Vec<String> {
-    let snapshot = shared
-        .latest()
-        .and_then(|snapshot| serde_json::to_value(snapshot).ok())
-        .unwrap_or_default();
-    let features = snapshot["features"].as_array().into_iter().flatten();
-    features
-        .filter(|feature| feature["state"] != "off")
-        .filter_map(|feature| Some(feature["id"].as_str()?.to_owned()))
+    let snapshot = shared.latest();
+    snapshot
+        .iter()
+        .flat_map(|snapshot| &snapshot.features)
+        .filter(|feature| feature.state != FeatureState::Off)
+        .map(|feature| feature.id.to_owned())
         .collect()
 }
 

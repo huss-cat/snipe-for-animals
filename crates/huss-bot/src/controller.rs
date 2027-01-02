@@ -53,8 +53,8 @@ pub enum End {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Ending {
-    pub(crate) end: End,
-    pub(crate) text: String,
+    pub end: End,
+    pub text: String,
 }
 
 struct Stop {
@@ -217,32 +217,32 @@ fn install_failure(error: &str) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Tally {
-    count: u32,
-    unit: Unit,
+    pub count: u32,
+    pub unit: Unit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatsSnapshot {
-    label: &'static str,
-    count: u32,
-    tries: Option<Tally>,
-    run_seconds: u64,
+    pub label: &'static str,
+    pub count: u32,
+    pub tries: Option<Tally>,
+    pub run_seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeatureSnapshot {
-    id: &'static str,
-    name: &'static str,
-    hotkey: String,
-    state: FeatureState,
-    stats: Option<StatsSnapshot>,
-    status: String,
-    ending: Option<Ending>,
-    hotkey_taken: bool,
-    target: usize,
-    targets: Vec<TargetSnapshot>,
+    pub id: &'static str,
+    pub name: &'static str,
+    pub hotkey: String,
+    pub state: FeatureState,
+    pub stats: Option<StatsSnapshot>,
+    pub status: String,
+    pub ending: Option<Ending>,
+    pub hotkey_taken: bool,
+    pub target: usize,
+    pub targets: Vec<TargetSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -259,13 +259,13 @@ pub struct TargetSnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    roblox: RobloxState,
-    features: Vec<FeatureSnapshot>,
-    settings: SettingsSnapshot,
-    watch: Option<Watch>,
-    online: Option<u32>,
-    update: UpdateState,
-    are_hotkeys_reset: bool,
+    pub roblox: RobloxState,
+    pub features: Vec<FeatureSnapshot>,
+    pub settings: SettingsSnapshot,
+    pub watch: Option<Watch>,
+    pub online: Option<u32>,
+    pub update: UpdateState,
+    pub are_hotkeys_reset: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
