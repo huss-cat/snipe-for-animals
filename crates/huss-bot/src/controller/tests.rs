@@ -1,7 +1,7 @@
 use super::testing::*;
 use super::*;
 use crate::actions::reconnect::WELCOME_LOOKS;
-use crate::features::ALL;
+use crate::features::{ALL, Unit};
 use crate::text::scripted::Read;
 use huss_input::move_by;
 use std::sync::atomic::Ordering;

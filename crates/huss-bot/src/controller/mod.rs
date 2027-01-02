@@ -2,7 +2,7 @@ use crate::actions::reconnect::is_disconnected;
 use crate::actions::{LUCKY_RARITIES, Lucky, done};
 use crate::disconnect::{self, DisconnectReason};
 use crate::features::rare_spawns::{self, Announced};
-use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target, Unit};
+use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target};
 use crate::fullscreen;
 use crate::graphics;
 use crate::hotkey::Hotkey;
@@ -32,6 +32,13 @@ use wda_core::cancel::Cancel;
 use wda_core::win::hooks;
 use wda_core::win::input::Press;
 use wda_core::win::session::{Input, InputError, InputSession};
+
+mod snapshot;
+
+pub use snapshot::{
+    EverySnapshot, FeatureSnapshot, FeatureState, Menu, RobloxState, SettingsSnapshot, Size,
+    Snapshot, StatsSnapshot, Tally, TargetSnapshot, UpdateState, Watch,
+};
 
 pub enum Halt {
     Aborted,
@@ -181,69 +188,6 @@ impl Drop for Abort {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FeatureState {
-    Off,
-    On,
-    Running,
-    Paused,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RobloxState {
-    Missing,
-    Reopening,
-    Elsewhere,
-    Unfocused,
-    Focused,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Menu {
-    Targets,
-    Settings,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Size {
-    Small,
-    #[default]
-    Medium,
-    Large,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Watch {
-    Watching,
-    RobloxClosed,
-    CantWatch,
-}
-
-impl From<huss_notifier::Status> for Watch {
-    fn from(status: huss_notifier::Status) -> Self {
-        match status {
-            huss_notifier::Status::Watching => Self::Watching,
-            huss_notifier::Status::RobloxClosed => Self::RobloxClosed,
-            huss_notifier::Status::CantWatch => Self::CantWatch,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
-pub enum UpdateState {
-    None,
-    Downloading { percent: Option<u8> },
-    Ready { version: String },
-    Installing { version: String },
-    Failed { version: String, reason: String },
-}
-
 fn install_failure(error: &str) -> String {
     let code = error
         .split_once("(os error ")
@@ -254,88 +198,6 @@ fn install_failure(error: &str) -> String {
         Some("112") => "Your disk is full. Free some space, then retry".to_owned(),
         Some(code) => format!("Couldn't start the installer (error {code})"),
         None => "Couldn't start the installer".to_owned(),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Tally {
-    pub count: u32,
-    pub unit: Unit,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StatsSnapshot {
-    pub label: &'static str,
-    pub count: u32,
-    pub tries: Option<Tally>,
-    pub run_seconds: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FeatureSnapshot {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub hotkey: String,
-    pub state: FeatureState,
-    pub stats: Option<StatsSnapshot>,
-    pub status: String,
-    pub ending: Option<Ending>,
-    pub hotkey_taken: bool,
-    pub target: usize,
-    pub targets: Vec<TargetSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TargetSnapshot {
-    id: &'static str,
-    name: &'static str,
-    goal: &'static str,
-    choice_name: &'static str,
-    choices: &'static [&'static str],
-    choice: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Snapshot {
-    pub roblox: RobloxState,
-    pub features: Vec<FeatureSnapshot>,
-    pub settings: SettingsSnapshot,
-    pub watch: Option<Watch>,
-    pub online: Option<u32>,
-    pub update: UpdateState,
-    pub are_hotkeys_reset: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SettingsSnapshot {
-    open: Option<Menu>,
-    binding: Option<&'static str>,
-    size: Size,
-    equip: EverySnapshot,
-    rejoin: EverySnapshot,
-    rare_spawns: RareSpawns,
-    lucky_rarities: &'static [&'static str],
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct EverySnapshot {
-    every: u32,
-    choice: usize,
-    choices: usize,
-}
-
-impl EverySnapshot {
-    fn new(options: &[u32], choice: usize) -> Self {
-        Self {
-            every: options[choice],
-            choice,
-            choices: options.len(),
-        }
     }
 }
 
