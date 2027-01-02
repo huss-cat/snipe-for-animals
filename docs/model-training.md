@@ -23,7 +23,7 @@ uv run --project tools/training suite ship <model> <run folder>
 
 The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the settings, the seed, a hash of the data and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
 
-Real catches decide which model is better. The score on synthetic scenes only shows whether training works, and its scenes use other cutouts and backgrounds than the training scenes.
+Real catches decide which model is better. The score on synthetic scenes only shows whether training works, because its scenes use the same cutouts as the training scenes.
 
 ## Teach the model an animal
 

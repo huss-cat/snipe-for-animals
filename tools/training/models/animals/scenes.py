@@ -1,12 +1,11 @@
 """Puts cutouts of animals on empty zones, so that the box of every animal is known exactly.
 
 Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png and things/*.png, like snowflakes and crystals
-that get no box. The scenes of `val` use other cutouts and backgrounds than those of `train`.
+that get no box. `train` and `val` use the same ones, because training needs every cutout.
 """
 
 import random
 import re
-import zlib
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -33,8 +32,6 @@ USUAL_FEET = 470
 WORD_SIZES = [28, 28, 28, 34, 18]
 LEAST_SEEN = 0.35
 VAL_SHARE = 25
-# Animals with fewer cutouts keep all of them for training.
-FEWEST_TO_SPLIT = 20
 COLORS = {
     "COMMON": (255, 255, 255),
     "UNCOMMON": (140, 230, 130),
@@ -67,36 +64,6 @@ def names_in(data):
     return names
 
 
-def is_held_out(recording):
-    return zlib.crc32(recording.encode()) % 10 == 0
-
-
-def recording_of_cutout(stem):
-    """c1_Farm_578-7-y383 is cutout 7 of picture 578. Pictures close together show the same animals."""
-    found = re.match(r"(.+)_(\d+)-\d+", stem)
-    return f"{found[1]}_{int(found[2]) // 100}" if found else stem
-
-
-def cutouts_of(folder, part):
-    paths = sorted(folder.glob("*.png"))
-    if len(paths) < FEWEST_TO_SPLIT:
-        return paths if part == "train" else []
-    return [path for path in paths if is_held_out(recording_of_cutout(path.stem)) == (part == "val")]
-
-
-def backgrounds_of(data, part):
-    zones = {}
-    for path in sorted((data / "backgrounds").glob("*.png")):
-        zones.setdefault(path.stem.rsplit("-", 1)[1], []).append(path)
-    chosen = []
-    for paths in zones.values():
-        held = [path for path in paths if is_held_out(path.stem)]
-        if len(held) == len(paths):
-            held = held[1:]
-        chosen += held if part == "val" else [path for path in paths if path not in held]
-    return chosen
-
-
 def feet_in(name):
     feet = re.search(r"-y(\d+)$", name)
     return int(feet[1]) if feet else USUAL_FEET
@@ -110,7 +77,7 @@ def write_font(path):
     instancer.instantiateVariableFont(font, axes).save(path)
 
 
-def load(data, part, font):
+def load(data, font):
     cv2.setNumThreads(1)
     source["animals"] = known_animals()
     source["zones"] = list(dict.fromkeys(zone for zone, _ in source["animals"].values()))
@@ -118,14 +85,15 @@ def load(data, part, font):
     cutouts = {
         name: [
             (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), feet_in(path.stem))
-            for path in cutouts_of(data / "cutouts" / name, part)
+            for path in sorted((data / "cutouts" / name).glob("*.png"))
         ]
         for name in source["names"]
     }
     source["cutouts"] = {name: found for name, found in cutouts.items() if found}
     source["shown"] = list(source["cutouts"])
     source["backgrounds"] = [
-        (path.stem.rsplit("-", 1)[1], cv2.imread(str(path))) for path in backgrounds_of(data, part)
+        (path.stem.rsplit("-", 1)[1], cv2.imread(str(path)))
+        for path in sorted((data / "backgrounds").glob("*.png"))
     ]
     source["things"] = [
         cv2.imread(str(path), cv2.IMREAD_UNCHANGED) for path in sorted((data / "things").glob("*.png"))
@@ -256,5 +224,5 @@ def make(data, scenes, count):
         for kind in ("images", "labels"):
             (scenes / part / kind).mkdir(parents=True)
         seeds = [seed for seed in range(count) if (seed % VAL_SHARE == 0) == (part == "val")]
-        with Pool(8, load, (data, part, font)) as pool:
+        with Pool(8, load, (data, font)) as pool:
             pool.map(compose, [(seed, scenes / part) for seed in seeds], chunksize=50)
