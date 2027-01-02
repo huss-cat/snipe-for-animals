@@ -9,12 +9,10 @@ const LEAVE_TIMEOUT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(100);
 
 fn work_area_if_fullscreen(handle: isize) -> Option<Rect> {
-    let client = window::info(handle).ok()?.client;
-    screen::monitors()
-        .ok()?
-        .into_iter()
-        .find(|monitor| monitor.bounds == client)
-        .map(|monitor| monitor.work_area)
+    if !window::is_fullscreen(handle).ok()? {
+        return None;
+    }
+    Some(screen::monitor_of(handle).ok()?.work_area)
 }
 
 // Resizing Roblox in fullscreen would leave it without a frame, so F11 comes first.

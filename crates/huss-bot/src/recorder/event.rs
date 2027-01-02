@@ -22,6 +22,9 @@ pub enum Event {
     StreamFailed {
         error: String,
     },
+    OpenFailed {
+        error: String,
+    },
     SpawnRead {
         rarity: String,
         animal: String,

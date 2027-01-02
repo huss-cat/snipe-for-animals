@@ -1,3 +1,5 @@
+use wda_core::shape::{Connect, Mask, Shape, find_shapes};
+use wda_core::text::find_lines;
 use wda_core::win::ocr::{self, OcrLine, OcrResult};
 use wda_core::{Image, Rect};
 
@@ -112,11 +114,10 @@ fn lines_in(
     ink: Ink,
     scales: impl IntoIterator<Item = f64>,
 ) -> wda_core::Result<Vec<OcrLine>> {
-    let mut crop = frame.crop(area)?;
-    ink_text(&mut crop, ink);
+    let page = ink_of(&frame.crop(area)?, ink).to_image();
     let mut lines = Vec::new();
     for scale in scales {
-        lines.extend(recognize(&crop, scale)?.lines);
+        lines.extend(recognize(&page, scale)?.lines);
     }
     Ok(lines)
 }
@@ -127,25 +128,25 @@ fn read_region<T>(
     select: impl Fn(&OcrResult, i32, i32) -> Option<T>,
 ) -> wda_core::Result<Option<T>> {
     let area = region.within(frame);
-    let mut crop = frame.crop(area)?;
-    ink_text(&mut crop, region.ink);
+    let ink = ink_of(&frame.crop(area)?, region.ink);
     let is_scripted = is_scripted();
     let lines = if is_scripted {
         Vec::new()
     } else {
-        text_lines(&crop)
+        find_lines(&ink)
     };
     if lines.is_empty() && !is_scripted {
         return Ok(None);
     }
+    let page = ink.to_image();
     for &ocr_height in region.ocr_heights {
-        let result = recognize(&crop, ocr_height / f64::from(crop.height))?;
+        let result = recognize(&page, ocr_height / f64::from(page.height))?;
         if let Some(found) = select(&result, area.x, area.y) {
             return Ok(Some(found));
         }
     }
     for line in lines {
-        let result = recognize(&crop.crop(line)?, LINE_OCR_HEIGHT / f64::from(line.height))?;
+        let result = recognize(&page.crop(line)?, LINE_OCR_HEIGHT / f64::from(line.height))?;
         if let Some(found) = select(&result, area.x + line.x, area.y + line.y) {
             return Ok(Some(found));
         }
@@ -191,171 +192,47 @@ pub fn is_green(pixel: &[u8; 4]) -> bool {
     green > 150 && green - blue > 60 && green - red > 50
 }
 
-pub(crate) fn ink_text(crop: &mut Image, ink: Ink) {
-    for pixel in crop.data.as_chunks_mut::<4>().0 {
-        let lit = match ink {
-            Ink::White(floor) => pixel[..3].iter().all(|&channel| channel > floor),
-            Ink::Bright(floor) => pixel[..3].iter().any(|&channel| channel > floor),
-            Ink::Outlined { .. } => pixel[..3].iter().any(|&channel| channel > OUTLINE),
+pub(crate) fn ink_of(crop: &Image, ink: Ink) -> Mask {
+    let mut mask = Mask::of(crop, |pixel| {
+        let mut colors = pixel[..3].iter();
+        match ink {
+            Ink::White(floor) => colors.all(|&channel| channel > floor),
+            Ink::Bright(floor) => colors.any(|&channel| channel > floor),
+            Ink::Outlined { .. } => colors.any(|&channel| channel > OUTLINE),
             Ink::NotGreen => {
-                pixel[..3].iter().any(|&channel| channel > 145)
-                    && pixel[2] >= pixel[1].saturating_sub(48)
+                colors.any(|&channel| channel > 145) && pixel[2] >= pixel[1].saturating_sub(48)
             }
-        };
-        pixel[..3].fill(if lit { 0 } else { 255 });
-    }
+        }
+    });
     if let Ink::Outlined { rows } = ink {
-        keep_enclosed(crop, rows);
+        keep_enclosed(&mut mask, rows);
     }
+    mask
 }
 
-fn keep_enclosed(inked: &mut Image, rows: i32) {
-    let (width, height) = (inked.width as i32, inked.height as i32);
-    let letters: Vec<(Rect, Vec<usize>)> = shapes(inked)
+fn keep_enclosed(ink: &mut Mask, rows: i32) {
+    let (width, height) = (ink.width() as i32, ink.height() as i32);
+    let (letters, others): (Vec<Shape>, Vec<Shape>) = find_shapes(ink, Connect::Sides)
         .into_iter()
-        .filter(|(bounds, _)| {
+        .partition(|Shape { bounds, .. }| {
             bounds.x > 0
                 && bounds.y > 0
                 && bounds.right() < width
                 && bounds.bottom() < height
                 && bounds.height * rows >= height
-        })
-        .collect();
-    for pixel in inked.data.as_chunks_mut::<4>().0 {
-        pixel[..3].fill(255);
-    }
-    for (bounds, pixels) in &letters {
-        let is_hole = letters
+        });
+    let holes = letters.iter().filter(|Shape { bounds, .. }| {
+        letters
             .iter()
-            .any(|(other, _)| other != bounds && other.intersect(bounds) == *bounds);
-        if is_hole {
-            continue;
-        }
-        for &at in pixels {
-            inked.data[at * 4..at * 4 + 3].fill(0);
-        }
+            .any(|other| other.bounds != *bounds && other.bounds.intersect(bounds) == *bounds)
+    });
+    for (x, y) in others.iter().chain(holes).flat_map(Shape::pixels) {
+        ink.set(x, y, false);
     }
 }
 
 const OUTLINE: u8 = 90;
-const LETTERS: usize = 3;
-const LETTER_MIN_HEIGHT: i32 = 5;
 const LINE_OCR_HEIGHT: f64 = 56.0;
-
-fn is_letter(shape: &Rect) -> bool {
-    shape.height >= LETTER_MIN_HEIGHT
-        && shape.width <= shape.height * 2
-        && shape.height <= shape.width * 8
-}
-
-fn follows(letter: &Rect, last: &Rect) -> bool {
-    let (tall, short) = (
-        letter.height.max(last.height),
-        letter.height.min(last.height),
-    );
-    let overlap = letter.bottom().min(last.bottom()) - letter.y.max(last.y);
-    short * 5 >= tall * 3 && overlap * 2 > short && letter.x - last.right() <= tall
-}
-
-fn text_lines(inked: &Image) -> Vec<Rect> {
-    let mut letters: Vec<Rect> = shapes(inked)
-        .into_iter()
-        .map(|(bounds, _)| bounds)
-        .filter(is_letter)
-        .collect();
-    letters.sort_by_key(|letter| letter.x);
-    let mut lines: Vec<Vec<Rect>> = Vec::new();
-    for letter in letters {
-        match lines
-            .iter_mut()
-            .find(|line| line.last().is_some_and(|last| follows(&letter, last)))
-        {
-            Some(line) => line.push(letter),
-            None => lines.push(vec![letter]),
-        }
-    }
-    let frame = Rect::new(0, 0, inked.width as i32, inked.height as i32);
-    lines
-        .iter()
-        .filter(|line| line.len() >= LETTERS)
-        .map(|line| bounds(line, &frame))
-        .collect()
-}
-
-fn bounds(line: &[Rect], frame: &Rect) -> Rect {
-    let edge = |side: fn(&Rect) -> i32| line.iter().map(side);
-    let left = edge(|letter| letter.x).min().unwrap_or(0);
-    let top = edge(|letter| letter.y).min().unwrap_or(0);
-    let right = edge(Rect::right).max().unwrap_or(0);
-    let bottom = edge(Rect::bottom).max().unwrap_or(0);
-    let margin = ((bottom - top) / 5).max(2);
-    Rect::new(
-        left - margin,
-        top - margin,
-        right - left + 2 * margin,
-        bottom - top + 2 * margin,
-    )
-    .intersect(frame)
-}
-
-pub(crate) fn flood(mut open: Vec<bool>, width: usize) -> Vec<Vec<usize>> {
-    let mut found = Vec::new();
-    for start in 0..open.len() {
-        if !std::mem::take(&mut open[start]) {
-            continue;
-        }
-        let mut reached = vec![start];
-        let mut next = 0;
-        while let Some(&at) = reached.get(next) {
-            next += 1;
-            let column = at % width;
-            let neighbours = [
-                (column > 0).then(|| at - 1),
-                (column + 1 < width).then_some(at + 1),
-                (at >= width).then(|| at - width),
-                (at + width < open.len()).then_some(at + width),
-            ];
-            for near in neighbours.into_iter().flatten() {
-                if std::mem::take(&mut open[near]) {
-                    reached.push(near);
-                }
-            }
-        }
-        found.push(reached);
-    }
-    found
-}
-
-pub(crate) fn shapes(inked: &Image) -> Vec<(Rect, Vec<usize>)> {
-    let (width, height) = (inked.width as usize, inked.height as usize);
-    let ink: Vec<bool> = inked
-        .data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|pixel| pixel[0] == 0)
-        .collect();
-    flood(ink, width)
-        .into_iter()
-        .map(|reached| {
-            let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
-            for at in &reached {
-                let (column, row) = (at % width, at / width);
-                left = left.min(column);
-                right = right.max(column);
-                top = top.min(row);
-                bottom = bottom.max(row);
-            }
-            let bounds = Rect::new(
-                left as i32,
-                top as i32,
-                (right - left + 1) as i32,
-                (bottom - top + 1) as i32,
-            );
-            (bounds, reached)
-        })
-        .collect()
-}
 
 fn holds_word(read: &str, word: &str) -> bool {
     resembles(read, word)

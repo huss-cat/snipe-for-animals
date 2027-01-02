@@ -1,13 +1,11 @@
 use crate::disconnect;
+use crate::recorder::{Event, Recorder};
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
-use wda_core::win::window;
-use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
+use wda_core::win::{process, window};
 
-const GAME: PCWSTR = w!("roblox://experiences/start?placeId=134649509355224");
+const GAME: &str = "roblox://experiences/start?placeId=134649509355224";
 const WAITS: [Duration; 10] = [
     Duration::ZERO,
     Duration::from_secs(15),
@@ -171,7 +169,10 @@ impl Relaunch {
     }
 }
 
-pub struct Desktop<Join: Fn(isize)>(pub Join);
+pub struct Desktop<Join: Fn(isize)> {
+    pub recorder: Arc<Recorder>,
+    pub join: Join,
+}
 
 impl<Join: Fn(isize)> Launcher for Desktop<Join> {
     fn player_left(&self) -> bool {
@@ -179,12 +180,17 @@ impl<Join: Fn(isize)> Launcher for Desktop<Join> {
     }
 
     fn open(&self) {
-        // SAFETY: every string is a null-terminated literal.
-        unsafe { ShellExecuteW(None, w!("open"), GAME, None, None, SW_SHOWNORMAL) };
+        let recorder = Arc::clone(&self.recorder);
+        thread::spawn(move || {
+            if let Err(error) = process::open(GAME) {
+                let error = error.to_string();
+                recorder.event(Event::OpenFailed { error });
+            }
+        });
     }
 
     fn join(&self, handle: isize) {
-        (self.0)(handle);
+        (self.join)(handle);
     }
 
     fn focus(&self, handle: isize) {
@@ -196,15 +202,8 @@ impl<Join: Fn(isize)> Launcher for Desktop<Join> {
     }
 
     fn kill(&self, handle: isize) {
-        let Ok(info) = window::info(handle) else {
-            return;
-        };
-        // SAFETY: the process handle is checked before use and closed exactly once.
-        unsafe {
-            if let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, info.pid) {
-                let _ = TerminateProcess(process, 1);
-                let _ = CloseHandle(process);
-            }
+        if let Ok(info) = window::info(handle) {
+            let _ = process::end(info.pid);
         }
     }
 }

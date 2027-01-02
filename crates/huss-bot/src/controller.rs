@@ -7,7 +7,7 @@ use crate::features::rare_spawns::{self, Announced, LUCKY_RARITIES};
 use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target, Unit};
 use crate::fullscreen;
 use crate::graphics;
-use crate::hotkey::{HeldKeys, Hotkey};
+use crate::hotkey::Hotkey;
 use crate::integrity::{self, Integrity};
 use crate::recorder::{Event, FEATURE_THREAD, Recorder, Report, Trigger};
 use crate::relaunch::{Desktop, Look, Relaunch, Work};
@@ -30,7 +30,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use wda_core::Rect;
 use wda_core::cancel::Cancel;
-use wda_core::win::hooks::{self, InputEvent};
+use wda_core::win::hooks;
 use wda_core::win::session::{InputError, InputSession};
 
 pub enum Halt {
@@ -1628,16 +1628,6 @@ impl Gate for Context {
     }
 }
 
-fn is_injected(event: InputEvent) -> bool {
-    match event {
-        InputEvent::Key { injected, .. }
-        | InputEvent::MouseMove { injected, .. }
-        | InputEvent::MouseButton { injected, .. }
-        | InputEvent::Wheel { injected, .. } => injected,
-        _ => true,
-    }
-}
-
 const TICK: Duration = Duration::from_millis(250);
 
 pub fn start(
@@ -1663,27 +1653,14 @@ pub fn start(
         }),
     });
     shared.recorder.report_crashes();
-    let held = Mutex::new(HeldKeys::default());
     let hotkeys = Arc::clone(&shared);
     hooks::start(Arc::new(move |event| {
         hotkeys.recorder.input(event);
-        if !is_injected(event) {
+        if !event.is_injected() {
             hotkeys.player_acted();
         }
-        let InputEvent::Key {
-            down, vk, injected, ..
-        } = event
-        else {
-            return;
-        };
-        let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
-        let pressed = held.follow(vk, down, injected);
-        if !down {
-            held.forget_released_modifiers();
-        }
-        drop(held);
-        if let Some(hotkey) = pressed {
-            hotkeys.update(|state| state.press(hotkey));
+        if let Some(hotkey) = event.hotkey() {
+            hotkeys.update(|state| state.press(hotkey.into()));
         }
     }))?;
     let ticking = Arc::clone(&shared);
@@ -1737,7 +1714,10 @@ fn tick(
     );
     relaunch.follow(
         &look,
-        &Desktop(|handle| shared.lock().state.arriving = Some(handle)),
+        &Desktop {
+            recorder: Arc::clone(&shared.recorder),
+            join: |handle| shared.lock().state.arriving = Some(handle),
+        },
     );
     let window = roblox.as_ref().map(|found| found.handle);
     let is_elsewhere = window.is_some_and(|window| whereabouts.is_elsewhere(window));
@@ -1844,11 +1824,11 @@ pub(crate) mod tests {
     use super::*;
     use crate::actions::reconnect::WELCOME_LOOKS;
     use crate::features::ALL;
-    use crate::hotkey::Modifiers;
     use crate::text::scripted::{self, Read};
     use huss_input::move_by;
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use wda_core::win::hotkey::{self, Modifiers};
 
     const CATCH: Target = Target {
         id: "farm",
@@ -2607,7 +2587,7 @@ pub(crate) mod tests {
             ctrl: true,
             ..Modifiers::NONE
         };
-        let ctrl_m = Hotkey::new(ctrl, 77).expect("a hotkey");
+        let ctrl_m = Hotkey::from(hotkey::Hotkey::new(ctrl, 77));
         assert_eq!(state.slots[auto_catch].hotkey, ctrl_m);
         assert_eq!(state.slots[auto_catch].target, 0);
         let stored = state.saved();
@@ -2626,7 +2606,7 @@ pub(crate) mod tests {
                 shift,
                 ..Modifiers::NONE
             };
-            Hotkey::new(modifiers, vk).expect("a hotkey")
+            Hotkey::from(hotkey::Hotkey::new(modifiers, vk))
         };
         let mut state = State::new(FEATURES, &Saved::default());
         for (key, pressed, toggles) in [

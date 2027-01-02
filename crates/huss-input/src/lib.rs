@@ -1,14 +1,10 @@
-use rand::RngExt;
 use std::fmt;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wda_core::win::input as native;
 pub use wda_core::win::input::{MouseButton, release_held};
 use wda_core::win::session::{Held, InputError, InputSession};
-use wda_core::{Error, Result};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
-};
+use wda_core::{Result, path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
@@ -213,59 +209,13 @@ const FRAME: Duration = Duration::from_millis(8);
 const CLICK_HOLD: Duration = Duration::from_millis(15);
 const WOBBLE: f64 = 0.25;
 
-fn line(from: Point, to: Point) -> Vec<Point> {
-    let steps = (to.x - from.x).abs().max((to.y - from.y).abs());
-    if steps == 0.0 {
-        return vec![to];
-    }
-    (1..=steps as u32)
-        .map(|index| {
-            let progress = f64::from(index) / steps;
-            Point::new(
-                (from.x + (to.x - from.x) * progress).round(),
-                (from.y + (to.y - from.y) * progress).round(),
-            )
-        })
-        .collect()
-}
-
 pub fn human_to(to: Point) -> Result<Vec<Point>> {
     let from = Point::cursor()?;
-    let distance = from.distance_to(to);
-    if distance < 2.0 {
-        return Ok(vec![to]);
-    }
-    let mut random = rand::rng();
-    let mut jitter = || (random.random::<f64>() - 0.5) * 2.0 * distance * WOBBLE;
-    let first = Point::new(
-        from.x + (to.x - from.x) / 3.0 + jitter(),
-        from.y + (to.y - from.y) / 3.0 + jitter(),
-    );
-    let second = Point::new(
-        from.x + (to.x - from.x) * 2.0 / 3.0 + jitter(),
-        from.y + (to.y - from.y) * 2.0 / 3.0 + jitter(),
-    );
-    let steps = distance.ceil();
-    let bezier = |start: f64, control1: f64, control2: f64, end: f64, progress: f64| {
-        let complement = 1.0 - progress;
-        complement.powi(3) * start
-            + 3.0 * complement * complement * progress * control1
-            + 3.0 * complement * progress * progress * control2
-            + progress.powi(3) * end
-    };
-    let mut path: Vec<Point> = (1..=steps as u32)
-        .map(|index| {
-            let progress = f64::from(index) / steps;
-            Point::new(
-                bezier(from.x, first.x, second.x, to.x, progress).round(),
-                bezier(from.y, first.y, second.y, to.y, progress).round(),
-            )
-        })
-        .collect();
-    if let Some(last) = path.last_mut() {
-        *last = to;
-    }
-    Ok(path)
+    let path = path::human((from.x, from.y), (to.x, to.y), WOBBLE)?;
+    Ok(path
+        .into_iter()
+        .map(|(x, y)| Point::new(x.into(), y.into()))
+        .collect())
 }
 
 #[track_caller]
@@ -306,11 +256,6 @@ pub fn move_along<G: Gate>(gate: &G, path: &[Point]) -> std::result::Result<(), 
         }
     }
     jump(gate, last)
-}
-
-#[track_caller]
-pub fn move_to<G: Gate>(gate: &G, target: Point) -> std::result::Result<(), G::Error> {
-    move_along(gate, &line(Point::cursor()?, target))
 }
 
 // One step of at most so many pixels, for a pointer that follows something. Returns whether it got there.
@@ -360,7 +305,7 @@ pub fn glide_by<G: Gate>(
     let mut sent = (0, 0);
     loop {
         let progress = (started.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
-        let eased = progress * progress * (3.0 - 2.0 * progress);
+        let eased = path::smooth(progress);
         let along = |distance: i32| (f64::from(distance) * eased).round() as i32;
         let goal = (along(dx), along(dy));
         if goal != sent {
@@ -374,35 +319,17 @@ pub fn glide_by<G: Gate>(
     }
 }
 
+// 120 is one notch.
 #[track_caller]
 pub fn scroll<G: Gate>(gate: &G, delta: i32) -> std::result::Result<(), G::Error> {
-    gate.send(|_| Ok(wheel(delta)?))
-}
-
-// 120 is one notch. Roblox also scrolls by less, which wda-core can't send.
-fn wheel(delta: i32) -> Result<()> {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                mouseData: delta.cast_unsigned(),
-                dwFlags: MOUSEEVENTF_WHEEL,
-                ..Default::default()
-            },
-        },
-    };
-    // SAFETY: the size matches the one INPUT passed, which lives through the call.
-    if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } == 1 {
-        Ok(())
-    } else {
-        Err(Error::new("Windows refused the scroll"))
-    }
+    gate.send(|session| session.wheel(0, delta))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use wda_core::Error;
     use wda_core::cancel::Cancel;
 
     struct Covered {

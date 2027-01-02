@@ -315,6 +315,8 @@ mod tests {
                 scan_code: 0,
                 extended: false,
                 injected,
+                modifiers: wda_core::win::hotkey::Modifiers::NONE,
+                repeated: false,
             });
         }
         assert!(recorder.events.lock().expect("events").is_empty());
@@ -328,6 +330,8 @@ mod tests {
             scan_code: 0,
             extended: false,
             injected: true,
+            modifiers: wda_core::win::hotkey::Modifiers::NONE,
+            repeated: false,
         });
         assert!(matches!(event, Some(Event::Key { .. })));
     }
