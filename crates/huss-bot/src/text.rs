@@ -1,4 +1,5 @@
 use wda_core::shape::{Connect, Mask, Shape, find_shapes};
+use wda_core::text::find_lines;
 use wda_core::win::ocr::{self, OcrLine, OcrResult};
 use wda_core::{Image, Rect};
 
@@ -132,7 +133,7 @@ fn read_region<T>(
     let lines = if is_scripted {
         Vec::new()
     } else {
-        text_lines(&ink)
+        find_lines(&ink)
     };
     if lines.is_empty() && !is_scripted {
         return Ok(None);
@@ -231,65 +232,7 @@ fn keep_enclosed(ink: &mut Mask, rows: i32) {
 }
 
 const OUTLINE: u8 = 90;
-const LETTERS: usize = 3;
-const LETTER_MIN_HEIGHT: i32 = 5;
 const LINE_OCR_HEIGHT: f64 = 56.0;
-
-fn is_letter(shape: &Rect) -> bool {
-    shape.height >= LETTER_MIN_HEIGHT
-        && shape.width <= shape.height * 2
-        && shape.height <= shape.width * 8
-}
-
-fn follows(letter: &Rect, last: &Rect) -> bool {
-    let (tall, short) = (
-        letter.height.max(last.height),
-        letter.height.min(last.height),
-    );
-    let overlap = letter.bottom().min(last.bottom()) - letter.y.max(last.y);
-    short * 5 >= tall * 3 && overlap * 2 > short && letter.x - last.right() <= tall
-}
-
-fn text_lines(ink: &Mask) -> Vec<Rect> {
-    let mut letters: Vec<Rect> = find_shapes(ink, Connect::Sides)
-        .into_iter()
-        .map(|shape| shape.bounds)
-        .filter(is_letter)
-        .collect();
-    letters.sort_by_key(|letter| letter.x);
-    let mut lines: Vec<Vec<Rect>> = Vec::new();
-    for letter in letters {
-        match lines
-            .iter_mut()
-            .find(|line| line.last().is_some_and(|last| follows(&letter, last)))
-        {
-            Some(line) => line.push(letter),
-            None => lines.push(vec![letter]),
-        }
-    }
-    let frame = Rect::new(0, 0, ink.width() as i32, ink.height() as i32);
-    lines
-        .iter()
-        .filter(|line| line.len() >= LETTERS)
-        .map(|line| bounds(line, &frame))
-        .collect()
-}
-
-fn bounds(line: &[Rect], frame: &Rect) -> Rect {
-    let edge = |side: fn(&Rect) -> i32| line.iter().map(side);
-    let left = edge(|letter| letter.x).min().unwrap_or(0);
-    let top = edge(|letter| letter.y).min().unwrap_or(0);
-    let right = edge(Rect::right).max().unwrap_or(0);
-    let bottom = edge(Rect::bottom).max().unwrap_or(0);
-    let margin = ((bottom - top) / 5).max(2);
-    Rect::new(
-        left - margin,
-        top - margin,
-        right - left + 2 * margin,
-        bottom - top + 2 * margin,
-    )
-    .intersect(frame)
-}
 
 fn holds_word(read: &str, word: &str) -> bool {
     resembles(read, word)
