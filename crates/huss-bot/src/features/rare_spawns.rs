@@ -78,8 +78,8 @@ fn hunt(context: &Context, hunter: &mut Hunter, spawn: &Announced) -> Outcome<Lo
         worth: &|animal| (rank(animal) == spawn.rank).then_some(1.0),
         zones: zone..=zone,
     };
-    let deadline = Instant::now() + SEARCH_FOR;
-    while Instant::now() < deadline {
+    let deadline = context.signal.now() + SEARCH_FOR;
+    while context.signal.now() < deadline {
         hunter.is_lucky = context.rare_spawns().uses_lucky_on(RARITIES[spawn.rank]);
         if context.with_lucky(|| hunter.look_around(&wanted))? == Look::Closed {
             return Ok(Look::Closed);

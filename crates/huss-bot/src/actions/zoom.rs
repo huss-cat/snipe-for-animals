@@ -5,7 +5,7 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::scope::place::{Reach, usable, votes, zones_on_slider, zoom_target};
 use huss_input::{Key, hold};
 use huss_notifier::game::AREAS;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image};
 
 const ZOOM_PER_SECOND: f64 = 0.600;
@@ -264,13 +264,13 @@ impl Context {
             self.look_at_place()?;
         }
         facing.turn_to(self, (0.0, 0.0))?;
-        let deadline = Instant::now() + MEASURE_TIMEOUT;
+        let deadline = self.signal.now() + MEASURE_TIMEOUT;
         loop {
             let known = self.reach().end();
             if let Some(end) = known {
                 return Ok(end);
             }
-            if Instant::now() >= deadline {
+            if self.signal.now() >= deadline {
                 return self.give_up_zooming("Can't tell how far your range reaches");
             }
             self.look_at_place()?;

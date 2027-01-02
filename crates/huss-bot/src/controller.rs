@@ -111,19 +111,64 @@ impl From<InputError> for Halt {
 
 pub type Outcome<T = ()> = Result<T, Halt>;
 
-pub struct Signal(Cancel);
+pub struct Signal {
+    cancel: Cancel,
+    clock: Clock,
+}
+
+enum Clock {
+    Real,
+    // Moves forward by each wait at once, so that a test never waits.
+    #[cfg(test)]
+    Moved(Cell<Instant>),
+}
 
 impl Signal {
+    fn new(cancel: Cancel) -> Self {
+        Self {
+            cancel,
+            clock: Clock::Real,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn moved(cancel: Cancel) -> Self {
+        Self {
+            cancel,
+            clock: Clock::Moved(Cell::new(Instant::now())),
+        }
+    }
+
     pub fn sleep(&self, duration: Duration) -> Outcome {
-        if self.0.wait(duration) {
+        let is_cancelled = match &self.clock {
+            Clock::Real => self.cancel.wait(duration),
+            #[cfg(test)]
+            Clock::Moved(now) => {
+                now.set(now.get() + duration);
+                self.cancel.is_cancelled()
+            }
+        };
+        if is_cancelled {
             Err(Halt::Aborted)
         } else {
             Ok(())
         }
     }
 
+    pub fn now(&self) -> Instant {
+        match &self.clock {
+            Clock::Real => Instant::now(),
+            #[cfg(test)]
+            Clock::Moved(now) => now.get(),
+        }
+    }
+
+    pub fn since(&self, earlier: Instant) -> Duration {
+        self.now().saturating_duration_since(earlier)
+    }
+
     pub fn is_aborted(&self) -> bool {
-        self.0.is_cancelled()
+        self.cancel.is_cancelled()
     }
 }
 
@@ -1216,7 +1261,7 @@ impl Context {
             roblox: window.integrity(),
         };
         Self {
-            session: InputSession::new(window.handle(), signal.0.clone()),
+            session: InputSession::new(window.handle(), signal.cancel.clone()),
             signal,
             window,
             shared,
@@ -1325,7 +1370,7 @@ impl Context {
             eyes
         });
         let before = eyes.stream_failure();
-        let looked = eyes.look(self.last_input(), &self.signal.0);
+        let looked = eyes.look(self.last_input(), &self.signal.cancel);
         self.report_blind(before.as_deref(), eyes.stream_failure());
         let seen = looked?.ok_or(Halt::Aborted)?;
         self.last_look.set(Instant::now());
@@ -1663,7 +1708,7 @@ fn spawn(
     let abort = Abort(cancel.clone());
     let shared = Arc::clone(shared);
     let run = move || {
-        let context = Context::new(Signal(cancel), window, shared, run);
+        let context = Context::new(Signal::new(cancel), window, shared, run);
         context.shared.recorder.watch(context.window.handle());
         context
             .shared
@@ -1860,7 +1905,7 @@ pub(crate) mod tests {
         let shared = with_models(FEATURES);
         let detector = hold(&shared.detector.0).clone().expect("a kept model");
         let window = Box::new(Roblox { handle: 0 });
-        let context = Context::new(Signal(Cancel::default()), window, shared, FIRST);
+        let context = Context::new(Signal::new(Cancel::default()), window, shared, FIRST);
         let used = context.detector().ok().expect("a model");
         assert!(std::ptr::eq(used, Arc::as_ptr(&detector)));
     }
@@ -1961,7 +2006,7 @@ pub(crate) mod tests {
 
     #[test]
     fn input_is_refused_while_roblox_is_not_the_foreground_window() {
-        let context = context(0, Signal(Cancel::default()));
+        let context = context(0, Signal::new(Cancel::default()));
         assert!(matches!(move_by(&context, 0, 0), Err(Halt::Aborted)));
     }
 
@@ -1983,7 +2028,7 @@ pub(crate) mod tests {
     fn a_stopped_feature_reads_no_more_frames() {
         let cancel = Cancel::default();
         cancel.cancel();
-        let context = context(0, Signal(cancel));
+        let context = context(0, Signal::new(cancel));
         assert!(matches!(context.grab(), Err(Halt::Aborted)));
     }
 
@@ -2992,7 +3037,7 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn abort(&self) {
-            self.context.signal.0.cancel();
+            self.context.signal.cancel.cancel();
         }
 
         pub(crate) fn is_reopening(&self) -> bool {
@@ -3018,7 +3063,7 @@ pub(crate) mod tests {
         };
         Offline {
             context: Context::new(
-                Signal(Cancel::default()),
+                Signal::moved(Cancel::default()),
                 Box::new(Arc::clone(&script)),
                 Arc::new(shared),
                 FIRST,
@@ -3123,7 +3168,7 @@ pub(crate) mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         let after = Context::new(
-            Signal(Cancel::default()),
+            Signal::new(Cancel::default()),
             Box::new(script),
             Arc::clone(&shared),
             FIRST,

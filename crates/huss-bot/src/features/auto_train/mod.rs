@@ -77,14 +77,14 @@ fn go_to_training(
 }
 
 fn popup_cleared(context: &Context) -> Outcome<bool> {
-    let deadline = Instant::now() + CLEAR_TIMEOUT;
-    while !context.signal.is_aborted() && Instant::now() < deadline {
+    let deadline = context.signal.now() + CLEAR_TIMEOUT;
+    while !context.signal.is_aborted() && context.signal.now() < deadline {
         let roblox = context.roblox();
         let frame = context.grab()?;
         if find_popup(&frame, roblox.client()?).is_none() {
             return Ok(true);
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(context.signal.now());
         #[expect(clippy::disallowed_methods, reason = "The time between two looks")]
         context.signal.sleep(CLEAR_POLL.min(remaining))?;
     }
@@ -100,7 +100,7 @@ fn run(context: &Context) -> Outcome {
     while !context.signal.is_aborted() {
         let roblox = context.roblox();
         let frame = context.grab()?;
-        if training_seen.is_none_or(|seen| seen.elapsed() > LEAVE_RECHECK) {
+        if training_seen.is_none_or(|seen| context.signal.since(seen) > LEAVE_RECHECK) {
             if !at_training(&frame).map_err(Halt::Unreadable)? {
                 training_seen = None;
                 leave_misses += 1;
@@ -115,7 +115,7 @@ fn run(context: &Context) -> Outcome {
                 continue;
             }
             leave_misses = 0;
-            if training_seen.replace(Instant::now()).is_none() {
+            if training_seen.replace(context.signal.now()).is_none() {
                 context.status("Watching for x2 popups");
             }
         }

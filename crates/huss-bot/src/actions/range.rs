@@ -6,7 +6,7 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::text::{Ink, Region, find_word};
 use huss_input::{Key, hold, tap};
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image};
 
 const SHOOT_AN_ANIMAL: Region = Region {
@@ -271,9 +271,9 @@ impl Context {
     pub fn leave_range(&self) -> Outcome<bool> {
         self.status("Leaving the range");
         tap(self, Key::E)?;
-        let deadline = Instant::now() + LEAVE_TIMEOUT;
+        let deadline = self.signal.now() + LEAVE_TIMEOUT;
         while self.scope()? != Scope::Gone {
-            if Instant::now() >= deadline {
+            if self.signal.now() >= deadline {
                 return Ok(false);
             }
         }

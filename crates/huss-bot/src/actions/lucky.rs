@@ -3,7 +3,7 @@ use crate::controller::{Context, Halt, Outcome};
 use crate::features::rare_spawns::LUCKY_RARITIES;
 use crate::text::{Ink, is_green, letters, read_area};
 use huss_input::Key;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wda_core::{Error, Image, Rect};
 
 type Part = (f64, [f64; 4]);
@@ -239,10 +239,10 @@ impl Context {
         if self.lucky.get() != Lucky::Unknown {
             return Ok(());
         }
-        let deadline = Instant::now() + UNSURE_FOR;
+        let deadline = self.signal.now() + UNSURE_FOR;
         let (mut last, mut times, mut pressed) = (Lucky::Unknown, 0, false);
         let mut new_frame = self.new_frames();
-        while Instant::now() < deadline {
+        while self.signal.now() < deadline {
             let frame = new_frame()?;
             // Nothing shows it and nothing can be shot, like in the animation after a hit.
             if !is_scope_open(&frame) {

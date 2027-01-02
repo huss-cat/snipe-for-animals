@@ -79,7 +79,7 @@ impl<T> Still<T> {
 }
 
 fn settled(context: &Context, timeout: Duration) -> Outcome<Option<IndexWindow>> {
-    let deadline = Instant::now() + timeout;
+    let deadline = context.signal.now() + timeout;
     let mut still = Still::new();
     let mut frame = context.grab()?;
     loop {
@@ -89,7 +89,7 @@ fn settled(context: &Context, timeout: Duration) -> Outcome<Option<IndexWindow>>
         {
             return Ok(now);
         }
-        if now.is_none() && Instant::now() >= deadline {
+        if now.is_none() && context.signal.now() >= deadline {
             return Ok(None);
         }
         frame = context.next_grab()?;
@@ -147,7 +147,7 @@ pub(super) struct List<'run> {
 
 impl List<'_> {
     fn place(&self) -> Outcome<Place> {
-        let deadline = Instant::now() + LIST_TIMEOUT;
+        let deadline = self.context.signal.now() + LIST_TIMEOUT;
         let mut last: Option<f64> = None;
         let mut frame = self.context.grab()?;
         loop {
@@ -157,7 +157,7 @@ impl List<'_> {
             {
                 return Ok(Place { frame, top });
             }
-            if Instant::now() >= deadline {
+            if self.context.signal.now() >= deadline {
                 return failed("Couldn't read the list in the Animal Index");
             }
             last = now;
@@ -284,9 +284,9 @@ impl List<'_> {
     }
 
     pub(super) fn still(&self) -> Outcome<Rc<Seen>> {
-        let deadline = Instant::now() + LIST_TIMEOUT;
+        let deadline = self.context.signal.now() + LIST_TIMEOUT;
         let mut last: Option<Rc<Seen>> = None;
-        while Instant::now() < deadline {
+        while self.context.signal.now() < deadline {
             let now = self.context.next_grab()?;
             if last.is_some_and(|last| self.window.shows_same_list(&last, &now)) {
                 return Ok(now);
