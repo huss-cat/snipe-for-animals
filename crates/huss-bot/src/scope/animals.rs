@@ -163,11 +163,11 @@ impl Detector {
         };
         let picture = self.model.cut_out(frame, SCOPE)?;
         let cut = lap();
-        let tensor = self.model.tensor(&picture, 1.0)?;
+        self.model.fill(&picture, 1.0)?;
         let filled = lap();
-        let answer = self.model.evaluate(&tensor)?;
+        self.model.evaluate()?;
         let evaluated = lap();
-        let shares = self.model.answer(&answer)?;
+        let shares = self.model.answer()?;
         let copied = lap();
         let found = self.scene(SCOPE, shares).animals();
         Ok((found, [cut, filled, evaluated, copied, lap()]))
@@ -217,14 +217,20 @@ impl Scene {
     }
 
     pub fn animals(&self) -> Vec<Spotted> {
-        let mut found: Vec<Spotted> = (0..self.boxes)
-            .filter_map(|at| {
-                let animals = self.animals.iter().enumerate();
-                let (animal, share) = animals
-                    .map(|(number, animal)| (*animal, self.row(4 + number)[at]))
-                    .max_by(|(_, one), (_, other)| one.total_cmp(other))?;
-                (share >= LEAST_SHARE).then(|| self.spotted(at, animal, share))
-            })
+        // Row by row, because the numbers of one box lie far apart.
+        let mut best = vec![(0, f32::MIN); self.boxes];
+        for number in 0..self.animals.len() {
+            for (kept, &share) in best.iter_mut().zip(self.row(4 + number)) {
+                if share >= kept.1 {
+                    *kept = (number, share);
+                }
+            }
+        }
+        let mut found: Vec<Spotted> = best
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (_, share))| *share >= LEAST_SHARE)
+            .map(|(at, (number, share))| self.spotted(at, self.animals[number], share))
             .collect();
         found.sort_by(|one, other| other.share.total_cmp(&one.share));
         let mut kept: Vec<Spotted> = Vec::new();
