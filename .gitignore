@@ -43,11 +43,12 @@ apps/*/src-tauri/gen/schemas
 # animal pictures (soak samples=samples)
 /samples
 
-# animal cutouts (tools/animals)
+# cutouts, backgrounds and training runs (tools/training)
 /training
 
-# the starter model Ultralytics downloads (tools/animals)
-/yolo11n.pt
+# the Python packages of tools/training
+/tools/training/.venv
+__pycache__
 
 # working files of coding agents
 /plans

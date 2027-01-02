@@ -1,3 +1,4 @@
+use crate::model::Device;
 use huss_input::Key;
 use huss_notifier::Ending;
 use serde::Serialize;
@@ -24,6 +25,10 @@ pub enum Event {
     },
     OpenFailed {
         error: String,
+    },
+    ModelLoaded {
+        device: Device,
+        refused: Option<String>,
     },
     SpawnRead {
         rarity: String,

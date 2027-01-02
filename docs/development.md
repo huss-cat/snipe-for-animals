@@ -16,7 +16,7 @@ This page explains how the code is laid out, how a feature is built, and the too
 | `apps/server`            | The server at `api.huss.cat`: spawn reports, uploads and updates (Hono)             |
 | `apps/web`               | The website at `huss.cat` (TanStack Start)                                          |
 | `scripts`                | The scripts behind the root commands, such as `release` and `land`                  |
-| `tools/animals`          | Python scripts that train the animal model. See [Model training](model-training.md) |
+| `tools/training`         | Python suite that trains the animal models. See [Model training](model-training.md) |
 
 The animal model is `crates/huss-bot/model/animals.onnx`.
 
@@ -65,7 +65,7 @@ cargo run --release -p huss-bot --example recognize -- samples
 
 The first command shoots in every zone and keeps what the scope showed at the shot, in a folder named after the animal that was caught. While it does, it takes any animal, also those of other zones. It still only goes for what the model sees. It leaves out Mysteries, names it couldn't read, catches that took more than one shot, and names that don't fit the rarity over the animal. An animal of the same rarity right behind another can still take the hit, so look through the folders and delete pictures of a different animal.
 
-The second command names the animal in every picture and counts the right, wrong and unsure answers. **Strays seen** are animals of another zone that it recognized as such, and **own refused** are animals of the zone that it took for strays. The pictures stay out of git.
+The second command names the animal in every picture and counts the right, wrong and unsure answers. **Strays seen** are animals of another zone that it recognized as such, and **own refused** are animals of the zone that it took for strays. `model=<file>` scores another ONNX file than the one built into Huss. The pictures stay out of git.
 
 ## Measure how fast the model runs
 

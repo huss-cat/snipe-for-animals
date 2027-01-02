@@ -13,9 +13,9 @@ use wda_core::{Error, Image, Result};
 
 const INSIDE: f64 = 0.15;
 
-const USAGE: &str = "usage: recognize <folder>
+const USAGE: &str = "usage: recognize <folder> [model=<file>]
   Names the animal under the rarity word in every picture that soak kept with samples=<folder>, and
-  compares it with the catch.";
+  compares it with the catch. model= runs another ONNX file than the one built into Huss.";
 
 struct Sample {
     path: PathBuf,
@@ -118,8 +118,11 @@ fn samples(folder: &Path) -> Result<Vec<Sample>> {
     Ok(found)
 }
 
-fn run(folder: &Path) -> Result<()> {
-    let detector = Detector::load()?;
+fn run(folder: &Path, model: Option<&str>) -> Result<()> {
+    let detector = match model {
+        Some(file) => Detector::load_file(&fs::read(file)?)?,
+        None => Detector::load()?,
+    };
     let mut scores: Vec<Score> = AREAS.iter().map(|_| Score::default()).collect();
     let mut total = Score::default();
     let mut times: Vec<Duration> = Vec::new();
@@ -184,11 +187,15 @@ fn run(folder: &Path) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    let Some(folder) = std::env::args().nth(1) else {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let model = arguments
+        .iter()
+        .find_map(|argument| argument.strip_prefix("model="));
+    let Some(folder) = arguments.iter().find(|argument| !argument.contains('=')) else {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
-    match run(Path::new(&folder)) {
+    match run(Path::new(folder), model) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

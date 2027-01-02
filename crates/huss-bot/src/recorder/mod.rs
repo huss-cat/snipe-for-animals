@@ -162,6 +162,7 @@ impl Recorder {
             settings: Saved::default(),
             client: None,
             integrity: Integrity::default(),
+            model: None,
         };
         // The panicking thread may hold this lock.
         let events = self
@@ -296,6 +297,7 @@ mod tests {
                 huss: None,
                 roblox: None,
             },
+            model: None,
         };
         let about = About::gather("0.0.0", &report, 0);
         let mut zip = std::io::Cursor::new(Vec::new());
