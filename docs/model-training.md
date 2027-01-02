@@ -25,12 +25,12 @@ The data folder is only read. Everything a run makes goes to its run folder, so 
 
 `--with` changes one thing of the model for a run. `train` and `export` take it from `run.json`:
 
-| Variant | Changes |
-|---|---|
-| `yolo26` | YOLO26 in place of YOLO11, same size |
-| `small` | The size "small" in place of nano |
-| `augment` | Ultralytics' own augmentation, mosaic too, but the colors stay as they are. Mosaic needs `rect` off, so training sees squares and takes longer |
-| `input=992x512` | Another input size. It shows a window of `864 × 512 / 384` pixels, 1152 here |
+| Variant         | Changes                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yolo26`        | YOLO26 in place of YOLO11, same size                                                                                                           |
+| `small`         | The size "small" in place of nano                                                                                                              |
+| `augment`       | Ultralytics' own augmentation, mosaic too, but the colors stay as they are. Mosaic needs `rect` off, so training sees squares and takes longer |
+| `input=992x512` | Another input size. It shows a window of `864 × 512 / 384` pixels, 1152 here                                                                   |
 
 Join them with commas, such as `--with yolo26,input=992x512`. A new input size also needs `WIDTH`, `TALL`, `SCOPE` and `PISTOL` in `crates/huss-bot/src/scope/animals.rs` to match, before Huss or `score` can run the model.
 
@@ -41,7 +41,12 @@ Join them with commas, such as `--with yolo26,input=992x512`. A new input size a
 `--val` names a folder of real pictures of the game, from recordings that nothing else uses. `best.pt` and every choice between runs come from it. Each recording in it is a folder with the square pictures of the scope that `soak` takes and a `labels.json` that gives every animal in each picture its box and name, in pixels of that picture:
 
 ```json
-{ "0010.png": [["Chick", 310, 260, 352, 312], ["Cow", 480, 150, 512, 190]] }
+{
+  "0010.png": [
+    ["Chick", 310, 260, 352, 312],
+    ["Cow", 480, 150, 512, 190]
+  ]
+}
 ```
 
 Leave a picture out when it shows an animal that you can't name. A picture with an animal that has no box teaches the model that it is none. `samples` stays for comparing with older scores. Never train on it.
