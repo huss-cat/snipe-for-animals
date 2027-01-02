@@ -48,3 +48,12 @@ Cutouts of things that are no animal but get taken for one, like snowflakes, go 
 `training` holds the cutouts of every animal and stays out of git, so keep a copy of it.
 
 Never train on the pictures in `samples`. They show how good the model is. [Development](development.md#measure-how-well-the-model-names-animals) shows how to collect them and measure the model.
+
+## Train a model for an event
+
+An event can need a model of its own, as the treasure room and the Goblin Mine did. The code and the models of both are in the tag `v0.7.1`. These lessons come from training them:
+
+- **Take every class from several recordings**, also from the moment the bot needs it. The first chest model knew the chest from one recording, and missed it while the scope still faded in.
+- **Label everything that shows, or leave the picture out.** A dragon without a label taught the next model to ignore it. Labels made by color or by an older model leave such gaps.
+- **Hold out whole recordings, and check their labels by hand.** When you compare two models, look at the pictures where they disagree, not only at the totals.
+- **Record at the lowest graphics**, which Huss sets itself. The crystals of the mine had other colors at the highest setting.
