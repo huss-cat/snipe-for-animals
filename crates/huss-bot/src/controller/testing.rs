@@ -1,9 +1,12 @@
 use super::*;
+use crate::disconnect::{self, DisconnectReason};
 use crate::features::Stats;
 use crate::hotkey::Hotkey;
+use crate::sight::Frames;
 use crate::text::scripted::{self, Read};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use wda_core::Rect;
 
 pub(super) const CATCH: Target = Target {
     id: "farm",

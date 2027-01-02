@@ -1,6 +1,5 @@
 use crate::actions::reconnect::is_disconnected;
 use crate::actions::{Lucky, done};
-use crate::disconnect::{self, DisconnectReason};
 use crate::features::rare_spawns::{self, Announced};
 use crate::features::{Feature, Target};
 use crate::fullscreen;
@@ -8,11 +7,11 @@ use crate::graphics;
 use crate::integrity::{self, Integrity};
 use crate::recorder::{Event, FEATURE_THREAD, Recorder, Report, Trigger};
 use crate::relaunch::{Desktop, Relaunch};
-use crate::roblox::{self, Roblox};
+use crate::roblox::Roblox;
 use crate::scope::animals::Detector;
 use crate::scope::place::Reach;
 use crate::servers::Servers;
-use crate::sight::{Eyes, FRAME_POLL, Frames, Seen, rest_after};
+use crate::sight::{Eyes, FRAME_POLL, Seen, rest_after};
 use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
 use serde::Serialize;
@@ -23,7 +22,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use wda_core::Rect;
 use wda_core::cancel::Cancel;
 use wda_core::win::hooks;
 use wda_core::win::input::Press;
@@ -33,10 +31,12 @@ mod saved;
 mod shared;
 mod snapshot;
 mod state;
+mod window;
 
 pub use shared::Shared;
 use shared::{Inner, Kept, Publish};
 use state::{Run, State};
+pub use window::Window;
 
 pub use saved::{RareSpawns, Saved};
 pub use snapshot::{
@@ -189,72 +189,6 @@ pub(crate) struct Abort(Cancel);
 impl Drop for Abort {
     fn drop(&mut self) {
         self.0.cancel();
-    }
-}
-
-pub trait Window: Send {
-    fn handle(&self) -> isize;
-    fn client(&self) -> wda_core::Result<Rect>;
-    fn frames(&self) -> Box<dyn Frames>;
-    fn integrity(&self) -> Option<u32>;
-    fn open_for(&self) -> Option<Duration>;
-    fn is_focused(&self) -> bool;
-    fn is_under_pointer(&self) -> wda_core::Result<bool>;
-    fn click(&self, context: &Context, at: (i32, i32)) -> Outcome;
-    fn send(
-        &self,
-        inputs: &[Input],
-        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
-    ) -> Result<(), InputError>;
-    fn disconnect_reason(&self) -> Option<DisconnectReason>;
-}
-
-impl Window for Roblox {
-    fn handle(&self) -> isize {
-        self.handle
-    }
-
-    fn client(&self) -> wda_core::Result<Rect> {
-        Roblox::client(self)
-    }
-
-    fn frames(&self) -> Box<dyn Frames> {
-        Box::new(Roblox::frames(self))
-    }
-
-    fn integrity(&self) -> Option<u32> {
-        Roblox::integrity(self)
-    }
-
-    fn open_for(&self) -> Option<Duration> {
-        roblox::open_for(self.handle)
-    }
-
-    fn is_focused(&self) -> bool {
-        Roblox::is_focused(self)
-    }
-
-    fn is_under_pointer(&self) -> wda_core::Result<bool> {
-        Roblox::is_under_pointer(self)
-    }
-
-    fn click(&self, context: &Context, at: (i32, i32)) -> Outcome {
-        context.click_at(at)
-    }
-
-    fn send(
-        &self,
-        _: &[Input],
-        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
-    ) -> Result<(), InputError> {
-        if cfg!(test) {
-            return Err(wda_core::Error::new("A test can't send real input").into());
-        }
-        send()
-    }
-
-    fn disconnect_reason(&self) -> Option<DisconnectReason> {
-        disconnect::last_reason()
     }
 }
 
