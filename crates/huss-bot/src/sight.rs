@@ -3,7 +3,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use wda_core::cancel::Cancel;
-use wda_core::win::frames::FrameSource;
+use wda_core::win::frames::{FrameSource, Picture};
 use wda_core::{Image, Result};
 
 pub const FRAME_POLL: Duration = Duration::from_millis(200);
@@ -58,8 +58,9 @@ pub trait Frames {
 
 impl Frames for FrameSource {
     fn next(&mut self, last_input: Option<Instant>, cancel: &Cancel) -> Result<Option<Seen>> {
-        let picture = FrameSource::next(self, last_input, cancel)?;
-        Ok(picture.map(|picture| Seen::new(picture.image.clone(), picture.shown_at)))
+        let mut picture = Picture::empty();
+        let is_new = self.next_into(last_input, cancel, &mut picture)?;
+        Ok(is_new.then(|| Seen::new(picture.image, picture.shown_at)))
     }
 
     fn stream_failure(&self) -> Option<String> {
