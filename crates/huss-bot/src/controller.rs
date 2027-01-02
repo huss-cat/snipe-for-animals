@@ -2511,6 +2511,74 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_key_pressed_while_binding_becomes_the_hotkey_and_escape_keeps_the_old_one() {
+        let escape = Hotkey::from(hotkey::Hotkey::new(Modifiers::NONE, 0x1b));
+        let mut state = State::new(FEATURES, &Saved::default());
+        state.show(Some(Menu::Settings));
+        state.bind("farm");
+        state.press(Hotkey::F7);
+        assert_eq!(state.slots[0].hotkey, Hotkey::F7);
+        state.bind("farm");
+        state.press(escape);
+        assert_eq!(state.slots[0].hotkey, Hotkey::F7);
+        assert!(!state.slots[0].enabled, "binding toggles nothing");
+    }
+
+    #[test]
+    fn a_running_feature_stops_when_turned_off_a_menu_opens_or_another_target_is_picked() {
+        const TWO_TARGETS: &[Feature] = &[Feature {
+            targets: &[CATCH, CATCH],
+            ..FARM
+        }];
+        let stops: [fn(&mut State); 3] = [
+            |state| state.toggle(0),
+            |state| state.show(Some(Menu::Targets)),
+            |state| state.aim("farm", 1),
+        ];
+        for (index, stop) in stops.into_iter().enumerate() {
+            let mut state = State::new(TWO_TARGETS, &Saved::default());
+            state.roblox = RobloxState::Focused;
+            state.toggle(0);
+            assert_eq!(state.claim(), Some(FIRST));
+            assert!(!state.should_stop(state.pick()), "{index}");
+            stop(&mut state);
+            assert!(state.should_stop(state.pick()), "{index}");
+        }
+    }
+
+    #[test]
+    fn a_zone_picked_on_the_card_reaches_only_the_run_of_its_feature() {
+        const ZONES: Target = Target {
+            id: "zones",
+            choices: &["Farm", "Snow"],
+            ..CATCH
+        };
+        const TWO: &[Feature] = &[
+            FARM,
+            Feature {
+                id: "mystery",
+                hotkey: Hotkey::F8,
+                targets: &[ZONES],
+                ..FARM
+            },
+        ];
+        let shared = shared(TWO);
+        shared.choose("zones", 1);
+        let run = |feature| {
+            let window = Box::new(Roblox { handle: 0 });
+            let run = Run { feature, target: 0 };
+            Context::new(
+                Signal::new(Cancel::default()),
+                window,
+                Arc::clone(&shared),
+                run,
+            )
+        };
+        assert_eq!(run(1).choice(), 1);
+        assert_eq!(run(0).choice(), 0);
+    }
+
+    #[test]
     fn a_saved_hotkey_that_clashes_with_another_feature_is_flagged() {
         const TWO: &[Feature] = &[
             FARM,
