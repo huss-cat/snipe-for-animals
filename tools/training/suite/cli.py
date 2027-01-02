@@ -1,13 +1,15 @@
 """One command line for every model in tools/training/models.
 
 usage:
-  suite scenes <model> <data folder> <run folder> [--count N]
+  suite scenes <model> <data folder> <run folder> [--with <variants>] [--count N]
   suite train <model> <run folder> [--seed N] [--epochs N] [--resume]
   suite export <model> <run folder>
   suite score <model> <onnx file> <pictures> [--against <onnx file>]
   suite ship <model> <run folder>
 
-A run folder holds everything one run makes, and run.json says how it was made.
+A run folder holds everything one run makes, and run.json says how it was made. The variants, such
+as `--with yolo26,input=992x512`, are chosen once with scenes, and train and export take them from
+run.json.
 """
 
 import argparse
@@ -24,14 +26,14 @@ def model_named(name) -> Model:
     return importlib.import_module(f"models.{name}").MODEL
 
 
-def scenes(model, data, run, count):
+def scenes(model, data, run, count, variants):
     data, run = data.resolve(), run.resolve()
     if run == data or data.is_relative_to(run):
         raise SystemExit("The run folder must not hold the data folder, because scenes replaces what it made there.")
     folder = run / "scenes"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    model.scenes(data, folder, count)
+    model.scenes(model, data, folder, count)
     names = model.names(data)
     listed = "\n".join(f'  {number}: "{name}"' for number, name in enumerate(names))
     (run / "data.yaml").write_text(
@@ -42,6 +44,7 @@ def scenes(model, data, run, count):
         model=model.name,
         data=str(data),
         data_hash=record.hash_of(data),
+        variants=variants,
         names=names,
         scene_count=count,
         scenes_made_at=record.commit(),
@@ -115,15 +118,21 @@ def main():
             command.add_argument("--against", type=Path)
         else:
             command.add_argument("run", type=Path)
+    commands.choices["scenes"].add_argument("--with", dest="variants", default="")
     commands.choices["scenes"].add_argument("--count", type=int)
     commands.choices["train"].add_argument("--seed", type=int, default=0)
     commands.choices["train"].add_argument("--epochs", type=int)
     commands.choices["train"].add_argument("--resume", action="store_true")
     found = parser.parse_args()
-    model = model_named(found.model)
+    if found.command == "scenes":
+        model = model_named(found.model).varied(found.variants)
+    elif found.command in ("train", "export"):
+        model = model_named(found.model).varied(record.read(found.run.resolve()).get("variants", ""))
+    else:
+        model = model_named(found.model)
     match found.command:
         case "scenes":
-            scenes(model, found.data, found.run, found.count or model.scene_count)
+            scenes(model, found.data, found.run, found.count or model.scene_count, found.variants)
         case "train":
             train(model, found.run, found.seed, found.epochs or model.epochs, found.resume)
         case "export":

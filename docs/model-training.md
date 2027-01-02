@@ -14,14 +14,25 @@ Huss finds and names animals with one YOLO model, `crates/huss-bot/model/animals
 Each model is one description in `tools/training/models/<model>/__init__.py`: its start weights, input size, class names, training settings, where its scenes come from and how it is scored. The suite runs the same commands for every model:
 
 ```sh
-uv run --project tools/training suite scenes <model> <data folder> <run folder>
+uv run --project tools/training suite scenes <model> <data folder> <run folder> [--with <variants>]
 uv run --project tools/training suite train <model> <run folder> [--seed N]
 uv run --project tools/training suite export <model> <run folder>
 uv run --project tools/training suite score <model> <run folder>/<model>.onnx <pictures> [--against <other.onnx>]
 uv run --project tools/training suite ship <model> <run folder>
 ```
 
-The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the settings, the seed, a hash of the data and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
+The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the variants, the settings, the seed, a hash of the data and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
+
+`--with` changes one thing of the model for a run. `train` and `export` take it from `run.json`:
+
+| Variant | Changes |
+|---|---|
+| `yolo26` | YOLO26 in place of YOLO11, same size |
+| `small` | The size "small" in place of nano |
+| `augment` | Ultralytics' own augmentation, mosaic too, but the colors stay as they are. Mosaic needs `rect` off, so training sees squares and takes longer |
+| `input=992x512` | Another input size. It shows a window of `864 × 512 / 384` pixels, 1152 here |
+
+Join them with commas, such as `--with yolo26,input=992x512`. A new input size also needs `WIDTH`, `TALL`, `SCOPE` and `PISTOL` in `crates/huss-bot/src/scope/animals.rs` to match, before Huss or `score` can run the model.
 
 Real catches decide which model is better. The score on synthetic scenes only shows whether training works, because its scenes use the same cutouts as the training scenes.
 
