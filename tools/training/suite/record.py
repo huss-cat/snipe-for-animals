@@ -35,17 +35,17 @@ def versions():
     return {"python": platform.python_version()} | {package: metadata.version(package) for package in PACKAGES}
 
 
-def hash_of(data):
+def hash_of(data, folders=("backgrounds", "cutouts", "things", "real")):
     digest = hashlib.sha256()
-    for folder in ("backgrounds", "cutouts", "things"):
-        for path in sorted((data / folder).rglob("*.png")):
-            digest.update(path.relative_to(data).as_posix().encode())
-            digest.update(path.read_bytes())
+    found = (path for folder in folders for path in (data / folder).rglob("*") if path.suffix in (".png", ".json"))
+    for path in sorted(found):
+        digest.update(path.relative_to(data).as_posix().encode())
+        digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
-def synthetic_score(run):
-    """The last epoch on synthetic scenes. It only shows whether training works."""
+def last_epoch(run):
+    """The last epoch on the real pictures of `val`."""
     with open(run / "train/results.csv", newline="") as file:
         last = list(csv.DictReader(file))[-1]
     return {key.strip(): float(value) for key, value in last.items() if key.strip().startswith("metrics/")}

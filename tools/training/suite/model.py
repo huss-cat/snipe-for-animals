@@ -16,7 +16,7 @@ class Model:
     tall: int
     wide: int
     names: Callable[[Path], list[str]]
-    scenes: Callable[["Model", Path, Path, int], None]
+    scenes: Callable[["Model", Path, Path, int, Path], dict]
     score: Callable[[Path, Path], dict]
     ship_to: Path
     scene_count: int

@@ -1,13 +1,17 @@
-"""Puts cutouts of animals on empty zones, so that the box of every animal is known exactly.
+"""Puts cutouts of animals on empty zones, so that the box of every animal is known exactly, and adds
+real pictures of the game whose every animal has a box.
 
-Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png and things/*.png, like snowflakes and crystals
-that get no box. `train` and `val` use the same ones, because training needs every cutout.
+Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png, things/*.png, like snowflakes and crystals
+that get no box, and real/<recording>/labels.json. `val` holds only real pictures, of recordings that
+nothing else uses.
 """
 
+import json
 import random
 import re
 from dataclasses import dataclass
 from multiprocessing import Pool
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -31,7 +35,6 @@ USUAL_FEET = 470
 # The word keeps its size in pixels, so it is bigger in a small window and smaller in a large one.
 WORD_SIZES = [28, 28, 28, 34, 18]
 LEAST_SEEN = 0.35
-VAL_SHARE = 25
 COLORS = {
     "COMMON": (255, 255, 255),
     "UNCOMMON": (140, 230, 130),
@@ -94,6 +97,14 @@ def stood_in(name):
     if not found:
         return USUAL_FEET, WINDOW
     return int(found[1]), int(found[2] or WINDOW)
+
+
+def real_pictures(folder):
+    """Each picture of real/<recording>/labels.json, with the name and box of every animal in it."""
+    for labels in sorted(folder.rglob("labels.json")):
+        recording = labels.parent.relative_to(folder).as_posix().replace("/", "-")
+        for picture, animals in json.loads(labels.read_text("utf-8")).items():
+            yield labels.parent / picture, f"{recording}-{Path(picture).stem}", animals
 
 
 def write_font(path):
@@ -259,13 +270,44 @@ def compose(job):
     write(folder, str(seed), np.clip(light, 0, 255).astype(np.uint8), boxes)
 
 
-def make(model, data, scenes, count):
+def real(job):
+    """Cuts a square picture of the scope the way Huss does, at any window height."""
+    path, name, animals, folder = job
+    view = source["view"]
+    picture = cv2.imread(str(path))
+    side = picture.shape[0]
+    scale = side / view.window
+    left, top = round(side / 2 - view.wide * scale / 2), round(view.top * scale)
+    wide, tall = round(view.wide * scale), round(view.tall * scale)
+    padded = cv2.copyMakeBorder(picture, 0, 0, max(0, -left), max(0, -left), cv2.BORDER_CONSTANT)
+    part = padded[top : top + tall, left + max(0, -left) : left + max(0, -left) + wide]
+    way = cv2.INTER_AREA if scale > 1 else cv2.INTER_LINEAR
+    part = cv2.resize(part, (view.wide, view.tall), interpolation=way)
+    boxes = []
+    for animal, *box in animals:
+        first_x, first_y, last_x, last_y = ((at - corner) / scale for at, corner in zip(box, (left, top) * 2))
+        inside = [max(0, first_x), max(0, first_y), min(view.wide, last_x), min(view.tall, last_y)]
+        shown = max(0, inside[2] - inside[0]) * max(0, inside[3] - inside[1])
+        if shown >= LEAST_SEEN * (last_x - first_x) * (last_y - first_y):
+            boxes.append((animal, *inside))
+    write(folder, name, part, boxes)
+
+
+def make(model, data, scenes, count, val):
     view = View.of(model)
     font = scenes / "word.ttf"
     write_font(font)
     for part in ("train", "val"):
         for kind in ("images", "labels"):
             (scenes / part / kind).mkdir(parents=True)
-        seeds = [seed for seed in range(count) if (seed % VAL_SHARE == 0) == (part == "val")]
-        with Pool(8, load, (data, font, view)) as pool:
-            pool.map(compose, [(seed, scenes / part) for seed in seeds], chunksize=50)
+    names = set(names_in(data))
+    reals = {"train": list(real_pictures(data / "real")), "val": list(real_pictures(val))}
+    if strangers := {animal for found in reals.values() for *_, animals in found for animal, *_ in animals} - names:
+        raise SystemExit(f"No cutouts of: {', '.join(sorted(strangers))}")
+    if not reals["val"]:
+        raise SystemExit(f"No real pictures in {val}")
+    with Pool(8, load, (data, font, view)) as pool:
+        pool.map(compose, [(seed, scenes / "train") for seed in range(count)], chunksize=50)
+        for part, found in reals.items():
+            pool.map(real, [(*picture, scenes / part) for picture in found], chunksize=10)
+    return {"synthetic": count, "real": len(reals["train"]), "val": len(reals["val"])}
