@@ -1,6 +1,6 @@
 use wda_core::shape::{Connect, Mask, Shape, find_shapes};
-use wda_core::text::find_lines;
-use wda_core::win::ocr::{self, OcrLine, OcrResult};
+use wda_core::text::TextQuery;
+use wda_core::win::ocr::{self, OcrLine, TextSearch};
 use wda_core::{Image, Rect};
 
 pub struct Region {
@@ -31,6 +31,13 @@ impl Region {
             (height * self.height) as i32,
         )
     }
+
+    fn scales(&self, area: Rect) -> Vec<f64> {
+        let heights = self.ocr_heights.iter();
+        heights
+            .map(|height| height / f64::from(area.height))
+            .collect()
+    }
 }
 
 pub fn find_word(
@@ -57,21 +64,34 @@ pub(crate) fn find_words<'word, T>(
     words: &[&'word str],
     select: impl Fn(&mut dyn Iterator<Item = WordMatch<'word>>) -> Option<T>,
 ) -> wda_core::Result<Option<T>> {
-    read_region(frame, region, |result, left, top| {
+    let area = region.within(frame);
+    let queries: Vec<(&str, TextQuery)> = words
+        .iter()
+        .map(|&word| {
+            let query = TextQuery::word(word)
+                .wrong_letters(word.len() / 4)
+                .split_at_marks(true);
+            (word, query)
+        })
+        .collect();
+    let search = TextSearch {
+        area: Some(area),
+        scales: &region.scales(area),
+        ink: Some(&|crop| ink_of(crop, region.ink)),
+        skip_without_lines: true,
+        ..TextSearch::default()
+    };
+    ocr::read_until(frame, &search, |result| {
         let mut matches = result
             .lines
             .iter()
             .flat_map(|line| &line.words)
             .filter_map(|read| {
-                let word = words.iter().find(|word| holds_word(&read.text, word))?;
+                let (word, _) = queries
+                    .iter()
+                    .find(|(_, query)| query.matches(&read.text))?;
                 let [x, y, width, height] = read.bounds;
-                Some((
-                    *word,
-                    (
-                        left + (x + width / 2.0) as i32,
-                        top + (y + height / 2.0) as i32,
-                    ),
-                ))
+                Some((*word, ((x + width / 2.0) as i32, (y + height / 2.0) as i32)))
             });
         select(&mut matches)
     })
@@ -81,13 +101,9 @@ const CENTER_SLACK: f64 = 0.04;
 
 pub fn read_centered_lines(frame: &Image, region: &Region) -> wda_core::Result<Vec<String>> {
     let area = region.within(frame);
-    let scales = region
-        .ocr_heights
-        .iter()
-        .map(|height| height / f64::from(area.height));
     let middle = f64::from(frame.width) / 2.0 - f64::from(area.x);
     let slack = f64::from(frame.width) * CENTER_SLACK;
-    let lines = lines_in(frame, area, region.ink, scales)?;
+    let lines = lines_in(frame, area, region.ink, region.scales(area))?;
     Ok(lines
         .into_iter()
         .filter(|line| {
@@ -117,65 +133,15 @@ fn lines_in(
     let page = ink_of(&frame.crop(area)?, ink).to_image();
     let mut lines = Vec::new();
     for scale in scales {
-        lines.extend(recognize(&page, scale)?.lines);
+        lines.extend(ocr::recognize(&page, None, scale)?.lines);
     }
     Ok(lines)
 }
 
-fn read_region<T>(
-    frame: &Image,
-    region: &Region,
-    select: impl Fn(&OcrResult, i32, i32) -> Option<T>,
-) -> wda_core::Result<Option<T>> {
-    let area = region.within(frame);
-    let ink = ink_of(&frame.crop(area)?, region.ink);
-    let is_scripted = is_scripted();
-    let lines = if is_scripted {
-        Vec::new()
-    } else {
-        find_lines(&ink)
-    };
-    if lines.is_empty() && !is_scripted {
-        return Ok(None);
-    }
-    let page = ink.to_image();
-    for &ocr_height in region.ocr_heights {
-        let result = recognize(&page, ocr_height / f64::from(page.height))?;
-        if let Some(found) = select(&result, area.x, area.y) {
-            return Ok(Some(found));
-        }
-    }
-    for line in lines {
-        let result = recognize(&page.crop(line)?, LINE_OCR_HEIGHT / f64::from(line.height))?;
-        if let Some(found) = select(&result, area.x + line.x, area.y + line.y) {
-            return Ok(Some(found));
-        }
-    }
-    Ok(None)
-}
-
-#[cfg(test)]
-fn is_scripted() -> bool {
-    scripted::left() > 0
-}
-
-#[cfg(not(test))]
-fn is_scripted() -> bool {
-    false
-}
-
 pub(crate) fn read_all(image: &Image) -> wda_core::Result<String> {
-    let result = recognize(image, 1.0)?;
+    let result = ocr::recognize(image, None, 1.0)?;
     let words = result.lines.iter().flat_map(|line| &line.words);
     Ok(words.map(|word| word.text.as_str()).collect())
-}
-
-fn recognize(crop: &Image, scale: f64) -> wda_core::Result<OcrResult> {
-    #[cfg(test)]
-    if let Some(read) = scripted::next() {
-        return read;
-    }
-    ocr::recognize(crop, None, scale)
 }
 
 pub(crate) fn letters(text: &str) -> String {
@@ -232,36 +198,13 @@ fn keep_enclosed(ink: &mut Mask, rows: i32) {
 }
 
 const OUTLINE: u8 = 90;
-const LINE_OCR_HEIGHT: f64 = 56.0;
-
-fn holds_word(read: &str, word: &str) -> bool {
-    resembles(read, word)
-        || read
-            .split(|character: char| !character.is_alphanumeric())
-            .any(|part| resembles(part, word))
-}
-
-fn resembles(read: &str, word: &str) -> bool {
-    let read: Vec<char> = read
-        .to_uppercase()
-        .chars()
-        .filter(|letter| letter.is_alphanumeric())
-        .collect();
-    read.len() == word.len()
-        && read
-            .iter()
-            .zip(word.chars())
-            .filter(|&(&read, expected)| read != expected)
-            .count()
-            <= word.len() / 4
-}
 
 #[cfg(test)]
 pub(crate) mod scripted {
     use std::cell::RefCell;
-    use std::collections::VecDeque;
-    use wda_core::Error;
+    use wda_core::win::fake::{Attached, FakeDesktop};
     use wda_core::win::ocr::{OcrLine, OcrResult, OcrWord};
+    use wda_core::{Error, Image};
 
     #[derive(Clone, Copy)]
     pub(crate) enum Read {
@@ -274,20 +217,39 @@ pub(crate) mod scripted {
     pub(crate) const WORD_CENTER: (i32, i32) = (20, 15);
 
     thread_local! {
-        static READS: RefCell<VecDeque<Read>> = const { RefCell::new(VecDeque::new()) };
+        static DESKTOP: RefCell<Option<(FakeDesktop, Attached)>> = const { RefCell::new(None) };
     }
 
     pub(crate) fn reads(reads: &[Read]) {
-        READS.set(reads.iter().copied().collect());
+        let desktop = attach();
+        for &read in reads {
+            desktop.answer_ocr(answer(read));
+        }
+    }
+
+    pub(crate) fn only_misses() {
+        attach().answer_ocr_by_default(answer(Read::Miss));
     }
 
     pub(crate) fn left() -> usize {
-        READS.with_borrow(VecDeque::len)
+        DESKTOP.with_borrow(|desktop| {
+            desktop
+                .as_ref()
+                .map_or(0, |(desktop, _)| desktop.ocr_answers_left())
+        })
     }
 
-    pub(super) fn next() -> Option<wda_core::Result<OcrResult>> {
-        let lines = match READS.with_borrow_mut(VecDeque::pop_front)? {
-            Read::Fail => return Some(Err(Error::new(FAILURE))),
+    fn attach() -> FakeDesktop {
+        // A guard puts back what was attached before it, so the last one has to go first.
+        DESKTOP.take();
+        let desktop = FakeDesktop::new(Image::filled(1, 1, [0, 0, 0, 255]));
+        DESKTOP.set(Some((desktop.clone(), desktop.attach())));
+        desktop
+    }
+
+    fn answer(read: Read) -> wda_core::Result<OcrResult> {
+        let lines = match read {
+            Read::Fail => return Err(Error::new(FAILURE)),
             Read::Miss => Vec::new(),
             Read::Word(text) => vec![OcrLine {
                 text: text.to_owned(),
@@ -298,12 +260,12 @@ pub(crate) mod scripted {
                 bounds: [10.0, 10.0, 20.0, 10.0],
             }],
         };
-        Some(Ok(OcrResult {
+        Ok(OcrResult {
             text: String::new(),
             lines,
             angle: None,
             language: String::new(),
-        }))
+        })
     }
 }
 
@@ -325,6 +287,17 @@ mod tests {
         Image::new(width, height, vec![0; (width * height * 4) as usize]).expect("a blank frame")
     }
 
+    fn three_letters() -> Image {
+        let mut frame = blank(40, 40);
+        for left in [8, 16, 24] {
+            for (x, y) in (left..left + 4).flat_map(|x| (10..20).map(move |y| (x, y))) {
+                let pixel = (y * 40 + x) * 4;
+                frame.data[pixel..pixel + 4].fill(255);
+            }
+        }
+        frame
+    }
+
     fn failure(read: wda_core::Result<Option<impl std::fmt::Debug>>) -> String {
         read.expect_err("a failed read").to_string()
     }
@@ -343,15 +316,15 @@ mod tests {
 
     #[test]
     fn ocr_a_recognition_error_is_an_error_not_a_miss() {
-        let frame = blank(40, 40);
+        let frame = three_letters();
         reads(&[Read::Fail]);
         assert_eq!(failure(find_word(&frame, &THREE_SCALES, "CLAIM")), FAILURE);
     }
 
     #[test]
     fn ocr_a_successful_read_without_the_word_is_a_miss() {
-        let frame = blank(40, 40);
-        reads(&[Read::Miss, Read::Word("OTHER"), Read::Miss]);
+        let frame = three_letters();
+        reads(&[Read::Miss, Read::Word("OTHER"), Read::Miss, Read::Miss]);
         assert_eq!(
             find_word(&frame, &THREE_SCALES, "CLAIM").expect("a clean read"),
             None
@@ -361,7 +334,7 @@ mod tests {
 
     #[test]
     fn ocr_a_clean_miss_tries_the_next_scale_and_stops_at_the_match() {
-        let frame = blank(40, 40);
+        let frame = three_letters();
         reads(&[Read::Miss, Read::Word("CLAIM"), Read::Fail]);
         assert_eq!(
             find_word(&frame, &THREE_SCALES, "CLAIM").expect("a clean read"),
@@ -372,7 +345,7 @@ mod tests {
 
     #[test]
     fn ocr_a_failure_after_a_clean_miss_stops_the_search() {
-        let frame = blank(40, 40);
+        let frame = three_letters();
         reads(&[Read::Miss, Read::Fail, Read::Word("CLAIM")]);
         assert_eq!(failure(find_word(&frame, &THREE_SCALES, "CLAIM")), FAILURE);
         assert_eq!(left(), 1);
@@ -381,7 +354,7 @@ mod tests {
     #[test]
     fn ocr_a_word_is_found_when_a_mark_joins_it_to_the_next_one() {
         reads(&[Read::Word("SHOOT'AN")]);
-        let found = find_word(&blank(100, 100), &THREE_SCALES, "SHOOT");
+        let found = find_word(&three_letters(), &THREE_SCALES, "SHOOT");
         assert_eq!(found.expect("a clean read"), Some(WORD_CENTER));
     }
 }

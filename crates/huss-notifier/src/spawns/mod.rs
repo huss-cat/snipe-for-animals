@@ -1,5 +1,4 @@
 mod chain;
-mod components;
 mod font;
 mod grid;
 mod line;

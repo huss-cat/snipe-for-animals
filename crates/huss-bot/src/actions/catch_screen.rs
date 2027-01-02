@@ -44,7 +44,7 @@ pub fn is_catch_screen(frame: &Image) -> wda_core::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::scripted::{FAILURE, Read, left, reads};
+    use crate::text::scripted::{FAILURE, Read, left, only_misses, reads};
     use huss_fixtures::{at_sizes, load};
 
     #[test]
@@ -88,10 +88,10 @@ mod tests {
 
     #[test]
     fn ocr_a_failed_prompt_read_is_not_a_closed_catch_screen() {
-        let range = load("range.jpg");
-        assert!(!is_catch_screen(&range).expect("a clean read"));
+        let roll = load("luck-roll.png");
+        assert!(!is_catch_screen(&roll).expect("a clean read"));
         reads(&[Read::Fail]);
-        let error = is_catch_screen(&range).expect_err("a failed read");
+        let error = is_catch_screen(&roll).expect_err("a failed read");
         assert_eq!(error.to_string(), FAILURE);
     }
 
@@ -101,11 +101,11 @@ mod tests {
         reads(&[Read::Fail, Read::Word("CONTINUE")]);
         assert!(prompt(&frame).is_err());
         assert_eq!(left(), 1);
-        reads(&[Read::Miss, Read::Fail]);
+        reads(&[Read::Miss, Read::Miss, Read::Fail]);
         assert!(prompt(&frame).is_err());
-        reads(&[Read::Miss, Read::Word("SKIP")]);
+        reads(&[Read::Miss, Read::Miss, Read::Word("SKIP")]);
         assert_eq!(prompt(&frame).expect("a clean read"), Some(Prompt::Skip));
-        reads(&[Read::Miss, Read::Miss]);
+        only_misses();
         assert_eq!(prompt(&frame).expect("a clean read"), None);
         reads(&[Read::Word("CONTINUE"), Read::Fail]);
         assert!(matches!(

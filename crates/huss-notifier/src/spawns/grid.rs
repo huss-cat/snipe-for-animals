@@ -1,4 +1,4 @@
-use super::components::Component;
+use wda_core::shape::Shape;
 
 const CELLS: usize = 16;
 const CELLS_PER_BLOCK: usize = 4;
@@ -10,14 +10,21 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn of(component: &Component) -> Self {
-        let columns = cell_overlaps(component.width);
-        let rows = cell_overlaps(component.height);
+    pub fn of(shape: &Shape) -> Self {
+        let [left, top, width, height] = [
+            shape.bounds.x,
+            shape.bounds.y,
+            shape.bounds.width,
+            shape.bounds.height,
+        ]
+        .map(|side| side as usize);
+        let columns = cell_overlaps(width);
+        let rows = cell_overlaps(height);
         let mut cells = [0.0; CELLS * CELLS];
-        for run in &component.runs {
-            for &(cell_row, row_share) in &rows[run.row - component.top] {
+        for run in &shape.runs {
+            for &(cell_row, row_share) in &rows[run.y as usize - top] {
                 for column in run.start..run.end {
-                    for &(cell_column, column_share) in &columns[column - component.left] {
+                    for &(cell_column, column_share) in &columns[column as usize - left] {
                         cells[cell_row * CELLS + cell_column] += row_share * column_share;
                     }
                 }

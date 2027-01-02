@@ -120,7 +120,7 @@ pub fn is_disconnected(frame: &Image) -> wda_core::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::{claim_button, in_game, is_disconnected};
-    use crate::text::scripted::{Read, reads};
+    use crate::text::scripted::{Read, only_misses, reads};
     use huss_fixtures::{at_sizes, load};
 
     const SCREENS: [&str; 12] = [
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn ocr_a_failed_read_is_neither_a_dialog_a_claim_nor_gameplay() {
         let disconnected = load("disconnected.png");
-        reads(&[Read::Miss, Read::Miss]);
+        only_misses();
         assert!(!is_disconnected(&disconnected).expect("a clean read"));
         reads(&[Read::Fail]);
         assert!(is_disconnected(&disconnected).is_err());
