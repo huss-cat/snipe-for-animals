@@ -1,39 +1,60 @@
 # Model training
 
-Huss finds and names animals with one YOLO model, `crates/huss-bot/model/animals.onnx`. The scripts in `tools/animals` train it with [Ultralytics YOLO](https://docs.ultralytics.com). Teach the model an animal when the game adds one, for example with a new zone.
+Huss finds and names animals with one YOLO model, `crates/huss-bot/model/animals.onnx`. The suite in `tools/training` trains it with [Ultralytics YOLO](https://docs.ultralytics.com). Teach the model an animal when the game adds one, for example with a new zone.
 
 ## What you need
 
-- [uv](https://docs.astral.sh/uv/). It installs the Python packages each script lists at its top.
+- [uv](https://docs.astral.sh/uv/). `tools/training/uv.lock` holds the exact version of every Python package.
 - An NVIDIA graphics card. Training uses PyTorch with CUDA.
 - `bun install`, which installs the Fredoka font that the game's rarity words are drawn with.
 - Roblox, with its window wider than it is high.
 
+## The suite
+
+Each model is one description in `tools/training/models/<model>/__init__.py`: its start weights, input size, class names, training settings, where its scenes come from and how it is scored. The suite runs the same commands for every model:
+
+```sh
+uv run --project tools/training suite scenes <model> <data folder> <run folder>
+uv run --project tools/training suite train <model> <run folder> [--seed N]
+uv run --project tools/training suite export <model> <run folder>
+uv run --project tools/training suite score <model> <run folder>/<model>.onnx <pictures> [--against <other.onnx>]
+uv run --project tools/training suite ship <model> <run folder>
+```
+
+The data folder is only read. Everything a run makes goes to its run folder, so give each run a new one. `run.json` in it says how the run was made: the commit, the package versions, the settings, the seed, a hash of the data and the scores. `train --resume` goes on from the last finished epoch after a stop. `export` keeps the metadata of Ultralytics, adds the class names, and checks that the ONNX file answers like the PyTorch model. `score` names each picture where two models disagree. `ship` copies the ONNX file into `crates/huss-bot/model`.
+
+Real catches decide which model is better. The score on synthetic scenes only shows whether training works, and its scenes use other cutouts and backgrounds than the training scenes.
+
 ## Teach the model an animal
 
-1. Add the animal to `crates/huss-notifier/src/animals.rs`.
-2. Take pictures of every zone:
+1. Add the animal to `crates/huss-notifier/src/animals.rs`, and its zone to `AREAS` in `crates/huss-notifier/src/game.rs`. A new rarity also needs its color in `COLORS` in `tools/training/models/animals/scenes.py`.
+2. Copy `cutouts`, `backgrounds` and `things` of your data folder to a new one, such as `training/zone-20`.
+3. Take pictures of every zone:
 
    ```sh
    cargo run --release -p huss-bot --example soak -- zones catches=0 pictures=60 out=target/watch
    ```
 
-3. Cut the animals out of the pictures:
+4. Cut the animals out of the pictures:
 
    ```sh
-   uv run tools/animals/cut.py target/watch/zones training
+   uv run --project tools/training python tools/training/models/animals/cut.py target/watch/zones training/zone-20
    ```
 
-   This writes every cutout to `training/unsorted` and each zone without its animals to `training/backgrounds`.
+   This writes every cutout to `training/zone-20/unsorted` and each zone without its animals to `training/zone-20/backgrounds`.
 
-4. Move good cutouts of each animal from `training/unsorted` to a folder with the animal's name in `training/cutouts`.
-5. Train:
+5. Move good cutouts of each animal from `unsorted` to a folder with the animal's name in `cutouts`.
+6. Train in a new run folder, then score the model on real catches and ship it:
 
    ```sh
-   uv run tools/animals/train.py training
+   uv run --project tools/training suite scenes animals training/zone-20 training/zone-20-run
+   uv run --project tools/training suite train animals training/zone-20-run
+   uv run --project tools/training suite export animals training/zone-20-run
+   uv run --project tools/training suite score animals training/zone-20-run/animals.onnx samples --against crates/huss-bot/model/animals.onnx
+   uv run --project tools/training suite ship animals training/zone-20-run
    ```
 
-   This puts the cutouts on empty zones, so that the box of every animal is known exactly, and writes `crates/huss-bot/model/animals.onnx` with the animals' names in it.
+   `scenes` puts the cutouts on empty zones, so that the box of every animal is known exactly. The class names are the folders in `cutouts`, and each has to be in `animals.rs`. Training takes about half an hour on an RTX 4090 and uses the whole card.
 
 ## Name each cutout right
 
@@ -45,7 +66,7 @@ Cutouts of things that are no animal but get taken for one, like snowflakes, go 
 
 ## Keep your training folder
 
-`training` holds the cutouts of every animal and stays out of git, so keep a copy of it.
+`training` holds the cutouts of every animal and stays out of git, so keep a copy of it. Never point a run folder at it.
 
 Never train on the pictures in `samples`. They show how good the model is. [Development](development.md#measure-how-well-the-model-names-animals) shows how to collect them and measure the model.
 

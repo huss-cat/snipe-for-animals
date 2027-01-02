@@ -1,53 +1,23 @@
-# /// script
-# requires-python = ">=3.12,<3.13"
-# dependencies = [
-#   "brotli",
-#   "fonttools",
-#   "numpy",
-#   "onnx",
-#   "opencv-python-headless",
-#   "pillow",
-#   "torch",
-#   "torchvision",
-#   "ultralytics",
-# ]
-#
-# [tool.uv.sources]
-# torch = { index = "pytorch" }
-# torchvision = { index = "pytorch" }
-#
-# [[tool.uv.index]]
-# name = "pytorch"
-# url = "https://download.pytorch.org/whl/cu130"
-# explicit = true
-# ///
-"""Trains the YOLO model that finds and names every animal in the scope.
+"""Puts cutouts of animals on empty zones, so that the box of every animal is known exactly.
 
-usage: uv run tools/animals/train.py <training folder> [scenes] [epochs]
-
-Puts cutouts on empty zones, so the box of every animal is known exactly. Reads <training
-folder>/cutouts/<animal>/*.png, backgrounds/*.png and things/*.png, like snowflakes and crystals that
-get no box, keeps its scenes and runs in <training folder>/work, and writes
-crates/huss-bot/model/animals.onnx with the animals' names in it.
+Reads <data>/cutouts/<animal>/*.png, backgrounds/*.png and things/*.png, like snowflakes and crystals
+that get no box. The scenes of `val` use other cutouts and backgrounds than those of `train`.
 """
 
 import random
 import re
-import shutil
-import sys
+import zlib
 from multiprocessing import Pool
 from pathlib import Path
 
 import cv2
 import numpy as np
-import onnx
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from PIL import Image, ImageDraw, ImageFont
-from ultralytics import YOLO
 
-ROOT = Path(__file__).resolve().parents[2]
-MODEL = ROOT / "crates/huss-bot/model/animals.onnx"
+from suite.model import ROOT
+
 ANIMALS = ROOT / "crates/huss-notifier/src/animals.rs"
 FONT = "node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2"
 # These four have to match crates/huss-bot/src/scope/animals.rs.
@@ -56,16 +26,15 @@ TOP = 270
 WIDTH = 736
 TALL = 384
 LEFT = (WINDOW - WIDTH) // 2
-SCENES = 22000
-EPOCHS = 30
-# Windows 10 runs no newer format.
-OPSET = 9
 HORIZON = 300
 # Where an animal stood whose cutout doesn't say it, like one from the Animal Index.
 USUAL_FEET = 470
 # The word keeps its size in pixels, so it is bigger in a small window and smaller in a large one.
 WORD_SIZES = [28, 28, 28, 34, 18]
 LEAST_SEEN = 0.35
+VAL_SHARE = 25
+# Animals with fewer cutouts keep all of them for training.
+FEWEST_TO_SPLIT = 20
 COLORS = {
     "COMMON": (255, 255, 255),
     "UNCOMMON": (140, 230, 130),
@@ -87,14 +56,45 @@ source = {}
 
 
 def known_animals():
-    rows = re.findall(
-        r'animal\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', ANIMALS.read_text("utf-8")
-    )
+    rows = re.findall(r'animal\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', ANIMALS.read_text("utf-8"))
     return {name: (zone, rarity) for name, zone, rarity in rows}
 
 
-def names_in(training):
-    return sorted(path.name for path in (training / "cutouts").iterdir() if path.is_dir())
+def names_in(data):
+    names = sorted(path.name for path in (data / "cutouts").iterdir() if path.is_dir())
+    if strangers := [name for name in names if name not in known_animals()]:
+        raise SystemExit(f"Not in animals.rs: {', '.join(strangers)}")
+    return names
+
+
+def is_held_out(recording):
+    return zlib.crc32(recording.encode()) % 10 == 0
+
+
+def recording_of_cutout(stem):
+    """c1_Farm_578-7-y383 is cutout 7 of picture 578. Pictures close together show the same animals."""
+    found = re.match(r"(.+)_(\d+)-\d+", stem)
+    return f"{found[1]}_{int(found[2]) // 100}" if found else stem
+
+
+def cutouts_of(folder, part):
+    paths = sorted(folder.glob("*.png"))
+    if len(paths) < FEWEST_TO_SPLIT:
+        return paths if part == "train" else []
+    return [path for path in paths if is_held_out(recording_of_cutout(path.stem)) == (part == "val")]
+
+
+def backgrounds_of(data, part):
+    zones = {}
+    for path in sorted((data / "backgrounds").glob("*.png")):
+        zones.setdefault(path.stem.rsplit("-", 1)[1], []).append(path)
+    chosen = []
+    for paths in zones.values():
+        held = [path for path in paths if is_held_out(path.stem)]
+        if len(held) == len(paths):
+            held = held[1:]
+        chosen += held if part == "val" else [path for path in paths if path not in held]
+    return chosen
 
 
 def feet_in(name):
@@ -110,26 +110,27 @@ def write_font(path):
     instancer.instantiateVariableFont(font, axes).save(path)
 
 
-def load(training):
+def load(data, part, font):
     cv2.setNumThreads(1)
     source["animals"] = known_animals()
     source["zones"] = list(dict.fromkeys(zone for zone, _ in source["animals"].values()))
-    source["names"] = names_in(training)
-    source["cutouts"] = {
+    source["names"] = names_in(data)
+    cutouts = {
         name: [
             (cv2.imread(str(path), cv2.IMREAD_UNCHANGED), feet_in(path.stem))
-            for path in sorted((training / "cutouts" / name).glob("*.png"))
+            for path in cutouts_of(data / "cutouts" / name, part)
         ]
         for name in source["names"]
     }
+    source["cutouts"] = {name: found for name, found in cutouts.items() if found}
+    source["shown"] = list(source["cutouts"])
     source["backgrounds"] = [
-        (path.stem.rsplit("-", 1)[1], cv2.imread(str(path)))
-        for path in sorted((training / "backgrounds").glob("*.png"))
+        (path.stem.rsplit("-", 1)[1], cv2.imread(str(path))) for path in backgrounds_of(data, part)
     ]
     source["things"] = [
-        cv2.imread(str(path), cv2.IMREAD_UNCHANGED) for path in sorted((training / "things").glob("*.png"))
+        cv2.imread(str(path), cv2.IMREAD_UNCHANGED) for path in sorted((data / "things").glob("*.png"))
     ]
-    source["font"] = str(training / "work/word.ttf")
+    source["font"] = str(font)
 
 
 def word(rarity, size):
@@ -164,12 +165,10 @@ def distance(feet):
 def animals_for(zone, chance):
     zones = source["zones"]
     near = [
-        name
-        for name in source["names"]
-        if abs(zones.index(source["animals"][name][0]) - zones.index(zone)) <= 2
+        name for name in source["shown"] if abs(zones.index(source["animals"][name][0]) - zones.index(zone)) <= 2
     ]
     for _ in range(chance.randint(6, 26)):
-        name = chance.choice(near if near and chance.random() < 0.35 else source["names"])
+        name = chance.choice(near if near and chance.random() < 0.35 else source["shown"])
         cutout, stood = chance.choice(source["cutouts"][name])
         feet = chance.uniform(330, 700 if chance.random() < 0.7 else 470)
         scale = distance(feet) / distance(stood) * chance.uniform(0.8, 1.2)
@@ -250,59 +249,12 @@ def compose(job):
     (folder / "labels" / f"{seed}.txt").write_text("\n".join(lines))
 
 
-def make_scenes(training, count):
-    work = training / "work"
-    shutil.rmtree(work, ignore_errors=True)
+def make(data, scenes, count):
+    font = scenes / "word.ttf"
+    write_font(font)
     for part in ("train", "val"):
         for kind in ("images", "labels"):
-            (work / part / kind).mkdir(parents=True)
-    write_font(work / "word.ttf")
-    jobs = [(seed, work / ("train" if seed % 25 else "val")) for seed in range(count)]
-    with Pool(8, load, (training,)) as pool:
-        pool.map(compose, jobs, chunksize=50)
-    names = "\n".join(f'  {number}: "{name}"' for number, name in enumerate(names_in(training)))
-    data = work / "data.yaml"
-    data.write_text(f"path: {work.as_posix()}\ntrain: train/images\nval: val/images\nnames:\n{names}\n")
-    return data
-
-
-def main():
-    if len(sys.argv) not in (2, 3, 4):
-        sys.exit(__doc__)
-    training = Path(sys.argv[1]).resolve()
-    scenes, epochs = (int(sys.argv[at]) if len(sys.argv) > at else default for at, default in ((2, SCENES), (3, EPOCHS)))
-    names = names_in(training)
-    if strangers := [name for name in names if name not in known_animals()]:
-        sys.exit(f"Not in animals.rs: {', '.join(strangers)}")
-    data = make_scenes(training, scenes)
-    print(f"{len(names)} animals in {scenes} scenes", flush=True)
-    model = YOLO("yolo11n.pt")
-    model.train(
-        data=data,
-        imgsz=WIDTH,
-        rect=True,
-        batch=64,
-        epochs=epochs,
-        patience=0,
-        project=str(training / "work"),
-        name="run",
-        # The game never shows the scope tilted, mixed or in other colors.
-        mosaic=0,
-        scale=0.15,
-        translate=0.05,
-        erasing=0,
-        hsv_h=0.005,
-        hsv_s=0.2,
-        hsv_v=0.15,
-        plots=False,
-    )
-    exported = YOLO(training / "work/run/weights/last.pt").export(
-        format="onnx", opset=OPSET, imgsz=(TALL, WIDTH), simplify=False
-    )
-    finished = onnx.load(exported)
-    onnx.helper.set_model_props(finished, {"animals": "\n".join(names)})
-    onnx.save(finished, MODEL)
-
-
-if __name__ == "__main__":
-    main()
+            (scenes / part / kind).mkdir(parents=True)
+        seeds = [seed for seed in range(count) if (seed % VAL_SHARE == 0) == (part == "val")]
+        with Pool(8, load, (data, part, font)) as pool:
+            pool.map(compose, [(seed, scenes / part) for seed in seeds], chunksize=50)

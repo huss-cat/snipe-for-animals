@@ -119,7 +119,11 @@ fn missing_light(picture: &Image) -> f32 {
 
 impl Detector {
     pub fn load() -> Result<Self> {
-        Self::with(Model::load(MODEL, WIDTH, TALL)?)
+        Self::load_file(MODEL)
+    }
+
+    pub fn load_file(file: &[u8]) -> Result<Self> {
+        Self::with(Model::load(file, WIDTH, TALL)?)
     }
 
     pub fn load_on(device: Device) -> Result<Self> {

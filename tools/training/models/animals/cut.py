@@ -1,13 +1,9 @@
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["numpy", "opencv-python-headless"]
-# ///
 """Cuts the animals out of the pictures that `soak zones catches=0 pictures=60` took of each zone.
 
-usage: uv run tools/animals/cut.py <soak folder>/zones <training folder>
+usage: uv run --project tools/training python tools/training/models/animals/cut.py <soak folder>/zones <data folder>
 
-Writes every cutout to <training folder>/unsorted and each zone without its animals to
-<training folder>/backgrounds. Then move the cutouts into <training folder>/cutouts/<animal>.
+Writes every cutout to <data folder>/unsorted and each zone without its animals to
+<data folder>/backgrounds. Then move the cutouts into <data folder>/cutouts/<animal>.
 """
 
 import sys
