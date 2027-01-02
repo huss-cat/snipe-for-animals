@@ -1,7 +1,7 @@
 use crate::actions::reconnect::is_disconnected;
-use crate::actions::{Lucky, done};
+use crate::actions::{LUCKY_RARITIES, Lucky, done};
 use crate::disconnect::{self, DisconnectReason};
-use crate::features::rare_spawns::{self, Announced, LUCKY_RARITIES};
+use crate::features::rare_spawns::{self, Announced};
 use crate::features::{EQUIP_EVERY, Feature, REJOIN_HOURS, Stats, Target, Unit};
 use crate::fullscreen;
 use crate::graphics;

@@ -1,4 +1,3 @@
-use super::mystery_farm::farm;
 use super::{Stats, Target, rare_spawns};
 use crate::actions::hunt::{Hunter, Look, Wanted};
 use crate::actions::{Entry, done};
@@ -176,7 +175,7 @@ fn run(context: &Context) -> Outcome {
     };
     context.detector()?;
     context.respawn()?;
-    farm(context, || catch(context, &mut memory))
+    super::farm(context, || catch(context, &mut memory))
 }
 
 pub const TARGET: Target = Target {

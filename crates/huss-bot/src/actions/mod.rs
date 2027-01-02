@@ -28,7 +28,7 @@ mod zoom;
 
 pub use catches::Banner;
 pub use health::shows_health_bar;
-pub use lucky::Lucky;
+pub use lucky::{LUCKY_RARITIES, Lucky};
 pub use plot::index_button;
 pub use range::Entry;
 pub use range::{is_scope_open, shows_leave};

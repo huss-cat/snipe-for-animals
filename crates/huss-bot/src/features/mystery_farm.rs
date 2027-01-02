@@ -2,13 +2,9 @@ use super::index_hunt::mystery::Mysteries;
 use super::{Stats, Target, Unit};
 use crate::actions::{Banner, done};
 use crate::controller::{Context, Outcome};
-use crate::recorder::Trigger;
 use huss_notifier::animals::MYSTERIES;
 use huss_notifier::game::AREAS;
-use wda_core::Error;
 
-const ATTEMPTS: u32 = 3;
-const NO_CATCH: &str = "Never hit an animal";
 const NOT_IN_INDEX: &str = "Not in index";
 const CHOICES: [&str; AREAS.len() + 1] = {
     let mut choices = [NOT_IN_INDEX; AREAS.len() + 1];
@@ -110,29 +106,11 @@ fn snipe(context: &Context, memory: &mut Memory) -> Outcome<bool> {
     Ok(has_hit)
 }
 
-pub(super) fn farm(context: &Context, mut snipe: impl FnMut() -> Outcome<bool>) -> Outcome {
-    let mut misses = 0;
-    loop {
-        if snipe()? {
-            misses = 0;
-            continue;
-        }
-        misses += 1;
-        if misses == ATTEMPTS || context.signal.is_aborted() {
-            return Err(Error::new(NO_CATCH).into());
-        }
-        context.status(format!("{NO_CATCH}. Trying again"));
-        context.save_report(Trigger::Retried {
-            failure: NO_CATCH.to_owned(),
-        });
-    }
-}
-
 fn run(context: &Context) -> Outcome {
     let mut memory = Memory::default();
     context.detector()?;
     context.respawn()?;
-    farm(context, || snipe(context, &mut memory))
+    super::farm(context, || snipe(context, &mut memory))
 }
 
 pub const TARGET: Target = Target {
@@ -155,13 +133,8 @@ pub const TARGET: Target = Target {
 mod tests {
     use super::*;
     use crate::actions::failed;
-    use crate::controller::tests::{card_and_reports_after, offline};
+    use crate::controller::tests::card_and_reports_after;
     use crate::controller::{End, Halt};
-    use crate::text::scripted::FAILURE;
-
-    fn unreadable() -> Halt {
-        Halt::Unreadable(wda_core::Error::new(FAILURE))
-    }
 
     #[test]
     fn a_zone_saved_by_an_older_version_is_still_that_zone() {
@@ -219,52 +192,5 @@ mod tests {
         assert_eq!(card.text, "Never saw the range");
         assert_eq!(reports.len(), 1);
         assert!(reports[0].ends_with("-failed.zip"), "{reports:?}");
-    }
-
-    #[test]
-    fn farming_stops_after_three_snipes_in_a_row_without_a_catch() {
-        let farming = offline(&[]);
-        let mut snipes = 0;
-        let outcome = farm(&farming.context, || {
-            farming.reports.wait_for(snipes);
-            snipes += 1;
-            if snipes > 3 {
-                return Err(unreadable());
-            }
-            Ok(false)
-        });
-        assert!(matches!(outcome, Err(Halt::Failed(_))));
-        assert_eq!(snipes, 3);
-        let reports = farming.reports.wait_for(2);
-        assert_eq!(reports.len(), 2);
-        assert!(reports.iter().all(|name| name.ends_with("-retried.zip")));
-    }
-
-    #[test]
-    fn farming_counts_missed_snipes_from_the_last_completed_catch() {
-        let farming = offline(&[]);
-        let mut snipes = [false, false, true, false, false, true].into_iter();
-        let outcome = farm(&farming.context, || snipes.next().ok_or_else(unreadable));
-        assert!(matches!(outcome, Err(Halt::Unreadable(_))));
-    }
-
-    #[test]
-    fn farming_never_retries_an_error() {
-        let halts: [fn() -> Halt; 4] = [
-            unreadable,
-            || wda_core::Error::new("The catch screen stayed open").into(),
-            || Halt::Aborted,
-            || Halt::Disconnected,
-        ];
-        for halt in halts {
-            let farming = offline(&[]);
-            let mut snipes = 0;
-            let outcome = farm(&farming.context, || {
-                snipes += 1;
-                Err(halt())
-            });
-            assert!(outcome.is_err());
-            assert_eq!(snipes, 1);
-        }
     }
 }
