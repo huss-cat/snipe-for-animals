@@ -149,6 +149,13 @@ impl Detector {
         self.animals.iter().any(|known| known.name == animal.name)
     }
 
+    #[cfg(test)]
+    #[must_use]
+    pub fn forgetting(mut self, name: &str) -> Self {
+        self.animals.retain(|animal| animal.name != name);
+        self
+    }
+
     pub fn look(&self, frame: &Image) -> Result<Scene> {
         self.look_at(&self.model.cut_out(frame, SCOPE)?, SCOPE, 1.0)
     }

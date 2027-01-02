@@ -82,6 +82,13 @@ pub struct Reach {
 }
 
 impl Reach {
+    pub fn ending_in(end: usize) -> Self {
+        Self {
+            end: Some(end),
+            visits: VecDeque::new(),
+        }
+    }
+
     pub fn end(&self) -> Option<usize> {
         self.end
     }
@@ -163,7 +170,7 @@ mod tests {
                 }
             }
             let height = pictures[0][size].height;
-            assert_eq!(best(&sums), AREAS.len() - 1, "{height} high: {sums:?}");
+            assert_eq!(AREAS[best(&sums)], "Subzero", "{height} high: {sums:?}");
         }
     }
 
