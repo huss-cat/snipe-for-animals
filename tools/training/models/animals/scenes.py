@@ -35,6 +35,7 @@ USUAL_FEET = 470
 # The word keeps its size in pixels, so it is bigger in a small window and smaller in a large one.
 WORD_SIZES = [28, 28, 28, 34, 18]
 LEAST_SEEN = 0.35
+EMPTY_SHARE = 0.05
 COLORS = {
     "COMMON": (255, 255, 255),
     "UNCOMMON": (140, 230, 130),
@@ -189,8 +190,8 @@ def animals_for(zone, chance):
         yield feet, name, cutout[:, ::-1] if chance.random() < 0.5 else cutout
 
 
-def things(chance):
-    for _ in range(chance.randint(0, 6) if source["things"] else 0):
+def things(chance, least):
+    for _ in range(chance.randint(least, 6) if source["things"] else 0):
         thing = chance.choice(source["things"])
         scale = chance.uniform(0.5, 1.8) * source["view"].scale
         thing = cv2.resize(thing, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
@@ -242,8 +243,9 @@ def compose(job):
     picture = cv2.resize(background, (view.window, view.window)).copy()
     owners = np.full((view.window, view.window), -1, np.int16)
     placed = []
+    is_empty = chance.random() < EMPTY_SHARE
     # The nearest ones are in front.
-    standing = [*animals_for(zone, chance), *things(chance)]
+    standing = [*([] if is_empty else animals_for(zone, chance)), *things(chance, 2 if is_empty else 0)]
     for feet, name, cutout in sorted(standing, key=lambda one: one[0]):
         tall, wide = cutout.shape[:2]
         left = int(chance.uniform(80, WINDOW - 80) * view.scale - wide / 2)

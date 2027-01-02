@@ -73,7 +73,7 @@ Leave a picture out when it shows an animal that you can't name. A picture with 
    uv run --project tools/training suite ship animals training/zone-20-run
    ```
 
-   `scenes` puts the cutouts on empty zones, so that the box of every animal is known exactly. It adds the real pictures of `real` in the data folder to the training pictures. The class names are the folders in `cutouts`, and each has to be in `animals.rs`. Training takes about half an hour on an RTX 4090 and uses the whole card.
+   `scenes` puts the cutouts on empty zones, so that the box of every animal is known exactly, and 5% of them show a zone with no animal, only things that get taken for one. It adds the real pictures of `real` in the data folder to the training pictures. The class names are the folders in `cutouts`, and each has to be in `animals.rs`. Training takes about half an hour on an RTX 4090 and uses the whole card.
 
 ## Recordings of one kind of animal
 
@@ -84,7 +84,7 @@ tar -xf round-1.zip -C training/round-1
 uv run --project tools/training python -m models.animals.real training/round-1/recordings training/zone-20 3
 ```
 
-The last number is how many animals were in the range. Only pictures in which that many moved, none under the crosshair, go to `real/<animal>-<view>/<zone>` with their boxes, and 10 cutouts of each recording go to `cutouts/<animal>`. A recording of an animal that isn't in `animals.rs` is skipped. Look at the `.jpg` of each recording in `real` before you train: it shows some of its pictures with their boxes.
+The last number is how many animals were in the range. Only pictures in which that many moved, none at the crosshair, go to `real/<animal>-<view>/<zone>` with their boxes, and 10 cutouts of each recording go to `cutouts/<animal>`. A recording of an animal that isn't in `animals.rs` is skipped. Look at the `.jpg` of each recording in `real` before you train: it shows some of its pictures with their boxes.
 
 ## Name each cutout right
 
