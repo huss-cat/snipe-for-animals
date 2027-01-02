@@ -1611,7 +1611,6 @@ dependencies = [
 name = "huss-input"
 version = "0.1.0"
 dependencies = [
- "rand",
  "wda-core",
 ]
 
