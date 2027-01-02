@@ -159,7 +159,7 @@ pub const FEATURE: Feature = Feature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::tests::offline;
+    use crate::controller::tests::{Cue, Offline, offline, playing};
     use crate::text::scripted::{FAILURE, Read, reads};
     use huss_fixtures::{at_sizes, load};
 
@@ -188,19 +188,25 @@ mod tests {
         }
     }
 
+    fn pressed(offline: &Offline) -> Vec<Key> {
+        offline.keys().into_iter().map(|(key, _)| key).collect()
+    }
+
     #[test]
     fn a_start_in_the_range_leaves_it_without_a_respawn() {
-        let offline = offline(&["range.jpg"; 8]);
-        assert!(matches!(run(&offline.context), Err(Halt::Aborted)));
-        assert_eq!(offline.status(), "Leaving the range");
+        let offline = playing(["range.jpg"; 8].map(Cue::Show), true);
+        let _ = run(&offline.context);
+        assert_eq!(pressed(&offline).first(), Some(&Key::E));
+        assert!(!pressed(&offline).contains(&Key::Escape));
     }
 
     #[test]
     fn a_death_in_training_starts_the_walk_back_at_once() {
         let died = "respawn-plot.jpg";
-        let offline = offline(&["training.jpg", died, died, died, died, died, "plot.jpg"]);
-        assert!(matches!(run(&offline.context), Err(Halt::Aborted)));
-        assert_eq!(offline.status(), "Walking into range");
+        let frames = ["training.jpg", died, died, died, died, died, "plot.jpg"];
+        let offline = playing(frames.map(Cue::Show), true);
+        let _ = run(&offline.context);
+        assert_eq!(pressed(&offline).first(), Some(&Key::S));
     }
 
     #[test]

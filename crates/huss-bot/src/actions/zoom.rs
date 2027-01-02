@@ -333,13 +333,20 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::tests::{Cue, offline, playing};
+    use wda_core::win::input::Press;
+    use wda_core::win::session::Input;
 
     #[test]
     fn a_scope_just_short_of_the_end_still_zooms_in() {
-        let scope = offline(&["zoom-short-of-end.jpg"; 4]);
-        let zoomed = scope.context.zoom_to_end(Duration::ZERO, || Ok(()));
-        assert!(matches!(zoomed, Err(Halt::Aborted)), "it pressed nothing");
+        let scope = playing(["zoom-short-of-end.jpg"; 4].map(Cue::Show), true);
+        let _ = scope.context.zoom_to_end(Duration::ZERO, || Ok(()));
+        let held = Press::Key {
+            vk: Key::W.vk(),
+            extended: false,
+        };
+        let sent = [Input::Press(held), Input::Release(held)];
+        assert_eq!(scope.sent(), sent, "it held W until the scope zoomed in");
     }
 
     #[test]

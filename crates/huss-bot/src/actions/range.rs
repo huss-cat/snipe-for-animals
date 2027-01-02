@@ -285,7 +285,7 @@ impl Context {
 mod tests {
     use super::*;
     use crate::controller::Halt;
-    use crate::controller::tests::offline;
+    use crate::controller::tests::{Cue, offline, playing};
     use crate::text::scripted::{Read, reads};
     use huss_fixtures::{at_sizes, load};
     use std::cell::{Cell, RefCell};
@@ -399,14 +399,14 @@ mod tests {
     #[test]
     fn a_cutscene_that_outlives_the_respawn_needs_another_one() {
         for (frames, expected) in [
-            (&["luck-roll.png", "luck-roll.png"][..], "Respawning"),
+            (&["luck-roll.png", "luck-roll.png"][..], Key::Escape),
             (
                 &[
                     "respawn-red-flash.jpg",
                     "roll-outlives-respawn.jpg",
                     "roll-outlives-respawn.jpg",
                 ],
-                "Respawning",
+                Key::Escape,
             ),
             (
                 &[
@@ -414,7 +414,7 @@ mod tests {
                     "roll-ends-after-respawn.jpg",
                     "roll-ends-after-respawn.jpg",
                 ],
-                "Respawning",
+                Key::Escape,
             ),
             (
                 &[
@@ -423,15 +423,15 @@ mod tests {
                     "plot.jpg",
                     "plot.jpg",
                 ],
-                "Walking into range",
+                Key::S,
             ),
-            (&["plot.jpg", "plot.jpg"], "Walking into range"),
-            (&["respawn-red.jpg", "plot.jpg"], "Walking into range"),
+            (&["plot.jpg", "plot.jpg"], Key::S),
+            (&["respawn-red.jpg", "plot.jpg"], Key::S),
         ] {
-            let offline = offline(frames);
-            let walk = offline.context.enter_range();
-            assert!(matches!(walk, Err(Halt::Aborted)), "{frames:?}");
-            assert_eq!(offline.status(), expected, "{frames:?}");
+            let offline = playing(frames.iter().map(|&frame| Cue::Show(frame)), true);
+            let _ = offline.context.enter_range();
+            let first = offline.keys().first().map(|&(key, _)| key);
+            assert_eq!(first, Some(expected), "{frames:?}");
         }
     }
 

@@ -30,7 +30,8 @@ use std::time::{Duration, Instant};
 use wda_core::Rect;
 use wda_core::cancel::Cancel;
 use wda_core::win::hooks;
-use wda_core::win::session::{InputError, InputSession};
+use wda_core::win::input::Press;
+use wda_core::win::session::{Input, InputError, InputSession};
 
 pub enum Halt {
     Aborted,
@@ -1133,9 +1134,11 @@ pub trait Window: Send {
     fn is_focused(&self) -> bool;
     fn is_under_pointer(&self) -> wda_core::Result<bool>;
     fn click(&self, context: &Context, at: (i32, i32)) -> Outcome;
-    fn click_here(&self, context: &Context) -> Outcome;
-    fn tap(&self, context: &Context, key: Key) -> Outcome;
-    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome;
+    fn send(
+        &self,
+        inputs: &[Input],
+        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+    ) -> Result<(), InputError>;
     fn disconnect_reason(&self) -> Option<DisconnectReason>;
 }
 
@@ -1172,20 +1175,15 @@ impl Window for Roblox {
         context.click_at(at)
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one place that clicks, for Context::click_here and Context::shoot"
-    )]
-    fn click_here(&self, context: &Context) -> Outcome {
-        huss_input::click(context)
-    }
-
-    fn tap(&self, context: &Context, key: Key) -> Outcome {
-        huss_input::tap(context, key)
-    }
-
-    fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
-        huss_input::tap_with_shift(context, key)
+    fn send(
+        &self,
+        _: &[Input],
+        send: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+    ) -> Result<(), InputError> {
+        if cfg!(test) {
+            return Err(wda_core::Error::new("A test can't send real input").into());
+        }
+        send()
     }
 
     fn disconnect_reason(&self) -> Option<DisconnectReason> {
@@ -1258,16 +1256,20 @@ impl Context {
         self.window.click(self, at)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that clicks, for Context::click_here and Context::shoot"
+    )]
     pub fn click_here(&self) -> Outcome {
-        self.window.click_here(self)
+        huss_input::click(self)
     }
 
     pub(crate) fn tap_key(&self, key: Key) -> Outcome {
-        self.window.tap(self, key)
+        huss_input::tap(self, key)
     }
 
     pub(crate) fn tap_with_shift(&self, key: Key) -> Outcome {
-        self.window.tap_with_shift(self, key)
+        huss_input::tap_with_shift(self, key)
     }
 
     pub(crate) fn is_arriving(&self) -> bool {
@@ -1489,13 +1491,18 @@ impl Context {
 impl Gate for Context {
     type Error = Halt;
 
-    fn send(&self, input: impl FnOnce(&InputSession) -> Result<(), InputError>) -> Outcome {
-        self.let_through(|| {
-            if cfg!(test) {
-                return Err(wda_core::Error::new("A test can't send real input").into());
-            }
-            input(&self.session)
-        })
+    fn send(
+        &self,
+        inputs: &[Input],
+        send: impl FnOnce(&InputSession) -> Result<(), InputError>,
+    ) -> Outcome {
+        self.let_through(|| self.window.send(inputs, Box::new(|| send(&self.session))))
+    }
+
+    fn release(&self, press: Press, release: impl FnOnce() -> Result<(), InputError>) -> Outcome {
+        Ok(self
+            .window
+            .send(&[Input::Release(press)], Box::new(release))?)
     }
 
     fn session(&self) -> &InputSession {
@@ -1932,7 +1939,7 @@ pub(crate) mod tests {
         }];
         let script = Script::new(1, [Cue::Show(RANGE)]);
         play(&shared(FEATURES), FEATURES, &script);
-        let keys: Vec<Key> = hold(&script.keys).iter().map(|&(key, _)| key).collect();
+        let keys: Vec<Key> = script.keys().iter().map(|&(key, _)| key).collect();
         let lowered = [Key::Shift, Key::F10].repeat(10);
         assert_eq!(keys, [lowered, vec![Key::E]].concat());
     }
@@ -1960,14 +1967,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_test_never_sends_real_input() {
-        let offline = playing(Vec::new(), true);
         let sent = Cell::new(false);
-        let outcome = offline.context.send(|_| {
-            sent.set(true);
-            Ok(())
-        });
+        let outcome = Roblox { handle: 0 }.send(
+            &[],
+            Box::new(|| {
+                sent.set(true);
+                Ok(())
+            }),
+        );
         assert!(!sent.get());
-        assert!(matches!(outcome, Err(Halt::Failed(_))));
+        assert!(outcome.is_err());
     }
 
     #[test]
@@ -2746,8 +2755,7 @@ pub(crate) mod tests {
         blurred: AtomicBool,
         toggles: Mutex<Vec<usize>>,
         shown: Mutex<&'static str>,
-        clicks: Mutex<Vec<&'static str>>,
-        keys: Mutex<Vec<(Key, &'static str)>>,
+        sent: Mutex<Vec<(Input, &'static str)>>,
         log: Mutex<String>,
     }
 
@@ -2772,8 +2780,7 @@ pub(crate) mod tests {
                 blurred: AtomicBool::new(false),
                 toggles: Mutex::new(Vec::new()),
                 shown: Mutex::new(""),
-                clicks: Mutex::new(Vec::new()),
-                keys: Mutex::new(Vec::new()),
+                sent: Mutex::new(Vec::new()),
                 log: Mutex::new(SERVER_LOST.to_owned()),
             })
         }
@@ -2798,7 +2805,20 @@ pub(crate) mod tests {
         }
 
         fn has_pressed(&self, key: Key) -> bool {
-            hold(&self.keys).iter().any(|&(pressed, _)| pressed == key)
+            self.keys().iter().any(|&(pressed, _)| pressed == key)
+        }
+
+        fn keys(&self) -> Vec<(Key, &'static str)> {
+            let key = |vk| Key::ALL.into_iter().find(|key| key.vk() == vk);
+            hold(&self.sent)
+                .iter()
+                .filter_map(|&(input, shown)| match input {
+                    Input::Tap { vk, .. } | Input::Press(Press::Key { vk, .. }) => {
+                        Some((key(vk)?, shown))
+                    }
+                    _ => None,
+                })
+                .collect()
         }
 
         fn next_frame(&self) -> Option<&'static str> {
@@ -2814,7 +2834,11 @@ pub(crate) mod tests {
         }
 
         fn clicks(&self) -> Vec<&'static str> {
-            hold(&self.clicks).clone()
+            hold(&self.sent)
+                .iter()
+                .filter(|(input, _)| matches!(input, Input::Press(Press::Button(_))))
+                .map(|&(_, shown)| shown)
+                .collect()
         }
 
         fn cues_left(&self) -> usize {
@@ -2851,30 +2875,18 @@ pub(crate) mod tests {
             Ok(true)
         }
 
-        fn click_here(&self, context: &Context) -> Outcome {
-            context.let_through(|| {
-                hold(&self.clicks).push(*hold(&self.shown));
-                Ok(())
-            })
-        }
-
-        fn tap(&self, context: &Context, key: Key) -> Outcome {
-            context.let_through(|| {
-                hold(&self.keys).push((key, *hold(&self.shown)));
-                Ok(())
-            })
-        }
-
-        fn tap_with_shift(&self, context: &Context, key: Key) -> Outcome {
-            self.tap(context, Key::Shift)?;
-            self.tap(context, key)
+        fn send(
+            &self,
+            inputs: &[Input],
+            _: Box<dyn FnOnce() -> Result<(), InputError> + '_>,
+        ) -> Result<(), InputError> {
+            let shown = *hold(&self.shown);
+            hold(&self.sent).extend(inputs.iter().map(|&input| (input, shown)));
+            Ok(())
         }
 
         fn click(&self, context: &Context, _: (i32, i32)) -> Outcome {
-            context.let_through(|| {
-                hold(&self.clicks).push(*hold(&self.shown));
-                Ok(())
-            })?;
+            context.click_here()?;
             self.follow_cues();
             Ok(())
         }
@@ -2955,7 +2967,14 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn keys(&self) -> Vec<(Key, &'static str)> {
-            hold(&self.script.keys).clone()
+            self.script.keys()
+        }
+
+        pub(crate) fn sent(&self) -> Vec<Input> {
+            hold(&self.script.sent)
+                .iter()
+                .map(|&(input, _)| input)
+                .collect()
         }
 
         pub(crate) fn use_lucky(&self) {
