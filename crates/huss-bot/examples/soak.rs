@@ -4,6 +4,7 @@ use huss_bot::hotkey::Hotkey;
 use huss_bot::recorder::Recorder;
 use huss_bot::scope::animals::{living, named, rank};
 use huss_bot::scope::label::find_label;
+use huss_bot::scope::place::Reach;
 use huss_bot::scope::{is_scope_open, zoom_level};
 use huss_notifier::animals::{ANIMALS, MYSTERIES};
 use huss_notifier::game::{AREAS, RARITIES};
@@ -36,6 +37,7 @@ const USAGE: &str = "usage: soak <mystery-farm|rarity-hunt|index-hunt|auto-train
   catches=10    catches per zone, for zones. 0 only takes pictures of each
   pictures=1    how many pictures with catches=0, half a second apart, for zones
   first=0       first zone, for zones
+  end=N         zone where the range ends, for zones. For a zone the model doesn't know yet
   samples=DIR   keep a picture of every animal shot in a folder with its name, for zones
   out=target/soak  folder for the log, a video of the run and the frames around a problem.
                 A file named stop in it ends the run";
@@ -57,6 +59,7 @@ static SAMPLES: Mutex<Option<PathBuf>> = Mutex::new(None);
 static CATCHES: AtomicUsize = AtomicUsize::new(10);
 static PICTURES: AtomicUsize = AtomicUsize::new(1);
 static FIRST: AtomicUsize = AtomicUsize::new(0);
+static END: Mutex<Option<usize>> = Mutex::new(None);
 static ZONES_DONE: AtomicBool = AtomicBool::new(false);
 static PLAYER: AtomicBool = AtomicBool::new(false);
 
@@ -143,6 +146,9 @@ fn watch(context: &Context, zone: &str) -> Outcome {
 }
 
 fn check_zones(context: &Context) -> Outcome {
+    if let Some(end) = *lock(&END) {
+        *context.reach() = Reach::ending_in(end);
+    }
     context.respawn()?;
     context.enter_range()?;
     for (area, zone) in AREAS.iter().enumerate().skip(FIRST.load(Ordering::Relaxed)) {
@@ -626,6 +632,13 @@ fn run(args: &Args) -> Result<bool> {
     CATCHES.store(args.number("catches", 10)?, Ordering::Relaxed);
     PICTURES.store(args.number("pictures", 1)?, Ordering::Relaxed);
     FIRST.store(args.number("first", 0)?, Ordering::Relaxed);
+    if args.text("end").is_some() {
+        let end = args.number("end", 0)?;
+        if end >= AREAS.len() {
+            return Err(Error::new(format!("end={end} is no zone")));
+        }
+        *lock(&END) = Some(end);
+    }
     let folder = PathBuf::from(args.text("out").unwrap_or("target/soak"));
     fs::create_dir_all(&folder).map_err(|error| Error::new(error.to_string()))?;
     folder.clone_into(&mut lock(&FOLDER));
