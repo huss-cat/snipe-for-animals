@@ -22,7 +22,7 @@ use std::time::Instant;
 use wda_core::Image;
 
 pub use picture::jpeg;
-pub use report::Ending;
+pub use report::{Ending, agent};
 pub use upload::{Answer, Details, Upload, Uploader};
 
 const SPAWNS: &str = "https://api.huss.cat/spawns";

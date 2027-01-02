@@ -11,6 +11,7 @@ pub mod recorder;
 mod relaunch;
 pub mod roblox;
 pub mod scope;
+mod servers;
 mod sight;
 pub mod text;
 mod whereabouts;

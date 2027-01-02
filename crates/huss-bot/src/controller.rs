@@ -14,6 +14,7 @@ use crate::relaunch::{Desktop, Look, Relaunch, Work};
 use crate::roblox::{self, Roblox};
 use crate::scope::animals::Detector;
 use crate::scope::place::Reach;
+use crate::servers::Servers;
 use crate::sight::{Eyes, FRAME_POLL, Frames, Seen, rest_after};
 use crate::whereabouts::Whereabouts;
 use huss_input::{Gate, Key};
@@ -1667,9 +1668,16 @@ pub fn start(
     thread::spawn(move || {
         let mut abort = None;
         let mut relaunch = Relaunch::default();
+        let servers = Arc::default();
         let mut whereabouts = Whereabouts::default();
         loop {
-            tick(&ticking, &mut abort, &mut relaunch, &mut whereabouts);
+            tick(
+                &ticking,
+                &mut abort,
+                &mut relaunch,
+                &servers,
+                &mut whereabouts,
+            );
             thread::sleep(TICK);
         }
     });
@@ -1705,6 +1713,7 @@ fn tick(
     shared: &Arc<Shared>,
     abort: &mut Option<Abort>,
     relaunch: &mut Relaunch,
+    servers: &Arc<Mutex<Servers>>,
     whereabouts: &mut Whereabouts,
 ) {
     let roblox = Roblox::find().ok();
@@ -1716,6 +1725,7 @@ fn tick(
         &look,
         &Desktop {
             recorder: Arc::clone(&shared.recorder),
+            servers: Arc::clone(servers),
             join: |handle| shared.lock().state.arriving = Some(handle),
         },
     );

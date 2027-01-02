@@ -94,7 +94,7 @@ Settings has two tabs. **General** holds the settings below, and **Hotkeys** hol
 
 **Equip best every** opens My Animals after that many catches and presses EQUIP BEST. Turn shift lock off for it, because shift lock keeps the mouse off the buttons. It is off until you set it.
 
-**Rejoin every** closes Roblox between two catches once the game has been open that many hours. Then it opens the game again and carries on, because Roblox can get slow when it stays open for long. It works in Auto catch, and it is off until you set it. You land on a public server, so leave it off in a private server.
+**Rejoin every** closes Roblox between two catches once the game has been open that many hours. Then it opens the game again and carries on, because Roblox can get slow when it stays open for long. It works in Auto catch, and it is off until you set it. You land on a public server, one with few players if Roblox lists any, so leave it off in a private server.
 
 **Go for rare spawns** makes Auto catch go after an Ascended or Infinite animal when the game announces one. Between two catches, within 90 seconds of the pop-up, it zooms to the announced zone. It looks for a label of that rarity for up to a minute, again after a miss, and then carries on with what it was catching. It skips a zone your range doesn't reach. It is off until you set it, and it needs a copy of Huss that watches for rare spawns.
 

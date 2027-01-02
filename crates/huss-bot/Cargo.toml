@@ -12,8 +12,10 @@ workspace = true
 [dependencies]
 huss-input.workspace = true
 huss-notifier.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
 wda-core.workspace = true
 windows = { workspace = true, features = [
   "AI_MachineLearning",

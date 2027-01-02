@@ -1,11 +1,11 @@
 use crate::disconnect;
 use crate::recorder::{Event, Recorder};
-use std::sync::Arc;
+use crate::servers::Servers;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use wda_core::win::{process, window};
 
-const GAME: &str = "roblox://experiences/start?placeId=134649509355224";
 const WAITS: [Duration; 10] = [
     Duration::ZERO,
     Duration::from_secs(15),
@@ -171,6 +171,7 @@ impl Relaunch {
 
 pub struct Desktop<Join: Fn(isize)> {
     pub recorder: Arc<Recorder>,
+    pub servers: Arc<Mutex<Servers>>,
     pub join: Join,
 }
 
@@ -181,8 +182,13 @@ impl<Join: Fn(isize)> Launcher for Desktop<Join> {
 
     fn open(&self) {
         let recorder = Arc::clone(&self.recorder);
+        let servers = Arc::clone(&self.servers);
         thread::spawn(move || {
-            if let Err(error) = process::open(GAME) {
+            let link = servers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .link();
+            if let Err(error) = process::open(&link) {
                 let error = error.to_string();
                 recorder.event(Event::OpenFailed { error });
             }
