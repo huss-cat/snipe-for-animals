@@ -1243,7 +1243,7 @@ impl Context {
         Ok(self.detector.get_or_init(|| detector))
     }
 
-    pub(crate) fn reach(&self) -> MutexGuard<'_, Reach> {
+    pub fn reach(&self) -> MutexGuard<'_, Reach> {
         self.shared
             .reach
             .lock()

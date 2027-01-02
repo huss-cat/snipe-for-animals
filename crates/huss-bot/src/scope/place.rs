@@ -82,6 +82,13 @@ pub struct Reach {
 }
 
 impl Reach {
+    pub fn ending_in(end: usize) -> Self {
+        Self {
+            end: Some(end),
+            visits: VecDeque::new(),
+        }
+    }
+
     pub fn end(&self) -> Option<usize> {
         self.end
     }
