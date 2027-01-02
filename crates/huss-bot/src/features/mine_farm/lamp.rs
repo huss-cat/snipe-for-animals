@@ -1,7 +1,7 @@
 use crate::actions::walk::Place;
-use crate::text::flood;
 use std::f64::consts::TAU;
 use wda_core::Image;
+use wda_core::shape::{Connect, Mask, find_shapes};
 
 const ROWS: usize = 252;
 // In rows.
@@ -35,23 +35,28 @@ pub fn lamps(frame: &Image) -> Vec<Place> {
             frame.pixel(along(x, frame.width), along(y, frame.height))
         })
     };
-    let lit = (0..wide * ROWS)
-        .map(|at| pixel((at % wide) as f64 + 0.5, (at / wide) as f64 + 0.5).is_some_and(is_lit))
-        .collect();
+    let looks = Image {
+        width: wide as u32,
+        height: ROWS as u32,
+        data: (0..wide * ROWS)
+            .filter_map(|at| pixel((at % wide) as f64 + 0.5, (at / wide) as f64 + 0.5))
+            .flatten()
+            .collect(),
+    };
     let mut lamps = Vec::new();
-    for spots in flood(lit, wide) {
-        let ends = |along: fn(usize, usize) -> usize| {
-            let all = || spots.iter().map(|&at| along(at, wide));
-            let (first, last) = (all().min().unwrap_or(0), all().max().unwrap_or(0));
-            (first as f64, last as f64 + 1.0)
-        };
-        let (left, right) = ends(|at, wide| at % wide);
-        let (top, bottom) = ends(|at, wide| at / wide);
+    for spot in find_shapes(&Mask::of(&looks, is_lit), Connect::Sides) {
+        let [left, top, right, bottom] = [
+            spot.bounds.x,
+            spot.bounds.y,
+            spot.bounds.right(),
+            spot.bounds.bottom(),
+        ]
+        .map(f64::from);
         let (across, down) = (right - left, bottom - top);
         let is_disc = (SMALLEST..LARGEST).contains(&across)
             && (SMALLEST..LARGEST).contains(&down)
             && ROUND.contains(&(across / down))
-            && spots.len() as f64 > FILLED * TAU / 8.0 * across * down;
+            && spot.pixels().count() as f64 > FILLED * TAU / 8.0 * across * down;
         if !is_disc {
             continue;
         }

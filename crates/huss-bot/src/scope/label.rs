@@ -1,6 +1,7 @@
 use crate::text;
 use huss_notifier::game::RARITIES;
 use huss_notifier::typos;
+use wda_core::shape::{Connect, Mask, Run, Shape, find_shapes};
 use wda_core::{Image, Rect};
 
 pub const RANKS: usize = RARITIES.len() - 1;
@@ -12,7 +13,7 @@ const LINE_WIDTH: std::ops::RangeInclusive<i32> = 45..=240;
 const ROW_SLACK: i32 = 4;
 const LETTER_GAP: i32 = 13;
 const LETTER_SHADES: u8 = 28;
-const DOT_REACH: i32 = 4;
+const DOT_REACH: u32 = 4;
 const PADDING: i32 = 30;
 const DRAWN: [i32; 2] = [2, 3];
 const MISREAD_WIDTH_SLACK: i32 = 8;
@@ -29,17 +30,6 @@ pub struct Label {
     pub y: f64,
 }
 
-struct Run {
-    row: i32,
-    from: i32,
-    to: i32,
-}
-
-struct Shape {
-    bounds: Rect,
-    runs: Vec<Run>,
-}
-
 struct Line {
     bounds: Rect,
     letters: usize,
@@ -54,7 +44,7 @@ pub fn find_label(
     let area = Rect::new(middle_x + AREA.0, middle_y + AREA.1, AREA.2, AREA.3)
         .intersect(&Rect::new(0, 0, frame.width as i32, frame.height as i32));
     let mut best: Option<Label> = None;
-    let crosshair = (middle_x - area.x, middle_y - area.y);
+    let crosshair = ((middle_x - area.x) as u32, (middle_y - area.y) as u32);
     for line in lines(&frame.crop(area)?, crosshair) {
         let Some(rank) = rank(&line, &lives_here)? else {
             continue;
@@ -129,8 +119,11 @@ fn word(text: &str) -> String {
 }
 
 // The black outline closes every letter in, so each one is a separate shape.
-fn lines(crop: &Image, crosshair: (i32, i32)) -> Vec<Line> {
-    let mut letters: Vec<Shape> = shapes(crop, crosshair)
+fn lines(crop: &Image, crosshair: (u32, u32)) -> Vec<Line> {
+    let mut open = Mask::of(crop, |pixel| !is_outline(pixel));
+    hide_dot(&mut open, crop, crosshair);
+    mend(&mut open, crop, crosshair);
+    let mut letters: Vec<Shape> = find_shapes(&open, Connect::Sides)
         .into_iter()
         .filter(|shape| {
             LETTER_HEIGHT.contains(&shape.bounds.height)
@@ -176,8 +169,8 @@ fn union(one: Rect, other: Rect) -> Rect {
     )
 }
 
-fn is_outline(pixel: &[u8]) -> bool {
-    pixel[2] < 100 && pixel[1] < 85 && pixel[0] < 120
+fn is_outline([blue, green, red, _]: [u8; 4]) -> bool {
+    red < 100 && green < 85 && blue < 120
 }
 
 fn is_one_letter(one: [u8; 4], other: [u8; 4]) -> bool {
@@ -186,68 +179,39 @@ fn is_one_letter(one: [u8; 4], other: [u8; 4]) -> bool {
         .all(|(&one, other)| one.abs_diff(other) <= LETTER_SHADES)
 }
 
-fn hide_dot(open: &mut [bool], pixels: &[[u8; 4]], width: usize, crosshair: (i32, i32)) {
-    for row in crosshair.1 - DOT_REACH..=crosshair.1 + DOT_REACH {
-        for column in crosshair.0 - DOT_REACH..=crosshair.0 + DOT_REACH {
-            let at = row as usize * width + column as usize;
-            let [blue, green, red, _] = pixels[at];
-            open[at] &= red < 150 || green > 100 || blue > 100;
-        }
-    }
-}
-
-// The crosshair is two pixels thick in every window and cuts the letters it runs through.
-fn mend(open: &mut [bool], pixels: &[[u8; 4]], width: usize, crosshair: (i32, i32)) {
-    let height = open.len() / width;
-    let (column, row) = (crosshair.0 as usize, crosshair.1 as usize);
-    let down = (0..height).map(|row| (row * width + column, 1));
-    let across = (0..width).map(|column| (row * width + column, width));
-    for (middle, step) in down.chain(across) {
-        for first in [middle - step, middle] {
-            let (before, last, after) = (first - step, first + step, first + 2 * step);
-            let is_cut = open[before] && !open[first] && !open[last] && open[after];
-            if is_cut && is_one_letter(pixels[before], pixels[after]) {
-                open[first] = true;
-                open[last] = true;
+fn hide_dot(open: &mut Mask, crop: &Image, crosshair: (u32, u32)) {
+    for y in crosshair.1 - DOT_REACH..=crosshair.1 + DOT_REACH {
+        for x in crosshair.0 - DOT_REACH..=crosshair.0 + DOT_REACH {
+            let [blue, green, red, _] = crop.pixel(x, y);
+            if red >= 150 && green <= 100 && blue <= 100 {
+                open.set(x, y, false);
             }
         }
     }
 }
 
-fn shapes(crop: &Image, crosshair: (i32, i32)) -> Vec<Shape> {
-    let width = crop.width as usize;
-    let pixels = crop.data.as_chunks::<4>().0;
-    let mut open: Vec<bool> = pixels.iter().map(|pixel| !is_outline(pixel)).collect();
-    hide_dot(&mut open, pixels, width, crosshair);
-    mend(&mut open, pixels, width, crosshair);
-    text::flood(open, width)
-        .into_iter()
-        .map(|mut reached| {
-            reached.sort_unstable();
-            shape(&reached, width)
-        })
-        .collect()
-}
-
-fn shape(pixels: &[usize], width: usize) -> Shape {
-    let mut runs: Vec<Run> = Vec::new();
-    for &pixel in pixels {
-        let (column, row) = ((pixel % width) as i32, (pixel / width) as i32);
-        match runs.last_mut() {
-            Some(run) if run.row == row && run.to + 1 == column => run.to = column,
-            _ => runs.push(Run {
-                row,
-                from: column,
-                to: column,
-            }),
+// The crosshair is two pixels thick in every window and cuts the letters it runs through.
+fn mend(open: &mut Mask, crop: &Image, (column, row): (u32, u32)) {
+    let down = (0..open.height()).map(|y| ((column, y), (1, 0)));
+    let across = (0..open.width()).map(|x| ((x, row), (0, 1)));
+    for ((x, y), (right, below)) in down.chain(across) {
+        for back in [2, 1] {
+            let at = |step: u32| {
+                (
+                    x + right * step - right * back,
+                    y + below * step - below * back,
+                )
+            };
+            let [before, first, last, after] = [0, 1, 2, 3].map(at);
+            let is_open = |(x, y): (u32, u32)| open.get(x, y);
+            let is_cut = is_open(before) && !is_open(first) && !is_open(last) && is_open(after);
+            if is_cut && is_one_letter(crop.pixel(before.0, before.1), crop.pixel(after.0, after.1))
+            {
+                open.set(first.0, first.1, true);
+                open.set(last.0, last.1, true);
+            }
         }
     }
-    let bounds = runs
-        .iter()
-        .map(|run| Rect::new(run.from, run.row, run.to - run.from + 1, 1))
-        .reduce(union)
-        .unwrap_or_default();
-    Shape { bounds, runs }
 }
 
 fn draw(line: &Line, size: i32) -> Image {
@@ -256,10 +220,10 @@ fn draw(line: &Line, size: i32) -> Image {
     let height = bounds.height * size + 2 * PADDING;
     let mut image = Image::filled(width as u32, height as u32, [255; 4]);
     for run in &line.runs {
-        let left = (run.from - bounds.x) * size + PADDING;
-        let right = (run.to + 1 - bounds.x) * size + PADDING;
+        let left = (run.start as i32 - bounds.x) * size + PADDING;
+        let right = (run.end as i32 - bounds.x) * size + PADDING;
         for row in 0..size {
-            let start = ((run.row - bounds.y) * size + row + PADDING) * width;
+            let start = ((run.y as i32 - bounds.y) * size + row + PADDING) * width;
             let (first, last) = ((start + left) as usize * 4, (start + right) as usize * 4);
             for pixel in image.data[first..last].as_chunks_mut::<4>().0 {
                 *pixel = [0, 0, 0, 255];
