@@ -91,6 +91,8 @@ jobs:
         timeout-minutes: ${{ steps.cache.outputs.cache-hit == 'true' && 5 || 15 }}
       - run: bun run check cargo-test
         timeout-minutes: 5
+      - name: The slowest tests
+        run: bun scripts/slowest-tests.ts
 
   security:
     runs-on: ubuntu-latest
