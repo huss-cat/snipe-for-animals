@@ -382,7 +382,9 @@ mod tests {
 
     #[test]
     fn an_animal_the_model_never_saw_gets_a_look_when_its_word_can_prove_it() {
-        let detector = Detector::load().expect("a model Windows can run");
+        let detector = Detector::load()
+            .expect("a model Windows can run")
+            .forgetting("Cow");
         let named = |name| Spotted {
             animal: crate::scope::animals::named(name).expect("an animal"),
             share: 0.9,
@@ -391,17 +393,13 @@ mod tests {
             top: 0.0,
             feet: 9.0,
         };
-        let stranger = huss_notifier::animals::ANIMALS
-            .iter()
-            .find(|animal| !detector.knows(animal));
+        let stranger = named("Cow").animal;
         let bat = named("Frost Bat");
-        if let Some(stranger) = stranger {
-            let wanted = Wanted {
-                worth: &|animal| (animal.rarity == stranger.rarity).then_some(1.0),
-                zones: area(stranger)..=area(stranger),
-            };
-            assert_eq!(wanted.worth_of(&bat, &detector), Some(0.0));
-        }
+        let wanted = Wanted {
+            worth: &|animal| (animal.rarity == stranger.rarity).then_some(1.0),
+            zones: area(stranger)..=area(stranger),
+        };
+        assert_eq!(wanted.worth_of(&bat, &detector), Some(0.0));
         let wanted = Wanted {
             worth: &|animal| (animal.name == "Frost Wolf").then_some(1.0),
             zones: 17..=18,
