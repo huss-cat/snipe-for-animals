@@ -1,12 +1,12 @@
-use super::components::components;
 use super::grid::Grid;
+use wda_core::shape::{Connect, Mask, find_shapes};
 use wda_core::{Image, Rect};
 
 const BAND_TOP: f64 = 0.03;
 const BAND_BOTTOM: f64 = 0.3;
 const MIN_WORKING_HEIGHT: u32 = 1000;
 const FILL_LEVELS: [u8; 3] = [35, 70, 140];
-const SMALLEST_DOT: usize = 2;
+const SMALLEST_DOT: i32 = 2;
 const MAX_BAND_SHARE: f32 = 0.5;
 
 pub struct Band {
@@ -63,20 +63,24 @@ impl Band {
         let tallest = self.height as f32 * MAX_BAND_SHARE;
         let mut shapes = Vec::new();
         for level in FILL_LEVELS {
-            let lit: Vec<bool> = self.brightness.iter().map(|&value| value > level).collect();
-            for component in components(&lit, self.width) {
-                let inside = component.left > 0
-                    && component.top > 0
-                    && component.left + component.width < self.width
-                    && component.top + component.height < self.height;
-                let height = component.height;
+            let lit = Mask::from_fn(self.width as u32, self.height as u32, |x, y| {
+                self.brightness[y as usize * self.width + x as usize] > level
+            })
+            .expect("a band is smaller than its frame");
+            for shape in find_shapes(&lit, Connect::Sides) {
+                let bounds = shape.bounds;
+                let inside = bounds.x > 0
+                    && bounds.y > 0
+                    && bounds.right() < self.width as i32
+                    && bounds.bottom() < self.height as i32;
+                let height = bounds.height;
                 if inside && height >= SMALLEST_DOT && (height as f32) < tallest {
                     shapes.push(Shape {
-                        left: component.left as f32,
-                        top: component.top as f32,
-                        width: component.width as f32,
+                        left: bounds.x as f32,
+                        top: bounds.y as f32,
+                        width: bounds.width as f32,
                         height: height as f32,
-                        grid: Grid::of(&component),
+                        grid: Grid::of(&shape),
                     });
                 }
             }
