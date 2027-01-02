@@ -34,10 +34,8 @@ Press a feature's key to turn it on. Press it again to turn it off.
 | F6  | Auto x2     | Clicks the x2 popup every time it shows up.            |
 | F7  | Auto catch  | Catches the animals you pick, again and again.         |
 | F8  | Animal farm | Catches the nearest animals in Farm as fast as it can. |
-| F5  | Chest farm  | Opens treasure chests and brings home the best egg.    |
-| F4  | Mine farm   | Melts crystals in the Goblin Mine and presses them.    |
 
-Only one feature plays at a time. If you turn on more than one, the lowest one in the table plays and the others wait. While Chest farm waits for a chest, the next one that is on plays.
+Only one feature plays at a time. If you turn on more than one, the lowest one in the table plays and the others wait.
 
 Click the Auto catch row on the card to pick what it catches:
 
@@ -99,8 +97,7 @@ Huss is licensed under the [GNU Affero General Public License 3.0](LICENSE) only
 
 These parts have their own terms:
 
-- The 15 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
-- The table of the Goblin Mine and parts of the walker in `crates/huss-bot/src/features/mine_farm` come from the [Snipe For Animals Macro](https://github.com/jackappleteam/snipe-for-animals-macro) by Jackappleteam. They are under the GNU General Public License 3.0, in [LICENSE](crates/huss-bot/src/features/mine_farm/LICENSE) beside them.
+- The 13 icons in `apps/overlay/src/icons.tsx` are Nucleo icons under the [Nucleo license](https://nucleoapp.com/license).
 - The Fredoka One font in `crates/huss-notifier/src/spawns` is under the SIL Open Font License, in [OFL.txt](crates/huss-notifier/src/spawns/OFL.txt) beside it.
 - The Cal Sans and Fredoka fonts, installed from npm, are under the SIL Open Font License.
 

@@ -64,30 +64,6 @@ Animal farm catches the animals of the Farm zone as fast as it can. It finds the
 - When a catch can't be skipped, it respawns instead of waiting. You keep the animal.
 - It never looks whether a Lucky Snipe is on, so turn yours off before you start it. When Huss itself left one on, Animal farm doesn't start until Auto catch has turned it off.
 
-## Chest farm
-
-Chest farm waits on your plot until a treasure chest stands in the Farm zone. Then it walks into the range, shoots the chest, breaks as many piles of treasure as it can, stays out of the dragon's attacks, and hatches the egg. It finds the piles and the attacks with a model of its own.
-
-- Start it outside the Goblin Mine. A respawn in there doesn't lead back to your plot.
-- It can take turns with another feature. Turn on Animal farm as well, and it plays until the next chest is there. Huss reads that time from the countdown on your plot.
-- Turn shift lock off. With it, every move of the mouse turns the view.
-- A shot at the chest never uses a Lucky Snipe, so Chest farm leaves yours as it is.
-- It leaves a pile when an attack comes, and goes back afterwards.
-- It turns the view so that it looks down from above. Leave the camera alone during a round.
-- Chests go away on January 2, 2027 at 14:00 CET. Chest farm then disappears from the card.
-
-## Mine farm
-
-**It works only at the lowest graphics.** Huss sets them itself, see [Graphics](#graphics), but only while Graphics Mode is on Manual. At higher settings the crystals look different, and Huss misses many of them.
-
-Walk into the Goblin Mine yourself, then turn it on. It melts crystals until the tank is full, presses the tank into coins, and goes on until the mine closes. It never buys anything.
-
-- Turn shift lock off, and leave the camera alone. It looks down from above and turns the view the way it needs it.
-- If it walks out into the tunnel, it walks back in.
-- Click the Mine farm row to pick what starts when the mine closes, for example Animal farm. With **Nothing**, Mine farm only turns itself off.
-- Walk in again yourself when the next rift opens.
-- The mine closes for good on January 2, 2027 at 14:00 CET.
-
 ## Settings
 
 Settings has two tabs. **General** holds the settings below, and **Hotkeys** holds the key of each feature. You pick the zone and the minimum rarity on the Auto catch row of the card.
